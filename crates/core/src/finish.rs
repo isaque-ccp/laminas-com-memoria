@@ -1,12 +1,12 @@
 //! O golpe final em quem está com a postura quebrada, um para cada espada.
 
 use crate::data::SwordId;
-use crate::enemy::EntityId;
+use crate::enemy::{EntityId, MAX_DOSES};
 use crate::math::Vec2;
 use crate::player::{Action, Around, Phase};
 use crate::soul::{FULL_MOON, MAX_ROSES};
 use crate::strike::{Blow, strike};
-use crate::world::{Event, World};
+use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Event, World};
 
 pub(crate) const TIME_S: f32 = 0.55;
 /// Distância em que o golpe final encontra o alvo.
@@ -26,6 +26,10 @@ const SEAM_REACH: f32 = 70.0;
 pub(crate) const BLEED_POWER: f32 = 0.45;
 /// Parte da vida que a Juramento devolve.
 const HEAL: f32 = 0.15;
+/// E a que as armas comuns do Sangue devolvem.
+const DRINK: f32 = 0.06;
+/// Até onde as armas comuns da Forja espalham o fogo.
+pub const BLAZE_RADIUS: f32 = 52.0;
 
 pub(crate) fn power(sword: SwordId) -> f32 {
     match sword {
@@ -34,6 +38,7 @@ pub(crate) fn power(sword: SwordId) -> f32 {
         SwordId::LuaPartida => 5.2,
         SwordId::EspinhoDaRainha => 4.5,
         SwordId::Juramento => 3.0,
+        _ => 5.2,
     }
 }
 
@@ -89,7 +94,8 @@ impl World {
             return;
         };
         let pos = target.pos;
-        target.stand_up(self.data.enemy(target.kind));
+        let pace = self.data.sword(blow.sword).light_s;
+        target.stand_up(self.data.foe(target));
         events.push(Event::Finished {
             pos,
             sword: blow.sword,
@@ -105,6 +111,29 @@ impl World {
                 let player = &mut self.player;
                 player.hp = (player.hp + player.max_hp * HEAL).min(player.max_hp);
             }
+            SwordId::UltimaGota => {
+                let life = self.player.soul.take_all_drops();
+                self.player.heal(life, events);
+            }
+            SwordId::Podadeira | SwordId::FerraoRubro | SwordId::HasteCarmesim => {
+                self.player.heal(self.player.max_hp * DRINK, events);
+            }
+            SwordId::FioDaForja | SwordId::Aticador | SwordId::LancaDoPortao => {
+                let pulse = blow
+                    .offshoot(BURN_POWER * 2.0 / pace, 0.0, 0.0, blow.dir)
+                    .amount();
+                for enemy in &mut self.enemies {
+                    if (enemy.pos - pos).length() <= BLAZE_RADIUS {
+                        enemy.ignite(pulse, blow.sword);
+                    }
+                }
+            }
+            SwordId::Presa | SwordId::LinguaBifida | SwordId::Mandibula | SwordId::CaudaLonga => {
+                let pulse = blow
+                    .offshoot(DOSE_POWER * DOSE_PACE / pace, 0.0, 0.0, blow.dir)
+                    .amount();
+                target.dose(MAX_DOSES, pulse, blow.sword);
+            }
             SwordId::Agulha => {
                 for enemy in &mut self.enemies {
                     if (enemy.pos - pos).length() <= SEAM_REACH {
@@ -115,7 +144,7 @@ impl World {
             SwordId::QuebraMuro => {
                 let mut landed = Vec::new();
                 for enemy in &mut self.enemies {
-                    let def = self.data.enemy(enemy.kind);
+                    let def = self.data.foe(enemy);
                     let away = enemy.pos - pos;
                     if enemy.id == id || away.length() > WALL_RADIUS + def.size {
                         continue;

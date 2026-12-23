@@ -1,0 +1,119 @@
+# A esquiva de cada arma dos reinos.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+menu volta
+espada 9
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 09-a
+5
+foto 09-b
+4
+foto 09-c
+40
+espada 10
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 10-a
+5
+foto 10-b
+4
+foto 10-c
+40
+espada 11
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 11-a
+5
+foto 11-b
+4
+foto 11-c
+40
+espada 12
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 12-a
+5
+foto 12-b
+4
+foto 12-c
+40
+espada 13
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 13-a
+5
+foto 13-b
+4
+foto 13-c
+40
+espada 14
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 14-a
+5
+foto 14-b
+4
+foto 14-c
+40
+espada 15
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 15-a
+5
+foto 15-b
+4
+foto 15-c
+40
+espada 16
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 16-a
+5
+foto 16-b
+4
+foto 16-c
+40
+espada 17
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 17-a
+5
+foto 17-b
+4
+foto 17-c
+40

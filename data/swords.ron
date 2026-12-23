@@ -1,9 +1,24 @@
+// Degraus de força: as do ferreiro (Vento Raso, Quebra-Muro, Agulha), as das missões (Lua Partida, Espinho
+// da Rainha) e as de cada reino, em ordem: Forja, Sangue e Veneno. A raridade ainda multiplica `base`.
+// Só os chefes deixam Juramento, Última Gota e Presa.
 // Tempos em segundos, alcance em pixels. `block` é a parte do dano que o bloqueio segura.
 [
-    (id: VentoRaso, kind: Katana, name: "Vento Raso", base: 10, light_s: 0.30, posture: 8, reach: 22, guard_s: 0.30, block: 0),
-    (id: LuaPartida, kind: Katana, name: "Lua Partida", base: 11, light_s: 0.36, posture: 8, reach: 29, guard_s: 0.30, block: 0),
-    (id: QuebraMuro, kind: Greatsword, name: "Quebra-Muro", base: 20, light_s: 0.60, posture: 20, reach: 28, guard_s: 0, block: 0.80),
-    (id: Juramento, kind: Greatsword, name: "Juramento", base: 20, light_s: 0.60, posture: 14, reach: 28, guard_s: 0, block: 0.90),
-    (id: Agulha, kind: Rapier, name: "Agulha", base: 8, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.20, block: 0),
-    (id: EspinhoDaRainha, kind: Rapier, name: "Espinho da Rainha", base: 8, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.30, block: 0),
+    (id: VentoRaso, kind: Katana, name: "Vento Raso", base: 6.5, light_s: 0.30, posture: 8, reach: 22, guard_s: 0.30, block: 0),
+    (id: LuaPartida, kind: Katana, name: "Lua Partida", base: 11.5, light_s: 0.36, posture: 8, reach: 29, guard_s: 0.30, block: 0),
+    (id: QuebraMuro, kind: Greatsword, name: "Quebra-Muro", base: 17, light_s: 0.60, posture: 20, reach: 28, guard_s: 0, block: 0.80),
+    (id: Juramento, kind: Greatsword, name: "Juramento", base: 26, light_s: 0.60, posture: 14, reach: 28, guard_s: 0, block: 0.90),
+    (id: Agulha, kind: Rapier, name: "Agulha", base: 5.5, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.20, block: 0),
+    (id: EspinhoDaRainha, kind: Rapier, name: "Espinho da Rainha", base: 9.5, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.30, block: 0),
+    (id: UltimaGota, kind: Katana, name: "Última Gota", base: 15.2, light_s: 0.32, posture: 8, reach: 24, guard_s: 0.30, block: 0),
+    (id: Presa, kind: Rapier, name: "Presa", base: 12.2, light_s: 0.24, posture: 7, reach: 32, guard_s: 0.25, block: 0),
+    // As outras armas dos reinos: Forja, Sangue e Veneno. Cada reino é mais forte que o anterior.
+    (id: FioDaForja, kind: Katana, name: "Fio da Forja", base: 12.6, light_s: 0.32, posture: 11, reach: 24, guard_s: 0.3, block: 0),
+    (id: Aticador, kind: Rapier, name: "Atiçador", base: 9.0, light_s: 0.24, posture: 9, reach: 33, guard_s: 0.22, block: 0),
+    (id: LancaDoPortao, kind: Lance, name: "Lança do Portão", base: 16.3, light_s: 0.42, posture: 13, reach: 42, guard_s: 0, block: 0.65),
+    (id: Podadeira, kind: Greatsword, name: "Podadeira", base: 31.5, light_s: 0.60, posture: 14, reach: 30, guard_s: 0, block: 0.8),
+    (id: FerraoRubro, kind: Rapier, name: "Ferrão Rubro", base: 12, light_s: 0.24, posture: 6, reach: 33, guard_s: 0.25, block: 0),
+    (id: HasteCarmesim, kind: Lance, name: "Haste Carmesim", base: 22, light_s: 0.42, posture: 9, reach: 44, guard_s: 0, block: 0.65),
+    (id: LinguaBifida, kind: Katana, name: "Língua Bífida", base: 19, light_s: 0.32, posture: 8, reach: 26, guard_s: 0.3, block: 0),
+    (id: Mandibula, kind: Greatsword, name: "Mandíbula", base: 33, light_s: 0.60, posture: 16, reach: 30, guard_s: 0, block: 0.85),
+    (id: CaudaLonga, kind: Lance, name: "Cauda Longa", base: 25.5, light_s: 0.42, posture: 10, reach: 46, guard_s: 0, block: 0.7),
 ]

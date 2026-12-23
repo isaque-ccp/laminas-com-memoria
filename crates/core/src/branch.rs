@@ -21,6 +21,10 @@ pub enum Branch {
     Retreat,
     /// Rapieira: três estocadas seguidas.
     Triple,
+    /// Lança: uma varrida larga que afasta quem cerca.
+    Sweep,
+    /// Lança: uma corrida que atravessa tudo na linha.
+    Skewer,
 }
 
 impl Branch {
@@ -33,6 +37,8 @@ impl Branch {
             (SwordKind::Greatsword, 2) => Branch::Leap,
             (SwordKind::Rapier, 1) => Branch::Retreat,
             (SwordKind::Rapier, 2) => Branch::Triple,
+            (SwordKind::Lance, 1) => Branch::Sweep,
+            (SwordKind::Lance, 2) => Branch::Skewer,
             _ => return None,
         })
     }
@@ -45,15 +51,18 @@ impl Branch {
             Branch::Leap => 2.1,
             Branch::Retreat => 1.5,
             Branch::Triple => 0.8,
+            Branch::Sweep => 1.4,
+            Branch::Skewer => 1.9,
         }
     }
 
     pub(crate) fn push(self) -> f32 {
         match self {
             Branch::Draw => 22.0,
+            Branch::Sweep => 24.0,
             Branch::Triple => 3.0,
             Branch::Shoulder | Branch::Leap => 14.0,
-            Branch::Spin | Branch::Retreat => 10.0,
+            Branch::Spin | Branch::Retreat | Branch::Skewer => 10.0,
         }
     }
 
@@ -71,7 +80,8 @@ impl Branch {
         match self {
             Branch::Draw => 1.0,
             Branch::Shoulder => 0.8,
-            Branch::Spin | Branch::Leap | Branch::Retreat => 1.5,
+            Branch::Sweep => 1.2,
+            Branch::Spin | Branch::Leap | Branch::Retreat | Branch::Skewer => 1.5,
             Branch::Triple => 2.0,
         }
     }
@@ -79,10 +89,11 @@ impl Branch {
     /// Quanto o jogador anda na preparação e no corte.
     pub(crate) fn advance(self, dir: Vec2) -> [Vec2; 2] {
         match self {
-            Branch::Draw | Branch::Spin | Branch::Triple => [dir * 6.0, Vec2::ZERO],
+            Branch::Draw | Branch::Spin | Branch::Triple | Branch::Sweep => [dir * 6.0, Vec2::ZERO],
             Branch::Shoulder => [Vec2::ZERO, dir * 18.0],
             Branch::Leap => [dir * 30.0, Vec2::ZERO],
             Branch::Retreat => [Vec2::ZERO, dir * -26.0],
+            Branch::Skewer => [Vec2::ZERO, dir * 40.0],
         }
     }
 
@@ -106,6 +117,11 @@ impl Branch {
             },
             Branch::Retreat => Shape::Thrust { reach: 48.0 },
             Branch::Triple => Shape::Thrust { reach: reach + 4.0 },
+            Branch::Sweep => Shape::Arc {
+                reach: reach - 4.0,
+                cos: -0.3,
+            },
+            Branch::Skewer => Shape::Thrust { reach },
         }
     }
 

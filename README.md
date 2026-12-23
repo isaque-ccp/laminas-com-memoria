@@ -1,6 +1,6 @@
-# Lâminas com Memória
+# 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você explora um mundo aberto, sobe de nível e coleciona seis espadas. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a técnica dele e pode usá-la com qualquer lâmina.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a técnica dele e pode usá-la com qualquer lâmina.
 
 ## Abrir
 
@@ -9,6 +9,29 @@ Precisa do Rust instalado. Nesta pasta:
 ```bash
 cargo run --release
 ```
+
+## Os mundos
+
+A praça ao norte da vila tem quatro portais, e cada mundo tem um portal de volta.
+
+| Mundo | Nível | O que tem | Quando abre |
+|---|---|---|---|
+| Vila do ferreiro | – | Ferreiro, moradores e a praça dos portais | Sempre |
+| Floresta | 1 a 5 | A mata, os dois baús do ferreiro e a Campina dos Uivos | Sempre |
+| Ruínas | 5 a 10 | Ruínas, cemitério e a Fortaleza da Forja, de Bragar | Sempre |
+| Jardim Carmesim | 11 a 20 | Jardim, Bosque Rubro e o Palácio Carmesim, de Akane | Ao vencer Bragar |
+| Pântano de Murasaki | 21 a 30 | Pântano e o Ninho de Escamas, de Murasaki | Ao vencer Akane |
+
+Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra qual chefe falta vencer.
+
+**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma e um amuleto daquele mundo. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Na Floresta, a arma é cópia de uma que você já conquistou. Descansar traz o campeão e o baú de volta.
+
+| Mundo | Campeões |
+|---|---|
+| Floresta | Slime Ancião, Alfa da Matilha e Capitão dos Ossos |
+| Ruínas | Capitão dos Ossos, Duelista Sem Nome e Sentinela Perdida |
+| Jardim Carmesim | Sanguessuga Inchada, Acólito Exilado e Podadora Rubra |
+| Pântano | Víbora Anciã, Sapo Soberano e Escamado Renegado |
 
 ## Controles
 
@@ -19,26 +42,29 @@ cargo run --release
 | Técnica | L | RB |
 | Esquiva | Espaço | A |
 | Defesa | Shift | LB |
-| Trocar espada | Q | RT |
+| Trocar arma | Q | RT |
 | Interagir | E | B |
 | Inventário | Tab | Select |
+| Mapa | M | LT |
 | Pausa | Esc | Start |
 
 Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No controle, A confirma e B volta.
 
 ## Dicas
 
+- **Mapa:** cada mundo tem o seu, e M mostra só o que já passou pela sua tela. Fogueiras, covis, santuários e chefes aparecem quando você os encontra. O próximo castelo da trilha pisca sempre, e o nome dele fica embaixo do mapa.
 - Um "!" aparece antes de todo ataque inimigo. Esquive ou defenda na hora do golpe.
-- O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver e Bragar salta na segunda fase.
+- O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver, o acólito abre três lanças em leque, a víbora dispara em linha reta, o sapo incha e estoura em volta, e Bragar salta na segunda fase.
 - **Esquiva perfeita:** escape no último instante. O tempo fica lento por quase 1 segundo, o fôlego volta e o próximo acerto causa 50% a mais.
 - **Golpe final:** quando a postura do inimigo quebrar, chegue perto e aperte o pesado. Cada espada tem o seu.
 - **Combos:** um toque no pesado depois de um ou de dois golpes leves muda o golpe. A tela de pausa mostra os da espada na mão. Segurar ainda carrega.
 
-| Espadas | Leve, pesado | Leve, leve, pesado |
+| Armas | Leve, pesado | Leve, leve, pesado |
 |---|---|---|
-| Vento Raso e Lua Partida | Saque: empurra longe | Giro: corta em volta |
-| Quebra-Muro e Juramento | Ombrada: interrompe | Salto: cai com força |
-| Agulha e Espinho da Rainha | Recuo: fere e se afasta | Trinca: três estocadas |
+| Katanas | Saque: empurra longe | Giro: corta em volta |
+| Montantes | Ombrada: interrompe | Salto: cai com força |
+| Rapieiras | Recuo: fere e se afasta | Trinca: três estocadas |
+| Lanças | Varrida: afasta todos | Carga: atravessa a fila |
 
 - Seis acertos enchem uma carga de técnica.
 - Cada espada guarda algo durante a luta, mostrado acima dos espaços das espadas:
@@ -51,21 +77,162 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Lua Partida | Três combos completos enchem a lua. O pesado corta tudo em volta | Crescente: vai e volta |
 | Espinho da Rainha | Cada aparo guarda uma rosa. O próximo acerto faz sangrar | Roseira: responde aos golpes e prende quem atacou |
 | Juramento | Bloquear guarda a força do golpe. O pesado a devolve | Investida: carrega e esmaga contra a parede |
+| Última Gota | O pesado gasta 8% da sua vida e bate mais forte. Acertar três golpes leves em 5 segundos devolve 12%, um lucro de 4% que não se acumula | Maré Rubra: uma onda larga que cura com parte do dano |
+| Presa | Cada golpe leve deixa uma dose de veneno no inimigo, até cinco. O pesado faz todas agirem de uma vez | Serpente Viva: a lâmina se solta, caça sozinha e morde três vezes |
 
+- As armas dos reinos e as raridades têm a sua própria seção, logo abaixo.
+- Cada espada muda o jeito de esquivar: Vento Raso desliza, Quebra-Muro rola e racha o chão, Agulha dá dois saltos, Lua Partida some e reaparece, Espinho da Rainha gira entre rosas, Juramento avança de ombro, Última Gota afunda em uma poça e Presa rasteja em ondas. As nove armas novas dos reinos também têm a sua: a Lança do Portão salta com vara, a Mandíbula pula como um sapo. A distância e a proteção são iguais em todas.
 - Trocar de espada logo depois de um acerto solta um golpe extra.
-- No inventário, ← e → escolhem a mão da espada, e Enter fixa uma técnica aprendida ou gasta um ponto.
+- **Caminhos:** a terra batida com pedras e lanternas leva a todos os lugares importantes. As placas nas encruzilhadas dizem para onde vai cada lado. Três desvios terminam em um santuário: a primeira prece em cada um dá 1 ponto.
+- **Os três castelos vêm em ordem**, um em cada mundo, no fim de uma trilha cheia de curvas e desvios: Fortaleza da Forja (Bragar), Palácio Carmesim (Akane) e Ninho de Escamas (Murasaki). Vencer um chefe abre o portal do mundo seguinte.
+- **Dentro de um castelo** há capangas e dois guardas fortes. Cada guarda fecha uma grade: vencido, ela se abre e ele não volta. Entrar acende a fogueira da entrada.
+
+| Castelo | Capangas | Guardas | Chefe |
+|---|---|---|---|
+| Fortaleza da Forja | Guardas da Forja | Vigia de Ferro, que gira o corpo, e Fole, que faz o fogo subir do chão | Mestre Bragar |
+| Palácio Carmesim | Acólitos e sanguessugas | Ama das Sanguessugas, que bebe as poças, e Sumo Acólito, das lanças e dos espinhos | Akane |
+| Ninho de Escamas | Guardas de Escamas | Boticária, dos frascos, e Capitã Escamada, das estocadas longas | Murasaki |
+
+- **Checkpoint:** a porta de cada chefe guarda o seu lugar. Quem cai na luta acorda ali, de vida cheia, e escolhe: enfrentar de novo ou sair do castelo. Sair leva até a fogueira mais próxima do lado de fora, e os guardas continuam vencidos.
+- **Bônus:** cada chefe vencido oferece três presentes pequenos, e você fica com um. A escolha não muda depois. Os seus aparecem na página dos amuletos.
+- **Missões das espadas:** as espadas que não são de chefe têm guardião. Os dois baús do ferreiro e a espada na pedra chamam três ondas de monstros, e se afastar desfaz a provação. A pedra pede nível 5 e termina com a Jardineira de Espinhos. O duelista do cemitério guarda a Lua Partida. Falar com os moradores da vila marca tudo isso no mapa.
+- **Jardim Carmesim:** a primeira fogueira fica no caminho, a leste do portal.
+- **Poças de sangue:** quem cai no Jardim deixa uma poça por 12 segundos. Ela não machuca, mas a sanguessuga e Akane a usam para se curar. Qualquer golpe de espada a desfaz.
+- **Akane, a Hemomante,** espera no trono do Palácio Carmesim. O nível recomendado é 20. A luta tem três fases: as lanças passam a abrir em leque e, com 30% da vida, ela chama a chuva carmesim, então não pare de andar. Da segunda fase em diante, ela abre a lua: três rodas de lanças, cada uma nos vãos da anterior. Gotas girando em volta dela seguram os golpes leves: espere a pausa. Se ela mergulhar, corte a poça que borbulha; se ela beber, desfaça as poças ou bata nela. Para lutar de novo, aperte E no círculo de sangue que fica no meio da sala.
+- **Pântano de Murasaki:** tem uma fogueira ao lado do portal. A trilha se divide: ao norte é mais curta e mais vigiada, ao sul é mais longa. As duas levam ao Ninho de Escamas.
+- **Água rasa:** no pântano, dá para pisar no verde transparente, mas ele enche o medidor de veneno. A água verde mais forte é funda e barra o caminho. Há uma flor de lótus perto de cada água rasa com víbora.
+- **Víbora:** espera na água rasa, só com os olhos de fora, e nada a acerta ali. Quando você chega perto, ela se ergue, avisa e dá o bote. A mordida envenena.
+- **Sapo de Esporos:** quando o papo incha, saia do círculo. Ele estoura, envenena e deixa uma poça verde. Derrotado, estoura mais uma vez, depois de um aviso: não fique em cima dele.
+- **A queda dos chefes:** cada um cai de um jeito. Bragar se ajoelha e vira cinzas, e a espada voa até você. Akane se desfaz em pétalas, e só a flor do cabelo cai. Murasaki murcha do rabo à cabeça e deixa a pele vazia. A arma e os bônus aparecem quando a cena acaba, mas o jogo já salvou no instante da queda.
+- **Verde e roxo:** o veneno verde fica no chão e enche um medidor devagar. Cheio, ele tira um pouco de vida por alguns segundos, mas nunca mata. Sair do verde esvazia o medidor, e cortar uma flor de lótus o zera. O roxo com borda clara é ataque: machuca na hora.
+- **Murasaki, a Serpente,** espera no trono do Ninho de Escamas. O nível recomendado é 30. O corpo dela segue a cabeça e fecha caminhos. Bater na cabeça causa o dano todo; no corpo, metade.
+
+| Golpe | O aviso | O que fazer |
+|---|---|---|
+| Bote | Uma faixa roxa no chão | Saia da faixa e bata: a cabeça fica presa um instante |
+| Cuspe | A garganta brilha em verde | Saia dos círculos, que viram poças |
+| Sopro | Um leque no chão, com uma linha verde do lado em que ele começa | Vá para o lado da linha e esquive por dentro quando ele chegar |
+| Rabada | A ponta do rabo treme e uma meia-lua aparece | Esquive através do rabo ou apare |
+| Cerco | Ela corre em volta de você | Saia antes de fechar, ou bata no trecho que brilha |
+| Mergulho | O chão racha onde ela vai sair | Saia do círculo |
+
+  Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
+- **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
+- **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
+- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) forja três iguais, e M (LT) fixa a técnica de uma arma dominada. Tab passa para os amuletos.
+
+## Músicas
+
+Cada lugar tem a sua, e ela muda enquanto você anda. O tema do chefe entra quando a saída se fecha, para quando alguém cai e volta na revanche. Nos menus a música fica mais baixa, e na tela inicial há silêncio. O volume é o mesmo da pausa.
+
+| Música | Onde toca |
+|---|---|
+| Vila | Vila do ferreiro |
+| Floresta | Floresta e Campina dos Uivos |
+| Ruínas | Ruínas e cemitério |
+| Forja | Fortaleza da Forja e arredores |
+| Carmesim | Jardim Carmesim, Bosque Rubro e Palácio |
+| Pântano | Pântano e Ninho de Escamas |
+| Bragar, Akane, Murasaki | A luta contra cada um |
+
+## Armas e raridades
+
+Cada reino tem quatro armas, e elas ficam mais fortes de um reino para o outro. As do ferreiro e as das missões são mais fracas que as dos reinos.
+
+| Reino | O que as armas fazem | Katana | Montante | Rapieira | Lança |
+|---|---|---|---|---|---|
+| Forja | Queimam e quebram a postura | Fio da Forja | **Juramento** | Atiçador | Lança do Portão |
+| Sangue | Devolvem um pouco de vida, no máximo a cada 4 segundos | **Última Gota** | Podadeira | Ferrão Rubro | Haste Carmesim |
+| Veneno | Envenenam aos poucos | Língua Bífida | Mandíbula | **Presa** | Cauda Longa |
+
+As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe da **lança** alcança longe e atravessa a fila, e o terceiro varre em volta.
+
+| Raridade | Cor | Dano da arma | Fragmentos ao reciclar | Custo extra para chegar a este grau por fusão |
+|---|---|---:|---:|---:|
+| Comum | Branco | Base | 1 | — |
+| Incomum | Verde | +5% | 3 | 0 |
+| Rara | Azul | +12% | 10 | 0 |
+| Épica | Roxo | +20% | 30 | 0 |
+| Lendária | Laranja | +30% | 100 | 15 |
+| Mítica | Vermelho | +42% | 350 | 75 |
+| Celestial | Dourado | +55% | 1.000 | 150 |
+
+- Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Fora dos reinos, só caem cópias de armas da vila e das missões já conquistadas.
+- Cada um dos seis guardas de castelo deixa uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
+- Cada chefe concede uma arma pelo menos rara, um amuleto e até dois equipamentos extras. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
+- O baú abre depois da queda do chefe. Ele dá mais 1 a 3 peças do reino e 12 a 25 fragmentos. A vitória já guarda tudo antes da animação. Aperte E para continuar.
+- Três cópias iguais do mesmo grau viram uma do grau seguinte com X no inventário. A tela mostra o custo adicional das fusões mais altas. O domínio permanece com a arma.
+
+## Forja das Memórias e Fortuna
+
+Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jogo. No controle, use Select, Select e LT. Escolha a peça com ← e → e a ação com ↑ e ↓. Confirme com E ou Enter. Os sete contadores seguem a ordem de cores da tabela.
+
+- **X** (Y no controle) protege ou libera todas as cópias da peça selecionada. A reciclagem preserva os favoritos e uma cópia do melhor grau de cada tipo, inclusive dos equipamentos em uso. Confira a prévia e selecione **Reciclar** para confirmar. O jogo salva a operação imediatamente.
+- Use fragmentos para melhorar a melhor peça em um grau ou criar uma cópia comum de uma arma já descoberta. A melhoria custa o dobro do valor de reciclagem do próximo grau. Uma cópia custa 5 fragmentos.
+- **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
+- A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
+
+O jogo lê os saves anteriores. Cópias comuns, raras e lendárias mantêm o grau e a quantidade. As armas de antes das raridades continuam raras. O próximo salvamento grava a versão 3, que requer o jogo atualizado. Em um save de antes dos mundos, você acorda na vila com nível, armas, amuletos e chefes vencidos; só o mapa explorado recomeça.
+
+## Amuletos
+
+Inimigos deixam amuletos e gotas de vida ao cair. Chegue perto para pegar. Cada inimigo tem o seu preferido:
+
+| Amuleto | O que faz | Comum | Incomum | Raro | Épico | Lendário | Mítico | Celestial | Quem costuma deixar |
+|---|---|---|---|---|---|---|---|---|---|
+| Presa rubra | Mais dano | 5% | 7% | 10% | 14% | 18% | 22% | 26% | Acólitos e duelistas |
+| Costela antiga | Menos dano recebido | 5% | 7% | 10% | 13% | 16% | 19% | 22% | Esqueletos, Vigia de Ferro e Bragar |
+| Coração de musgo | Mais vida | 12 | 18 | 26 | 35 | 45 | 56 | 68 | Slimes e Sapos de Esporos |
+| Pena do vento | Mais fôlego | 10 | 15 | 20 | 27 | 35 | 44 | 54 | Lobos |
+| Frasco de sangue | Vida a cada inimigo derrotado | 2 | 3 | 5 | 7 | 9 | 11 | 14 | Sanguessugas |
+| Moeda da sorte | Mais chance de amuleto e de arma | 20% | 30% | 40% | 55% | 70% | 85% | 100% | Akane |
+| Brasa eterna | Mais dano na postura | 10% | 14% | 18% | 24% | 30% | 37% | 45% | Guardas da Forja e Fole |
+| Lágrima carmesim | Toda cura rende mais | 12% | 17% | 22% | 28% | 35% | 43% | 52% | Sumo Acólito |
+| Escama roxa | Esquiva gasta menos fôlego | 8% | 11% | 14% | 18% | 22% | 26% | 30% | Guardas de Escamas, Víboras e Boticária |
+
+Cada reino tem três amuletos, e os do mesmo reino formam um conjunto:
+
+| Conjunto | Amuletos | Com dois | Com três |
+|---|---|---|---|
+| Forja | Costela antiga, Pena do vento, Brasa eterna | 4% menos dano recebido | Aparar solta brasas em volta |
+| Sangue | Presa rubra, Frasco de sangue, Lágrima carmesim | 3% mais dano | Muito mais gotas de vida |
+| Veneno | Coração de musgo, Moeda da sorte, Escama roxa | 8 de fôlego | O pesado envenena |
+
+- Metade dos amuletos de um inimigo é do tipo preferido dele. A outra metade é do reino onde ele caiu: cace no reino do conjunto que você quer.
+- Aperte Tab duas vezes para ver os seus. Cabem três em uso, de tipos diferentes, e vale sempre o melhor de cada tipo.
+- Três iguais viram um da raridade seguinte: escolha o amuleto e aperte X (Y no controle).
+- As gotas curam 10% da vida e somem depois de 25 segundos. Os amuletos ficam no chão até você sair do jogo.
+
+## Treinar contra um chefe
+
+```bash
+cargo run --release -- --treino
+```
+
+```bash
+cargo run --release -- --treino bragar
+```
+
+```bash
+cargo run --release -- --treino murasaki
+```
+
+O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na mão e, no mínimo, no nível recomendado dele. O personagem é o do seu jogo salvo. A luta recomeça quando você cai ou vence. O jogo salvo não muda.
 
 ## Jogo salvo
 
-O jogo salva ao descansar, subir de nível, achar uma espada, vencer Bragar e sair. O arquivo fica em `~/Library/Application Support/laminas-com-memoria/save.ron`. Se ele estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
+São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
+
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. Se um arquivo estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron` e `boss.ron`.
-- **Textos:** `data/texts.ron`.
-- **Mapa:** `data/map.txt`, um caractere por bloco, com a legenda no começo do arquivo.
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armas e chances).
+- **Textos:** `data/texts.ron`, com as placas do mapa.
+- **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
 - **Sons:** troque qualquer WAV de `assets/sounds/`, mantendo o nome.
+- **Músicas:** troque qualquer WAV de `assets/music/`, mantendo o nome. A faixa se repete, então o fim precisa emendar no começo. Se faltar uma, aquele lugar fica em silêncio. Estas não são recriadas pelo comando abaixo.
 
 As mudanças valem ao abrir o jogo de novo. Se uma imagem estiver com problema, aparece um quadrado magenta e o terminal diz qual é.
 
@@ -88,3 +255,5 @@ cargo run -p arte
 ```bash
 cargo run --release -- --captura capturas --roteiro roteiros/telas.txt
 ```
+
+`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis.

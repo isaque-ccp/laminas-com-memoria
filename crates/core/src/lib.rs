@@ -1,20 +1,33 @@
 //! Regras do jogo, sem tela, relógio ou arquivos.
 
+mod akane;
+pub mod blades;
+pub mod blood;
+pub mod boon;
 pub mod boss;
 pub mod branch;
 pub mod combat;
 pub mod data;
+pub mod dens;
+mod doorstep;
 pub mod enemy;
 pub mod field;
 pub mod finish;
 pub mod input;
+pub mod lands;
+pub mod loot;
 pub mod map;
 pub mod math;
+pub mod murasaki;
 pub mod player;
 pub mod progress;
 pub mod save;
+pub mod seen;
 pub mod soul;
 mod strike;
 pub mod technique;
+pub mod trial;
 pub mod trick;
+pub mod venom;
+pub mod workshop;
 pub mod world;

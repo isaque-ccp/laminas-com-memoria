@@ -1,20 +1,32 @@
 use std::collections::VecDeque;
 
 use crate::data::EnemyKind;
+use crate::lands::{Place, Realm};
 use crate::math::{Vec2, vec2};
 
 /// Lado de um bloco, em pixels.
 pub const TILE: f32 = 16.0;
+
+/// As grades: uma para cada guarda de castelo.
+pub const SEALS: usize = EnemyKind::VASSALS.len();
 
 /// O chão ou o obstáculo de um bloco.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tile {
     Grass,
     Path,
+    /// Caminho que passa por baixo de um torii.
+    Torii,
     Floor,
     Bridge,
-    /// Portão da arena, sólido só durante a luta.
+    /// Água rasa e verde do pântano: dá para pisar, mas enche o medidor de veneno.
+    Shallow,
+    /// Portão de uma arena, sólido só durante a luta.
     Gate,
+    /// O portal da vila para este mundo, sólido até cair o chefe que o fecha.
+    Veil(Place),
+    /// Grade de ferro, sólida até cair o guarda de mesmo número.
+    Seal(u8),
     Tree,
     Water,
     Wall,
@@ -23,13 +35,25 @@ pub enum Tile {
     Door,
     Grave,
     Fence,
+    /// Lanterna à beira do caminho.
+    Lantern,
+    /// Um dos pés de um torii.
+    Post,
 }
 
 impl Tile {
     fn solid(self) -> bool {
         !matches!(
             self,
-            Tile::Grass | Tile::Path | Tile::Floor | Tile::Bridge | Tile::Gate
+            Tile::Grass
+                | Tile::Path
+                | Tile::Torii
+                | Tile::Floor
+                | Tile::Bridge
+                | Tile::Shallow
+                | Tile::Gate
+                | Tile::Veil(_)
+                | Tile::Seal(_)
         )
     }
 
@@ -51,35 +75,84 @@ pub enum Marker {
     Campfire(u8),
     Chest(u8),
     Stone,
+    /// Placa que diz para onde vai cada caminho.
+    Sign(u8),
+    /// Santuário no fim de um desvio. A primeira prece dá um ponto de atributo.
+    Shrine(u8),
     Arena,
+    /// A clareira onde Akane espera.
+    Clearing,
+    /// Onde Murasaki dorme enrolada.
+    Throne,
+    /// Uma flor de lótus, que cortada limpa o veneno.
+    Lotus,
+    /// O baú de um covil, trancado até o campeão que o guarda cair.
+    Den(u8),
+    /// Porta para outro lugar. Basta pisar nela.
+    Exit(Place),
     Spawn(EnemyKind),
+    /// Onde nasce o campeão de um covil. Ele guarda o baú mais próximo.
+    Champion(EnemyKind),
 }
 
 impl Marker {
-    /// Pessoas e objetos ocupam o bloco; lugares de nascer, não.
+    /// Pessoas e objetos ocupam o bloco; portas e lugares de nascer, não.
     fn solid(self) -> bool {
-        !matches!(self, Marker::Start | Marker::Arena | Marker::Spawn(_))
+        !matches!(
+            self,
+            Marker::Start
+                | Marker::Arena
+                | Marker::Clearing
+                | Marker::Throne
+                | Marker::Lotus
+                | Marker::Exit(_)
+                | Marker::Spawn(_)
+                | Marker::Champion(_)
+        )
     }
 
+    /// Quantas placas e quantos santuários o mapa pode ter.
+    pub const SIGNS: usize = 12;
+    pub const SHRINES: usize = 3;
+    /// Quantos covis cada mundo pode ter.
+    pub const DENS: usize = 3;
+
     /// Os lugares sem os quais uma partida não pode ser completada.
-    pub const REQUIRED: [Marker; 11] = [
-        Marker::Start,
-        Marker::Smith,
-        Marker::Villager(0),
-        Marker::Villager(1),
-        Marker::Campfire(0),
-        Marker::Campfire(1),
-        Marker::Campfire(2),
-        Marker::Chest(0),
-        Marker::Chest(1),
-        Marker::Stone,
-        Marker::Arena,
+    pub const REQUIRED: [(Place, Marker); 13] = [
+        (Place::Village, Marker::Start),
+        (Place::Village, Marker::Smith),
+        (Place::Village, Marker::Villager(0)),
+        (Place::Village, Marker::Villager(1)),
+        (Place::Village, Marker::Campfire(0)),
+        (Place::Forest, Marker::Campfire(1)),
+        (Place::Forest, Marker::Chest(0)),
+        (Place::Forest, Marker::Chest(1)),
+        (Place::Ruins, Marker::Campfire(2)),
+        (Place::Ruins, Marker::Stone),
+        (Place::Ruins, Marker::Spawn(EnemyKind::Duelist)),
+        (Place::Crimson, Marker::Campfire(3)),
+        (Place::Swamp, Marker::Campfire(6)),
     ];
+
+    /// Onde cada chefe espera.
+    pub const ARENAS: [(Marker, EnemyKind); 3] = [
+        (Marker::Arena, EnemyKind::Bragar),
+        (Marker::Clearing, EnemyKind::Akane),
+        (Marker::Throne, EnemyKind::Murasaki),
+    ];
+
+    /// O chefe que espera neste lugar.
+    pub fn boss(self) -> Option<EnemyKind> {
+        let mut arenas = Marker::ARENAS.into_iter();
+        arenas.find(|(m, _)| *m == self).map(|(_, kind)| kind)
+    }
 }
 
 enum Cell {
     Tile(Tile),
     Marker(Marker),
+    /// Uma porta que começa fechada.
+    Veil(Place),
 }
 
 fn cell(c: char) -> Option<Cell> {
@@ -90,14 +163,26 @@ fn cell(c: char) -> Option<Cell> {
         '_' => Cell::Tile(Tile::Floor),
         '=' => Cell::Tile(Tile::Bridge),
         '+' => Cell::Tile(Tile::Gate),
+        '*' => Cell::Veil(Place::Crimson),
+        '&' => Cell::Veil(Place::Swamp),
+        '(' => Cell::Tile(Tile::Seal(0)),
+        ')' => Cell::Tile(Tile::Seal(1)),
+        '[' => Cell::Tile(Tile::Seal(2)),
+        ']' => Cell::Tile(Tile::Seal(3)),
+        '{' => Cell::Tile(Tile::Seal(4)),
+        '}' => Cell::Tile(Tile::Seal(5)),
         'T' => Cell::Tile(Tile::Tree),
         '~' => Cell::Tile(Tile::Water),
+        ',' => Cell::Tile(Tile::Shallow),
         '#' => Cell::Tile(Tile::Wall),
         'H' => Cell::Tile(Tile::Roof),
         'h' => Cell::Tile(Tile::House),
         'd' => Cell::Tile(Tile::Door),
         'x' => Cell::Tile(Tile::Grave),
         'f' => Cell::Tile(Tile::Fence),
+        '^' => Cell::Tile(Tile::Torii),
+        'I' => Cell::Tile(Tile::Post),
+        'i' => Cell::Tile(Tile::Lantern),
         '@' => Cell::Marker(Start),
         'S' => Cell::Marker(Smith),
         '1' => Cell::Marker(Villager(0)),
@@ -105,14 +190,69 @@ fn cell(c: char) -> Option<Cell> {
         'A' => Cell::Marker(Campfire(0)),
         'B' => Cell::Marker(Campfire(1)),
         'C' => Cell::Marker(Campfire(2)),
+        'G' => Cell::Marker(Campfire(3)),
+        'J' => Cell::Marker(Campfire(4)),
+        'V' => Cell::Marker(Campfire(5)),
+        'X' => Cell::Marker(Campfire(6)),
+        'Y' => Cell::Marker(Campfire(7)),
+        'E' => Cell::Marker(Campfire(8)),
+        'F' => Cell::Marker(Campfire(9)),
+        'ä' => Cell::Marker(Campfire(10)),
+        'ö' => Cell::Marker(Campfire(11)),
         'a' => Cell::Marker(Chest(0)),
         'b' => Cell::Marker(Chest(1)),
         'P' => Cell::Marker(Stone),
+        '3'..='9' => Cell::Marker(Sign(c as u8 - b'3')),
+        '0' => Cell::Marker(Sign(7)),
+        'u' => Cell::Marker(Sign(8)),
+        'v' => Cell::Marker(Sign(9)),
+        'j' => Cell::Marker(Sign(10)),
+        'k' => Cell::Marker(Sign(11)),
+        'm' => Cell::Marker(Shrine(0)),
+        'n' => Cell::Marker(Shrine(1)),
+        'o' => Cell::Marker(Shrine(2)),
         'O' => Cell::Marker(Arena),
+        'K' => Cell::Marker(Clearing),
+        '$' => Cell::Marker(Throne),
+        '%' => Cell::Marker(Lotus),
+        'à' => Cell::Marker(Den(0)),
+        'è' => Cell::Marker(Den(1)),
+        'ò' => Cell::Marker(Den(2)),
+        'W' => Cell::Marker(Exit(Place::Village)),
+        '!' => Cell::Marker(Exit(Place::Forest)),
+        '?' => Cell::Marker(Exit(Place::Ruins)),
+        ';' => Cell::Marker(Exit(Place::Crimson)),
+        'y' => Cell::Marker(Exit(Place::Swamp)),
+        'z' => Cell::Marker(Exit(Place::Nest)),
+        'p' => Cell::Marker(Exit(Place::Forge)),
+        'q' => Cell::Marker(Exit(Place::Palace)),
+        'g' => Cell::Marker(Spawn(EnemyKind::Guard)),
+        'r' => Cell::Marker(Spawn(EnemyKind::Scaled)),
+        'L' => Cell::Marker(Spawn(EnemyKind::Warden)),
+        'M' => Cell::Marker(Spawn(EnemyKind::Bellows)),
+        'R' => Cell::Marker(Spawn(EnemyKind::Matron)),
+        'U' => Cell::Marker(Spawn(EnemyKind::HighAcolyte)),
+        'Z' => Cell::Marker(Spawn(EnemyKind::Apothecary)),
+        't' => Cell::Marker(Spawn(EnemyKind::Captain)),
         'D' => Cell::Marker(Spawn(EnemyKind::Duelist)),
         's' => Cell::Marker(Spawn(EnemyKind::Slime)),
         'w' => Cell::Marker(Spawn(EnemyKind::Wolf)),
         'e' => Cell::Marker(Spawn(EnemyKind::Skeleton)),
+        '<' => Cell::Marker(Spawn(EnemyKind::Viper)),
+        '>' => Cell::Marker(Spawn(EnemyKind::Toad)),
+        'l' => Cell::Marker(Spawn(EnemyKind::Leech)),
+        'c' => Cell::Marker(Spawn(EnemyKind::Acolyte)),
+        'ŝ' => Cell::Marker(Champion(EnemyKind::Slime)),
+        'ŵ' => Cell::Marker(Champion(EnemyKind::Wolf)),
+        'ê' => Cell::Marker(Champion(EnemyKind::Skeleton)),
+        'ĝ' => Cell::Marker(Champion(EnemyKind::Guard)),
+        'ď' => Cell::Marker(Champion(EnemyKind::Duelist)),
+        'ľ' => Cell::Marker(Champion(EnemyKind::Leech)),
+        'ĉ' => Cell::Marker(Champion(EnemyKind::Acolyte)),
+        'ĵ' => Cell::Marker(Champion(EnemyKind::Gardener)),
+        'ŷ' => Cell::Marker(Champion(EnemyKind::Viper)),
+        'ť' => Cell::Marker(Champion(EnemyKind::Toad)),
+        'ŕ' => Cell::Marker(Champion(EnemyKind::Scaled)),
         _ => return None,
     })
 }
@@ -125,9 +265,17 @@ pub struct Map {
     tiles: Vec<Tile>,
     solid: Vec<bool>,
     markers: Vec<(Marker, Vec2)>,
-    arena: Vec<bool>,
-    /// Se o portão da arena está fechado.
+    /// De qual chefe é a arena de cada bloco.
+    arena: Vec<Option<EnemyKind>>,
+    /// Os cantos de cada arena, em pixels.
+    rooms: Vec<(EnemyKind, (Vec2, Vec2))>,
+    /// Se os portões das arenas estão fechados.
     pub(crate) locked: bool,
+    /// Quais portais fechados da vila já se abriram, na ordem de `Place::WORLDS`.
+    pub(crate) unveiled: [bool; Place::WORLDS.len()],
+    /// Quais grades já caíram.
+    pub(crate) broken: [bool; SEALS],
+    pub(crate) place: Place,
 }
 
 impl Map {
@@ -166,6 +314,11 @@ impl Map {
                         markers.push((marker, at));
                         tiles.push(ground);
                     }
+                    Cell::Veil(to) => {
+                        let at = vec2(x as f32 + 0.5, h as f32 + 0.5) * TILE;
+                        markers.push((Marker::Exit(to), at));
+                        tiles.push(Tile::Veil(to));
+                    }
                 }
             }
             let width = tiles.len() - start;
@@ -195,31 +348,33 @@ impl Map {
             tiles,
             solid,
             markers,
-            arena: vec![false; w * h],
+            arena: vec![None; w * h],
+            rooms: Vec::new(),
             locked: false,
+            unveiled: [false; Place::WORLDS.len()],
+            broken: [false; SEALS],
+            place: Place::Village,
         };
-        if let Some(center) = map.first(Marker::Arena) {
-            map.locked = true;
-            map.arena = map.flood(center);
-            map.locked = false;
+        map.locked = true;
+        for (marker, kind) in Marker::ARENAS {
+            let Some(center) = map.first(marker) else {
+                continue;
+            };
+            let seen = map.flood(center);
+            for (_, mine) in seen.iter().zip(&mut map.arena).filter(|(s, _)| **s) {
+                *mine = Some(kind);
+            }
+            let inside = (0..w * h).filter(|i| seen[*i]).map(|i| (i % w, i / w));
+            let (mut from, mut to) = ((w, h), (0, 0));
+            for (x, y) in inside {
+                from = (from.0.min(x), from.1.min(y));
+                to = (to.0.max(x + 1), to.1.max(y + 1));
+            }
+            let corner = |(x, y): (usize, usize)| vec2(x as f32, y as f32) * TILE;
+            map.rooms.push((kind, (corner(from), corner(to))));
         }
+        map.locked = false;
         map
-    }
-
-    /// Os lugares obrigatórios que faltam ou que não podem ser alcançados a pé.
-    pub fn problems(&self) -> Vec<String> {
-        let Some(start) = self.first(Marker::Start) else {
-            return vec!["falta o começo (@)".into()];
-        };
-        Marker::REQUIRED
-            .into_iter()
-            .filter_map(|m| match self.first(m) {
-                None => Some(format!("falta {m:?}")),
-                Some(at) => {
-                    (!self.reachable(start, at)).then(|| format!("não há caminho até {m:?}"))
-                }
-            })
-            .collect()
     }
 
     fn index(&self, x: i32, y: i32) -> Option<usize> {
@@ -229,8 +384,15 @@ impl Map {
 
     /// Fora do mapa tudo é sólido.
     pub fn solid(&self, x: i32, y: i32) -> bool {
-        self.index(x, y)
-            .is_none_or(|i| self.solid[i] || (self.locked && self.tiles[i] == Tile::Gate))
+        self.index(x, y).is_none_or(|i| {
+            self.solid[i]
+                || match self.tiles[i] {
+                    Tile::Gate => self.locked,
+                    Tile::Veil(to) => !self.portal_open(to),
+                    Tile::Seal(n) => !self.broken[usize::from(n)],
+                    _ => false,
+                }
+        })
     }
 
     /// Se o bloco sob um ponto do mundo é sólido.
@@ -244,8 +406,58 @@ impl Map {
         self.index(x, y).map_or(Tile::Tree, |i| self.tiles[i])
     }
 
+    /// Se há água rasa e verde neste ponto.
+    pub fn shallow_at(&self, p: Vec2) -> bool {
+        let (x, y) = tile_of(p);
+        self.tile(x, y) == Tile::Shallow
+    }
+
     pub fn locked(&self) -> bool {
         self.locked
+    }
+
+    /// Se o portal da vila para este mundo está aberto. Os que nenhum chefe fecha estão sempre.
+    pub fn portal_open(&self, to: Place) -> bool {
+        let mut worlds = Place::WORLDS.iter().zip(self.unveiled);
+        to.warden().is_none() || worlds.any(|(world, open)| *world == to && open)
+    }
+
+    /// Se esta porta ainda espera a queda de um chefe.
+    pub fn veiled(&self, at: Vec2) -> bool {
+        let (x, y) = tile_of(at);
+        matches!(self.tile(x, y), Tile::Veil(to) if !self.portal_open(to))
+    }
+
+    /// Abre tudo que a história abre aos poucos.
+    pub fn open_all(&mut self) {
+        self.unveiled = [true; Place::WORLDS.len()];
+        self.broken = [true; SEALS];
+    }
+
+    /// Se a grade deste número já caiu.
+    pub fn seal_open(&self, n: u8) -> bool {
+        self.broken[usize::from(n)]
+    }
+
+    pub fn place(&self) -> Place {
+        self.place
+    }
+
+    /// Por onde se entra: o começo da partida ou a primeira porta.
+    pub(crate) fn origin(&self) -> Vec2 {
+        let exit = |(m, at): &(Marker, Vec2)| matches!(m, Marker::Exit(_)).then_some(*at);
+        self.first(Marker::Start)
+            .or_else(|| self.markers.iter().find_map(exit))
+            .unwrap_or(self.center())
+    }
+
+    /// Para onde leva a porta neste ponto.
+    pub(crate) fn exit_at(&self, p: Vec2) -> Option<Place> {
+        let here = tile_of(p);
+        self.markers.iter().find_map(|(m, at)| match m {
+            Marker::Exit(to) if tile_of(*at) == here => Some(*to),
+            _ => None,
+        })
     }
 
     pub fn markers(&self) -> &[(Marker, Vec2)] {
@@ -267,8 +479,35 @@ impl Map {
     }
 
     pub fn in_arena(&self, p: Vec2) -> bool {
+        self.arena_of(p).is_some()
+    }
+
+    /// De qual chefe é a arena que contém este ponto.
+    pub fn arena_of(&self, p: Vec2) -> Option<EnemyKind> {
         let (x, y) = tile_of(p);
-        self.index(x, y).is_some_and(|i| self.arena[i])
+        self.index(x, y).and_then(|i| self.arena[i])
+    }
+
+    /// Os cantos da arena deste chefe, o de cima à esquerda e o de baixo à direita.
+    pub fn room_of(&self, boss: EnemyKind) -> Option<(Vec2, Vec2)> {
+        let mut rooms = self.rooms.iter();
+        rooms.find(|(kind, _)| *kind == boss).map(|(_, room)| *room)
+    }
+
+    /// Se o sangue de quem cai fica no chão deste lugar.
+    pub fn bloody(&self) -> bool {
+        self.place.realm() == Some(Realm::Blood)
+    }
+
+    /// O covil mais próximo deste ponto, se ele estiver dentro ou à porta de um.
+    pub fn den_near(&self, p: Vec2) -> Option<u8> {
+        const REACH: f32 = 11.0 * TILE;
+        let dens = self.markers.iter().filter_map(|(m, at)| match m {
+            Marker::Den(n) => Some((*n, (*at - p).length())),
+            _ => None,
+        });
+        let near = dens.filter(|(_, far)| *far < REACH);
+        near.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n)
     }
 
     /// Se dá para andar de um ponto ao outro. Um destino sólido vale se der para encostar nele.
@@ -280,7 +519,7 @@ impl Map {
     }
 
     /// Todos os blocos livres ligados a este.
-    fn flood(&self, from: Vec2) -> Vec<bool> {
+    pub(crate) fn flood(&self, from: Vec2) -> Vec<bool> {
         let mut seen = vec![false; self.w * self.h];
         let mut queue = VecDeque::from([tile_of(from)]);
         while let Some((x, y)) = queue.pop_front() {

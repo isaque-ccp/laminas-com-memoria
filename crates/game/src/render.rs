@@ -1,36 +1,51 @@
+use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
 
-use laminas_core::boss::BossMove;
+use laminas_core::blades::Blade;
+use laminas_core::blood::{Burst, THORN_UP, Thorn};
+use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
-use laminas_core::data::{EnemyKind, SwordId, SwordKind};
+use laminas_core::data::{CHAMPION_SIZE, EnemyKind, SwordId, SwordKind};
+use laminas_core::dens::Den;
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::field::WaveKind;
+use laminas_core::lands::{Lands, Place};
+use laminas_core::loot::{Charm, CharmKind, Drop, ORB_STEPS, Prize, Rarity};
 use laminas_core::map::{Map, Marker, TILE, Tile};
-use laminas_core::math::{Dir8, Vec2 as Pos};
-use laminas_core::player::{Action, AttackState, Move, Phase, Player, on_glint};
+use laminas_core::math::{Dir8, Vec2 as Pos, ticks, vec2 as pos};
+use laminas_core::player::{
+    Action, AttackState, DODGE_DISTANCE, DODGE_S, Move, Phase, Player, on_glint,
+};
 use laminas_core::soul::Gift;
 use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
-use laminas_core::world::Echo;
+use laminas_core::trick::ShotKind;
+use laminas_core::world::{Echo, MATRON_CUP};
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::atlas::Atlas;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner, fit};
+use crate::dodges;
+use crate::farewell::Farewell;
 use crate::font::Font;
 use crate::glow::{self, Glow};
 use crate::ground::Ground;
-use crate::hud::{self, DARK, GOLD, LIFE, PAPER, SKY, bar};
+use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
 use crate::menus;
-use crate::scenery::{BRAZIER, FIRE, Lamp, PALE, Scenery, Thing};
+use crate::scenery::{
+    BOWL, BRAZIER, FIRE, Lamp, PALE, Region, SHRINE, SIGN, Scenery, Thing, gate, portal_light,
+};
 use crate::screens::Screen;
-use crate::session::{Fx, FxKind, Session};
+use crate::serpent;
+use crate::session::{Fx, FxKind, Session, VEIL, place_name};
 use crate::sprites::{DENSITY, Look, Sheet, Sprites, snap};
 
 const SPARK_FRAME: u32 = 1;
 const DUST_FRAME: u32 = 5;
 const GLINT_FRAME: u32 = 9;
-const SHADOW_FRAME: u32 = 10;
+pub const SHADOW_FRAME: u32 = 10;
 const SLASH_SIZE: f32 = 48.0;
 /// Alcance para o qual o rastro do corte foi desenhado.
 const SLASH_REACH: f32 = 24.0;
@@ -38,6 +53,10 @@ const SLASH_REACH: f32 = 24.0;
 const PLAYER_ROW: u32 = 16;
 const SLASH_ROW: u32 = 6;
 const THRUST_ROW: u32 = 4;
+/// Quadros da folha `hemo.png`.
+const BUBBLES: u32 = 4;
+const THORNS: u32 = 8;
+const LANCE: u32 = 12;
 /// Cor dos golpes críticos: a linha do Juramento.
 const CRIT_TRAIL: u32 = 5;
 
@@ -54,52 +73,118 @@ pub struct Canvas {
     sprites: Sprites,
     font: Font,
     target: RenderTarget,
-    scenery: Scenery,
-    ground: Ground,
     glow: Glow,
+    /// Um para cada lugar, na ordem de `Place::ALL`.
+    stages: Vec<Stage>,
+    here: Cell<Place>,
 }
 
 /// Tudo que fica de pé no mundo e pode passar na frente de outra coisa.
 enum Body<'a> {
     Thing(&'a Thing),
     Gate(f32, f32),
+    /// A grade de um guarda de castelo.
+    Bars(f32, f32),
+    /// Um portal entre mundos, com o meio do vão e o pé.
+    Portal(Place, f32, f32),
     Object {
         sheet: Sheet,
         frame: u32,
         at: Pos,
     },
     Enemy(&'a Enemy),
+    /// Um chefe caindo, ou o que restou dele.
+    Fallen(&'a Farewell),
     /// Uma pedra do muro do Tremor.
     Block(usize),
+    /// Espinhos de sangue de pé.
+    Thorns(&'a Thorn),
+    /// Um amuleto ou uma gota de vida no chão.
+    Drop(&'a Drop),
     Player,
 }
 
+/// Quanto a câmera sobe perto da porta de um castelo, para mostrar a frente dele inteira.
+fn rise(map: &Map, at: Pos) -> f32 {
+    const MOST: f32 = 74.0;
+    const FROM: f32 = 13.0 * TILE;
+    let castles = Place::ALL.into_iter().filter(|place| place.castle());
+    let doors = castles.filter_map(|castle| {
+        let doors = map.find(Marker::Exit(castle));
+        doors.get(doors.len() / 2).copied()
+    });
+    let far = |door: &Pos| (*door - at).length();
+    let Some(door) = doors.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+        return 0.0;
+    };
+    let away = ((door - at).length() - TILE * 2.0).max(0.0) / FROM;
+    let near = (1.0 - away).max(0.0);
+    MOST * near * near * (3.0 - 2.0 * near)
+}
+
+/// O desenho de um lugar, pronto desde a abertura para a porta não travar o jogo.
+struct Stage {
+    scenery: Scenery,
+    ground: Ground,
+    atlas: Atlas,
+}
+
+impl Stage {
+    fn new(map: &Map, images: &[Image]) -> Self {
+        let scenery = Scenery::new(map);
+        Stage {
+            ground: Ground::new(map, &scenery, images),
+            atlas: Atlas::new(map, &scenery),
+            scenery,
+        }
+    }
+}
+
 impl Canvas {
-    pub fn new(images: &[Image], font: Font, map: &Map) -> Self {
+    pub fn new(images: &[Image], font: Font, lands: &Lands) -> Self {
         let size = vec2(VIEW_W, VIEW_H) * DENSITY;
         let target = render_target(size.x as u32, size.y as u32);
         target.texture.set_filter(FilterMode::Nearest);
-        let scenery = Scenery::new(map);
-        let ground = Ground::new(map, &scenery, images);
+        let maps = Place::ALL.into_iter().filter_map(|place| lands.map(place));
         Canvas {
             sprites: Sprites::load(images),
             font,
             target,
-            scenery,
-            ground,
+            stages: maps.map(|map| Stage::new(map, images)).collect(),
+            here: Cell::new(Place::Village),
             glow: Glow::new(),
         }
+    }
+
+    /// O lugar onde o jogador está.
+    fn stage(&self) -> &Stage {
+        &self.stages[self.here.get() as usize]
+    }
+
+    pub fn player_region(&self, world: &laminas_core::world::World) -> Region {
+        let at = world.player.pos;
+        let stage = &self.stages[world.place as usize];
+        stage.scenery.region(at.x, at.y)
     }
 
     pub fn draw(&self, app: &App) {
         let over_world = matches!(
             app.screen,
-            Screen::Playing | Screen::Dialog(_) | Screen::Paused | Screen::Victory
+            Screen::Playing
+                | Screen::Dialog(_)
+                | Screen::Chest(..)
+                | Screen::Paused
+                | Screen::Victory
+                | Screen::Door(_)
         );
         if let (Some(session), true) = (&app.session, over_world) {
             let world = &session.world;
+            self.here.set(world.place);
             let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
-            let (mut x, mut y) = corner((world.player.pos.x, world.player.pos.y), size);
+            let at = world.player.pos;
+            let pull = session.farewell.as_ref().map_or(Vec2::ZERO, |f| f.pull(at));
+            let eye = (at.x + pull.x, at.y + pull.y - rise(&world.map, at));
+            let (mut x, mut y) = corner(eye, size);
             if app.settings.shake && session.shake > 0 && app.screen.runs_world() {
                 let strength = (session.shake as f32 / 5.0).clamp(1.0, 3.0);
                 x += (session.clock as f32 * 2.1).sin().signum() * strength;
@@ -107,12 +192,31 @@ impl Canvas {
             }
             self.world(session, Rect::new(x.round(), y.round(), VIEW_W, VIEW_H));
             self.look_at(0.0, 0.0);
-            hud::draw(session, &self.font, &self.sprites, &app.texts);
+            if session.veil > 0 {
+                let a = session.veil as f32 / VEIL as f32;
+                draw_rectangle(0.0, 0.0, VIEW_W, VIEW_H, Color { a, ..DARK });
+            }
+            // Na queda de um chefe, os painéis dão lugar a duas faixas.
+            let stage = session.farewell.as_ref().map_or(0.0, Farewell::stage);
+            if stage > 0.0 {
+                let high = 13.0 * stage;
+                draw_rectangle(0.0, 0.0, VIEW_W, high, BLACK);
+                draw_rectangle(0.0, VIEW_H - high, VIEW_W, high, BLACK);
+            } else {
+                if !matches!(app.screen, Screen::Chest(..)) {
+                    hud::draw(session, &self.font, &self.sprites, &app.texts);
+                }
+            }
         } else {
             self.look_at(0.0, 0.0);
             clear_background(DARK);
         }
         menus::draw(app, &self.font, &self.sprites);
+        if let (Some(session), Screen::Map) = (&app.session, &app.screen) {
+            self.stage()
+                .atlas
+                .draw(session, &self.stage().scenery, &self.font, &self.sprites);
+        }
         set_default_camera();
     }
 
@@ -120,19 +224,25 @@ impl Canvas {
         let clock = session.clock;
         let lamps = self.lamps(session, view);
         self.glow
-            .prepare(&self.sprites, &self.scenery, &lamps, view, clock);
+            .prepare(&self.sprites, &self.stage().scenery, &lamps, view, clock);
         self.look_at(view.x, view.y);
         clear_background(DARK);
         self.water(view, clock);
-        self.ground.draw(view);
-        for thing in self.scenery.flat(view) {
+        self.stage().ground.draw(view);
+        for thing in self.stage().scenery.flat(view) {
             self.flat(thing, clock);
         }
         self.bodies(session, view);
-        glow::fog(&self.sprites, &self.scenery, view, clock);
+        glow::fog(&self.sprites, &self.stage().scenery, view, clock);
         self.glow.apply(&self.sprites, &lamps, view, clock);
-        self.glow.rays(&self.scenery, view, clock);
-        glow::air(&self.sprites, &self.scenery, &self.glow, view, clock);
+        self.glow.rays(&self.stage().scenery, view, clock);
+        glow::air(
+            &self.sprites,
+            &self.stage().scenery,
+            &self.glow,
+            view,
+            clock,
+        );
         let world = &session.world;
         if world.slow > 0 {
             aura::slow_time(view, world.slow);
@@ -142,23 +252,93 @@ impl Canvas {
         // Golpes e avisos brilham por cima da luz do lugar.
         aura::threads(&session.world, clock);
         aura::around(&session.world.player, &self.sprites, clock);
+        aura::sickness(&session.world.player, clock);
         self.strikes(session);
         for enemy in &session.world.enemies {
-            aura::on_enemy(enemy, &self.sprites, clock);
+            if !enemy.submerged {
+                aura::on_enemy(enemy, &self.sprites, clock);
+                if enemy.kind == EnemyKind::Akane && enemy.guarding {
+                    aura::veil(enemy.pos, clock);
+                }
+            }
             self.enemy_signs(session, enemy);
         }
+        if let Some(farewell) = &session.farewell {
+            farewell.sparks(world.player.pos, &self.sprites);
+        }
+        crate::spoils::ground(session,&self.sprites,&self.font,view);
+        self.gate_names(session, view);
         // Números e palavras ficam por cima dos clarões.
         let text = |fx: &&Fx| {
             matches!(
                 fx.kind,
-                FxKind::Number { .. } | FxKind::Word(_) | FxKind::Echo { .. }
+                FxKind::Number { .. } | FxKind::Word(_) | FxKind::Echo { .. } | FxKind::Heal { .. }
             )
         };
-        for fx in session.fx.iter().filter(|fx| !text(fx)) {
+        let flying = |fx: &&Fx| !text(fx) && fx.kind != FxKind::Hole;
+        for fx in session.fx.iter().filter(flying) {
             self.effect(fx);
         }
         for fx in session.fx.iter().filter(text) {
             self.effect(fx);
+        }
+    }
+
+    /// O nome e o nível de cada mundo, em cima do portal, para quem chega perto.
+    fn gate_names(&self, session: &Session, view: Rect) {
+        const NEAR: f32 = 96.0;
+        let world = &session.world;
+        for to in Place::ALL {
+            let Some((x, base)) = gate(&world.map, to) else {
+                continue;
+            };
+            let gap = (pos(x, base) - world.player.pos).length();
+            let a = ((NEAR - gap) / 24.0).clamp(0.0, 1.0);
+            if a <= 0.0 {
+                continue;
+            }
+            let name = place_name(to).to_string();
+            let open = world.map.portal_open(to);
+            let below = match (to.levels(), to.warden()) {
+                (_, Some(boss)) if !open => {
+                    format!("Fechado: vença {}", world.data.enemy(boss).name)
+                }
+                (Some((from, up)), _) => format!("Nível {from} a {up}"),
+                _ => String::new(),
+            };
+            let lines = [
+                (name, portal_light(to)),
+                (below, if open { PAPER } else { FADED }),
+            ];
+            let lines = lines.iter().filter(|(text, _)| !text.is_empty());
+            let wide = lines.clone().map(|(text, _)| self.font.width(text)).max();
+            let (wide, high) = (
+                wide.unwrap_or(0) as f32 + 10.0,
+                lines.clone().count() as f32 * 12.0,
+            );
+            let left = (x - wide / 2.0).clamp(view.x + 1.0, view.right() - wide - 1.0);
+            let top = (base - 86.0 - high).max(view.y + 34.0);
+            // Os avisos do alto da tela têm a vez.
+            if top - view.y < 32.0 + 16.0 * session.toasts.len() as f32
+                && !session.toasts.is_empty()
+            {
+                continue;
+            }
+            draw_rectangle(
+                left,
+                top,
+                wide,
+                high + 1.0,
+                Color {
+                    a: 0.84 * a,
+                    ..DARK
+                },
+            );
+            for (i, (text, color)) in lines.enumerate() {
+                let color = Color { a, ..*color };
+                self.font
+                    .centered(text, left + wide / 2.0, top + i as f32 * 12.0, color);
+            }
         }
     }
 
@@ -205,7 +385,14 @@ impl Canvas {
                 && l.y + l.radius > view.y
                 && l.y - l.radius < view.bottom()
         };
-        let mut lamps: Vec<Lamp> = self.scenery.lamps.iter().copied().filter(near).collect();
+        let mut lamps: Vec<Lamp> = self
+            .stage()
+            .scenery
+            .lamps
+            .iter()
+            .copied()
+            .filter(near)
+            .collect();
         let mut add = |at: Pos, radius: f32, color: Color| {
             let lamp = Lamp {
                 x: at.x,
@@ -221,18 +408,59 @@ impl Canvas {
             if matches!(marker, Marker::Campfire(n) if n == world.last_campfire) {
                 add(at, 92.0, FIRE);
             }
+            // Envenenado, o jogador vê as flores que limpam o veneno brilhando.
+            if marker == Marker::Lotus && world.lotus().any(|(p, open)| open && p == at) {
+                let calls = if world.player.venom > 0.0 { 62.0 } else { 34.0 };
+                add(at, calls, aura::PINK);
+            }
+            if matches!(marker, Marker::Den(n) if world.den(n) == Den::Open) {
+                add(at, 74.0, aura::GOLDEN);
+            }
+            // As velas do santuário ficam acesas até a primeira prece.
+            if matches!(marker, Marker::Shrine(n) if !world.flags.shrines[usize::from(n)]) {
+                add(at, 56.0, FIRE);
+            }
         }
         // Quem joga nunca fica no escuro: a luz própria só aparece onde falta a do lugar.
         let pos = world.player.pos;
-        let [r, g, b] = self.scenery.ambient(pos.x, pos.y).map(|c| (1.0 - c) * 1.1);
+        let [r, g, b] = self
+            .stage()
+            .scenery
+            .ambient(pos.x, pos.y)
+            .map(|c| (1.0 - c) * 1.1);
         add(pos, 80.0, Color::new(r, g, b, 1.0));
         for wave in &world.waves {
-            if wave.kind != WaveKind::Shard {
-                add(wave.pos, 40.0, PALE);
+            match wave.kind {
+                WaveKind::Shard => {}
+                WaveKind::Tide => add(wave.pos, 56.0, aura::PINK),
+                WaveKind::Serpent => add(wave.pos, 46.0, aura::VENOM),
+                _ => add(wave.pos, 40.0, PALE),
             }
         }
+        for drop in &world.drops {
+            match drop.prize {
+                Prize::Charm(Charm { rarity, .. }) | Prize::Blade(Blade { rarity, .. })
+                    if rarity > Rarity::Common =>
+                {
+                    add(drop.pos, 44.0, rarity_color(rarity));
+                }
+                _ => {}
+            }
+        }
+        for foe in &world.enemies {
+            if foe.kind == EnemyKind::Murasaki && !foe.submerged {
+                add(foe.pos, 84.0, aura::VIOLET);
+            }
+        }
+        if let Some((at, radius, color)) = session.farewell.as_ref().and_then(Farewell::light) {
+            add(at, radius, color);
+        }
         for shot in &world.shots {
-            add(shot.pos, 40.0, aura::VIOLET);
+            let color = match shot.kind {
+                ShotKind::Crescent => aura::VIOLET,
+                ShotKind::Lance => aura::PINK,
+            };
+            add(shot.pos, 40.0, color);
         }
         lamps
     }
@@ -243,9 +471,32 @@ impl Canvas {
         for row in 0..=(VIEW_H / side) as i32 + 1 {
             for col in 0..=(VIEW_W / side) as i32 + 1 {
                 let at = ((x0 + col as f32) * side, (y0 + row as f32) * side);
-                self.sprite(Sheet::Water, clock / 9 % 8, at.0, at.1, Look::default());
+                let middle = (at.0 + side / 2.0, at.1 + side / 2.0);
+                let sheet = match self.stage().scenery.region(middle.0, middle.1) {
+                    Region::Garden | Region::Palace => Sheet::Blood,
+                    Region::Forge => Sheet::Lava,
+                    Region::Swamp | Region::Nest => Sheet::Venom,
+                    _ => Sheet::Water,
+                };
+                self.sprite(sheet, clock / 9 % 8, at.0, at.1, Look::default());
             }
         }
+    }
+
+    /// Salta ao cair e depois flutua. Quanto mais raro, mais alto o facho de luz.
+    fn drop(&self, drop: &Drop, clock: u32) {
+        let (x, y) = (drop.pos.x, drop.pos.y);
+        let jump = (drop.age as f32 / 20.0).min(1.0) * PI;
+        let lift = jump.sin() * 14.0 + 5.0 + (clock as f32 / 16.0 + x).sin() * 1.2;
+        self.shadow(drop.pos, 0.6);
+        if drop.prize!=Prize::Orb {return;}
+        let frame=CharmKind::ALL.len() as u32;
+        // A gota pisca antes de sumir.
+        let left = ORB_STEPS.saturating_sub(drop.age);
+        if drop.prize == Prize::Orb && left < 240 && (clock / 6).is_multiple_of(2) {
+            return;
+        }
+        self.sprite(Sheet::Loot, frame, x - 8.0, y - 8.0 - lift, Look::default());
     }
 
     /// Capim que balança com o vento e plantas baixas.
@@ -259,6 +510,7 @@ impl Canvas {
         let gust = (clock as f32 / 42.0 - x / 60.0).sin();
         let mut lift = 0.0;
         match frame {
+            _ if thing.sheet == Sheet::Mire => {}
             0 => frame = [0, 1, 2, 1][(clock / 14 + (x / 9.0) as u32) as usize % 4],
             11 => lift = (clock as f32 / 40.0 + x).sin() * 0.6,
             3..=6 | 10 | 14 => {
@@ -295,41 +547,105 @@ impl Canvas {
                 Marker::Campfire(_) => (Sheet::Props, 6),
                 Marker::Chest(n) => (Sheet::Props, 7 + u32::from(flags.chests[usize::from(n)])),
                 Marker::Stone => (Sheet::Props, 9 + u32::from(flags.stone)),
-                Marker::Start | Marker::Arena | Marker::Spawn(_) => continue,
+                Marker::Sign(_) => (Sheet::Props, SIGN),
+                Marker::Shrine(n) => (
+                    Sheet::Props,
+                    SHRINE + u32::from(flags.shrines[usize::from(n)]),
+                ),
+                Marker::Den(n) => (Sheet::Props, 7 + u32::from(world.den(n) == Den::Looted)),
+                Marker::Lotus => {
+                    let open = world.lotus().any(|(p, open)| open && p == at);
+                    let sway = (session.clock / 40 + at.x as u32 / 16) % 2;
+                    let frame = if open {
+                        serpent::LOTUS + sway
+                    } else {
+                        serpent::LOTUS_CUT
+                    };
+                    (Sheet::Serpent, frame)
+                }
+                Marker::Start
+                | Marker::Arena
+                | Marker::Throne
+                | Marker::Clearing
+                | Marker::Exit(_)
+                | Marker::Champion(_)
+                | Marker::Spawn(_) => continue,
             };
             seen.push(at);
             bodies.push((at.y + 5.0, Body::Object { sheet, frame, at }));
         }
+        for to in Place::ALL {
+            if let Some((x, base)) = gate(&world.map, to).filter(|(x, y)| near(pos(*x, *y))) {
+                bodies.push((base - 1.0, Body::Portal(to, x, base)));
+            }
+        }
         let enemies = || world.enemies.iter().filter(|e| near(e.pos));
         bodies.extend(enemies().map(|e| (e.pos.y + 4.0, Body::Enemy(e))));
         seen.extend(enemies().map(|e| e.pos));
+        if let Some(farewell) = &session.farewell {
+            bodies.push((farewell.pos().y + 4.0, Body::Fallen(farewell)));
+            seen.push(farewell.pos());
+        }
         bodies.extend(
-            self.scenery
+            self.stage()
+                .scenery
                 .standing(view)
                 .map(|t| (t.base, Body::Thing(t))),
         );
-        if world.map.locked() {
-            for (x, y) in tiles(view) {
-                if world.map.tile(x, y) == Tile::Gate {
-                    let (left, top) = (x as f32 * TILE, y as f32 * TILE);
+        for (x, y) in tiles(view) {
+            let (left, top) = (x as f32 * TILE, y as f32 * TILE);
+            match world.map.tile(x, y) {
+                Tile::Gate if world.map.locked() => {
                     bodies.push((top + TILE, Body::Gate(left, top - TILE)));
                 }
+                Tile::Seal(n) if !world.map.seal_open(n) => {
+                    bodies.push((top + TILE, Body::Bars(left, top - TILE)));
+                }
+                _ => {}
             }
         }
         if let Some(rampart) = &world.rampart {
             let blocks = rampart.blocks.iter().enumerate();
             bodies.extend(blocks.map(|(n, at)| (at.y + 6.0, Body::Block(n))));
         }
+        let risen = world.blood.thorns.iter().filter(|t| t.wait == 0);
+        bodies.extend(risen.map(|t| (t.pos.y + 7.0, Body::Thorns(t))));
+        for drop in world.drops.iter().filter(|d| near(d.pos)) {
+            bodies.push((drop.pos.y + 3.0, Body::Drop(drop)));
+            seen.push(drop.pos);
+        }
         bodies.sort_by(|a, b| a.0.total_cmp(&b.0));
 
+        serpent::green(world, view, session.clock, &self.sprites);
+        self.pools(session);
+        for fx in session.fx.iter().filter(|fx| fx.kind == FxKind::Hole) {
+            let left = 1.0 - fx.age as f32 / fx.kind.life() as f32;
+            serpent::hole(fx.pos, (left * 4.0).min(1.0), &self.sprites);
+        }
+        self.summoning(session);
         self.warnings(session);
         aura::ground(&world.player, session.clock);
+        let struck = |e: &Enemy| e.kind == EnemyKind::Murasaki && session.flash.contains_key(&e.id);
+        serpent::body(world, world.enemies.iter().any(struck), session.clock);
+        if let Some(farewell) = &session.farewell {
+            farewell.floor(&self.sprites);
+        }
         self.shadow(world.player.pos, 1.0);
-        for enemy in enemies() {
+        let round = |e: &&Enemy| !e.submerged && e.kind != EnemyKind::Murasaki;
+        for enemy in enemies().filter(round) {
             let wide = match enemy.kind {
                 EnemyKind::Bragar => 2.6,
-                EnemyKind::Slime | EnemyKind::Wolf => 1.2,
+                EnemyKind::Akane => 1.7,
+                EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech | EnemyKind::Viper => 1.2,
+                EnemyKind::Toad => 1.4,
+                kind if kind.vassal().is_some() => 1.6,
                 _ => 1.0,
+            };
+            let wide = if enemy.den.is_some() {
+                aura::crown(enemy.pos, session.clock);
+                wide * CHAMPION_SIZE
+            } else {
+                wide
             };
             // A sombra encolhe com a altura do salto.
             self.shadow(
@@ -340,7 +656,22 @@ impl Canvas {
         for (_, body) in &bodies {
             match body {
                 Body::Thing(thing) => self.thing(thing, &seen, session.clock),
-                Body::Gate(x, y) => self.sprite(Sheet::Walls, 6, *x, *y, Look::default()),
+                // O redemoinho usa o mesmo quadro do arco, que tem 120×88 pixels no mundo.
+                Body::Portal(to, x, base) => {
+                    let step = if world.map.portal_open(*to) {
+                        1 + session.clock / 7 % 4
+                    } else {
+                        5
+                    };
+                    let frame = *to as u32 * 6 + step;
+                    self.sprite(Sheet::Gates, frame, x - 60.0, base - 84.0, Look::default());
+                }
+                Body::Gate(x, y) => {
+                    let hers = world.place == Place::Nest;
+                    let sheet = if hers { Sheet::Keep } else { Sheet::Walls };
+                    self.sprite(sheet, 6, *x, *y, Look::default());
+                }
+                Body::Bars(x, y) => self.sprite(Sheet::Keep, 6, *x, *y, Look::default()),
                 Body::Object { sheet, frame, at } => {
                     if *sheet == Sheet::People {
                         self.shadow(*at, 1.0);
@@ -348,11 +679,39 @@ impl Canvas {
                     self.sprite(*sheet, *frame, at.x - 16.0, at.y - 22.0, Look::default());
                 }
                 Body::Enemy(enemy) => self.enemy(session, enemy),
+                Body::Fallen(farewell) => farewell.stand(world.player.pos, &self.sprites),
                 Body::Block(n) => {
                     if let Some(rampart) = &world.rampart {
                         aura::block(rampart, *n, &self.sprites);
                     }
                 }
+                Body::Thorns(thorn) if thorn.kind != Burst::Blood => {
+                    // O fogo e o veneno tremem enquanto estão altos.
+                    let step = match thorn.up {
+                        0..3 => 0,
+                        up if up + 4 > THORN_UP => 0,
+                        up => 1 + up / 3 % 2,
+                    };
+                    let row = if thorn.kind == Burst::Fire { 0 } else { 3 };
+                    let look = Look {
+                        scale: thorn.radius / 13.0,
+                        ..Look::default()
+                    };
+                    let (x, y) = (thorn.pos.x - 16.0, thorn.pos.y - 22.0);
+                    self.sprite(Sheet::Bursts, row + step, x, y, look);
+                }
+                Body::Thorns(thorn) => {
+                    // Sobem de uma vez e afundam no fim.
+                    let frame = match thorn.up {
+                        0..2 => 0,
+                        2..4 => 1,
+                        up if up + 4 > THORN_UP => 3,
+                        _ => 2,
+                    };
+                    let (x, y) = (thorn.pos.x - 16.0, thorn.pos.y - 21.0);
+                    self.sprite(Sheet::Hemo, THORNS + frame, x, y, Look::default());
+                }
+                Body::Drop(drop) => self.drop(drop, session.clock),
                 Body::Player => self.player(session),
             }
         }
@@ -370,12 +729,18 @@ impl Canvas {
                 look.tint.a = 0.42;
             }
         }
-        if thing.sheet == Sheet::Trees {
+        if matches!(thing.sheet, Sheet::Trees | Sheet::GardenTrees) {
             // As copas balançam em ondas de vento.
             look.turn = (clock as f32 / 58.0 - x / 90.0).sin() * 0.011;
             look.pivot = Some(vec2(x + thing.sheet.size().x / 2.0, thing.base));
         }
         self.sprite(thing.sheet, thing.frame, x, y, look);
+        if thing.sheet == Sheet::Toxic && thing.frame == BOWL {
+            let frame = (clock / 6 + x as u32) % 6;
+            let source = Rect::new((frame + 2) as f32 * 64.0 + 12.0, 8.0, 40.0, 36.0);
+            let to = Rect::new(x + 6.0, y - 2.0, 20.0, 18.0);
+            self.sprites.piece(Sheet::Toxic, source, to, WHITE);
+        }
         if thing.sheet == Sheet::Props && thing.frame == BRAZIER {
             // O fogo do braseiro é a parte de cima da fogueira.
             let frame = (clock / 6 + x as u32) % 6;
@@ -397,13 +762,39 @@ impl Canvas {
     fn warnings(&self, session: &Session) {
         let world = &session.world;
         for enemy in world.enemies.iter().filter(|e| e.tricking()) {
-            let trick = world.data.enemy(enemy.kind).trick;
+            let trick = world.data.foe(enemy).trick;
             let reach = trick.map_or(world.data.boss.leap_radius, |t| t.reach);
-            aura::trick_mark(enemy, reach, session.clock);
+            let region = self.stage().scenery.region(enemy.pos.x, enemy.pos.y);
+            let bright = matches!(region, Region::Garden | Region::Palace);
+            aura::trick_mark(enemy, reach, session.clock, bright);
+            if let (true, Some(trick), EnemyState::Windup { left }) =
+                (enemy.kind.thrusts(), trick, enemy.state)
+            {
+                let grown = 1.0 - left as f32 / ticks(trick.windup_s) as f32;
+                aura::lane(
+                    enemy.pos,
+                    enemy.dir,
+                    (trick.reach, 7.0),
+                    grown,
+                    session.clock,
+                );
+            }
+        }
+        for thorn in world.blood.thorns.iter().filter(|t| t.wait > 0) {
+            let grown = 1.0 - thorn.wait as f32 / thorn.warned.max(1) as f32;
+            let color = aura::burst_color(thorn.kind);
+            aura::danger(thorn.pos, thorn.radius, grown, session.clock, color);
         }
         let Some(boss) = &world.boss else { return };
-        let bragar = world.enemies.iter().find(|e| e.kind == EnemyKind::Bragar);
-        let Some(body) = bragar else { return };
+        let found = world.enemies.iter().find(|e| e.kind == boss.kind);
+        let Some(body) = found else { return };
+        serpent::warnings(world, session.clock);
+        let dives = body.submerged && body.kind == EnemyKind::Akane;
+        if let (true, EnemyState::Windup { left }) = (dives, body.state) {
+            let akane = &world.data.akane;
+            let grown = 1.0 - left as f32 / ticks(akane.dive_rise_s) as f32;
+            aura::danger(body.mark, akane.dive_radius, grown, session.clock, LIFE);
+        }
         if let (BossMove::Tremor, EnemyState::Windup { left }) = (boss.move_, body.state) {
             let radius = world.data.boss.tremor_radius;
             let alpha = if left / 5 % 2 == 0 { 0.28 } else { 0.16 };
@@ -415,12 +806,110 @@ impl Canvas {
         }
     }
 
+    /// O círculo no meio do trono, onde se chama Akane ou Murasaki de novo.
+    fn summoning(&self, session: &Session) {
+        let world = &session.world;
+        let calls = [
+            (Marker::Clearing, LIFE),
+            (Marker::Throne, aura::VIOLET),
+            (Marker::Arena, ORANGE),
+        ];
+        let mut calls = calls.into_iter();
+        let found = calls.find_map(|(marker, color)| Some((world.map.first(marker)?, color)));
+        let Some((at, color)) = found else {
+            return;
+        };
+        if !world.rematch_ready() {
+            return;
+        }
+        let beat = 0.75 + (session.clock as f32 / 18.0).sin() * 0.25;
+        let ink = |a: f32| Color {
+            a: a * beat,
+            ..color
+        };
+        draw_circle(at.x, at.y, 15.0, ink(0.22));
+        draw_circle_lines(at.x, at.y, 15.0, 1.5, ink(0.95));
+        draw_circle_lines(at.x, at.y, 11.0, 0.8, ink(0.8));
+        // Dois triângulos que giram devagar.
+        for turn in [0.0, PI] {
+            let start = session.clock as f32 / 160.0 + turn;
+            let corner = |n: usize| {
+                let angle = start + n as f32 * PI * 2.0 / 3.0;
+                (at.x + angle.cos() * 11.0, at.y + angle.sin() * 11.0)
+            };
+            for n in 0..3 {
+                let (from, to) = (corner(n), corner(n + 1));
+                draw_line(from.0, from.1, to.0, to.1, 0.8, ink(0.8));
+            }
+        }
+    }
+
+    fn pools(&self, session: &Session) {
+        for pool in &session.world.blood.pools {
+            let step = session.clock / 8 % 4;
+            let frame = if pool.bubbling { BUBBLES + step } else { step };
+            let look = Look {
+                tint: Color {
+                    a: (pool.left as f32 / 90.0).min(1.0),
+                    ..WHITE
+                },
+                ..Look::default()
+            };
+            let (x, y) = (pool.pos.x - 16.0, pool.pos.y - 16.0);
+            self.sprite(Sheet::Hemo, frame, x, y, look);
+        }
+    }
+
+    /// Quem está bebendo e de quais poças.
+    fn drinking(&self, session: &Session) {
+        let world = &session.world;
+        for enemy in &world.enemies {
+            let EnemyState::Windup { .. } = enemy.state else {
+                continue;
+            };
+            if enemy.kind == EnemyKind::Leech && enemy.tricking() {
+                aura::stream(enemy.mark, enemy.pos, session.clock);
+            }
+            if enemy.kind == EnemyKind::Matron && enemy.tricking() {
+                for pool in world.blood.near(enemy.pos, MATRON_CUP) {
+                    aura::stream(pool, enemy.pos, session.clock);
+                }
+            }
+            let boss = world.boss.as_ref().filter(|b| b.kind == enemy.kind);
+            if let Some(boss) = boss.filter(|b| b.move_ == BossMove::Drink) {
+                for pool in boss.cup(enemy, &world.data.akane, &world.blood) {
+                    aura::stream(pool, enemy.pos, session.clock);
+                }
+            }
+        }
+    }
+
     fn enemy(&self, session: &Session, enemy: &Enemy) {
         let clock = session.clock + enemy.id * 7;
+        if enemy.submerged {
+            if enemy.kind == EnemyKind::Viper {
+                // Só os olhos ficam de fora, e piscam de vez em quando.
+                let frame = if clock % 190 > 180 {
+                    10
+                } else {
+                    7 + clock / 18 % 3
+                };
+                let (x, y) = (enemy.pos.x - 16.0, enemy.pos.y - 24.0);
+                self.sprite(Sheet::Viper, frame, x, y, Look::default());
+            }
+            return;
+        }
+        if enemy.kind == EnemyKind::Murasaki {
+            let white = session.flash.contains_key(&enemy.id);
+            serpent::head(&session.world, enemy, white, clock, &self.sprites);
+            return;
+        }
         let moving = matches!(enemy.state, EnemyState::Chase | EnemyState::Return { .. });
         let striking = matches!(enemy.state, EnemyState::Strike { .. });
         let preparing = matches!(enemy.state, EnemyState::Windup { .. });
-        let boss_move = session.world.boss.as_ref().map(|b| b.move_);
+        let boss = session.world.boss.as_ref();
+        let boss = boss.filter(|b| b.kind == enemy.kind);
+        let boss_move = boss.map(|b| b.move_);
         let (sheet, frame) = match enemy.kind {
             EnemyKind::Slime => {
                 let frame = match enemy.state {
@@ -460,11 +949,19 @@ impl Canvas {
             EnemyKind::Bragar => {
                 let frame = match () {
                     () if enemy.stunned() => 12,
-                    () if preparing && boss_move == Some(BossMove::Tremor) => 14,
+                    () if preparing
+                        && matches!(boss_move, Some(BossMove::Tremor | BossMove::Embers)) =>
+                    {
+                        14
+                    }
                     () if preparing => 8,
                     () if striking && boss_move == Some(BossMove::Charge) => 13,
                     () if enemy.airborne() => 13,
-                    () if striking && boss_move == Some(BossMove::Tremor) => 10,
+                    () if striking
+                        && matches!(boss_move, Some(BossMove::Tremor | BossMove::Embers)) =>
+                    {
+                        10
+                    }
                     () if striking => 9 + clock / 5 % 2,
                     () if enemy.guarding => 11,
                     () if moving => 4 + clock / 9 % 4,
@@ -472,22 +969,127 @@ impl Canvas {
                 };
                 (Sheet::Bragar, frame)
             }
+            EnemyKind::Leech => {
+                let frame = match () {
+                    () if enemy.stunned() => 8,
+                    () if preparing && enemy.tricking() => 6 + clock / 8 % 2,
+                    () if preparing => 4,
+                    () if striking => 5,
+                    () if moving => clock / 6 % 4,
+                    () => clock / 16 % 4,
+                };
+                (Sheet::Leech, frame)
+            }
+            EnemyKind::Viper => {
+                let frame = match () {
+                    () if enemy.stunned() => 6,
+                    () if preparing => 4,
+                    () if striking => 5,
+                    () if moving => clock / 6 % 4,
+                    () => clock / 15 % 4,
+                };
+                (Sheet::Viper, frame)
+            }
+            EnemyKind::Toad => {
+                let frame = match enemy.state {
+                    _ if enemy.stunned() => 7,
+                    EnemyState::Windup { left } if enemy.tricking() => {
+                        // Incha em pulsos cada vez mais rápidos.
+                        4 + session.clock / if left > 24 { 8 } else { 3 } % 2
+                    }
+                    _ if preparing => 2,
+                    _ if striking && enemy.tricking() => 6,
+                    _ if striking => 3,
+                    EnemyState::Recover { left } if left > 24 => 6,
+                    _ if moving => [0, 2, 3, 2][(clock / 7 % 4) as usize],
+                    _ => clock / 22 % 2,
+                };
+                (Sheet::Toad, frame)
+            }
+            EnemyKind::Acolyte => {
+                let frame = match () {
+                    () if enemy.stunned() => 10,
+                    () if preparing => 8,
+                    () if striking => 9,
+                    () if moving => 4 + clock / 8 % 4,
+                    () => clock / 16 % 4,
+                };
+                (Sheet::Acolyte, frame)
+            }
+            EnemyKind::Guard
+            | EnemyKind::Scaled
+            | EnemyKind::Warden
+            | EnemyKind::Bellows
+            | EnemyKind::Matron
+            | EnemyKind::HighAcolyte
+            | EnemyKind::Apothecary
+            | EnemyKind::Captain
+            | EnemyKind::Gardener => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if preparing => 9,
+                    () if striking => 10,
+                    () if enemy.guarding => 8,
+                    () if moving => 4 + clock / 8 % 4,
+                    () => clock / 17 % 4,
+                };
+                (soldier(enemy.kind), frame)
+            }
+            EnemyKind::Akane => {
+                let part = boss.map_or(0, |b| b.part as u32);
+                let frame = match boss_move {
+                    _ if enemy.stunned() => 15,
+                    Some(BossMove::Drink) if enemy.attacking() => 11,
+                    Some(BossMove::Dive) if preparing => 10,
+                    Some(BossMove::Dive) if striking => 11,
+                    Some(BossMove::Blade) if preparing => 12,
+                    Some(BossMove::Blade) if striking => 13 + part % 2,
+                    Some(BossMove::Thorns | BossMove::Rain | BossMove::Moon) if striking => 10,
+                    _ if preparing => 8,
+                    _ if striking => 9,
+                    _ if moving => 4 + clock / 9 % 4,
+                    _ => clock / 18 % 4,
+                };
+                (Sheet::Akane, frame)
+            }
+            // Desenhada à parte, no começo desta função.
+            EnemyKind::Murasaki => return,
         };
         let mut look = Look {
             flip_x: enemy.dir.x > 0.0,
             white: session.flash.contains_key(&enemy.id),
             ..Look::default()
         };
-        // Bragar é enorme: quem luta atrás dele continua visível.
+        // Os chefes são grandes: quem luta atrás deles continua visível.
         let gap = enemy.pos - session.world.player.pos;
-        if enemy.kind == EnemyKind::Bragar && gap.x.abs() < 24.0 && (0.0..46.0).contains(&gap.y) {
+        let hides = match enemy.kind {
+            EnemyKind::Bragar => gap.x.abs() < 24.0 && (0.0..46.0).contains(&gap.y),
+            EnemyKind::Akane => gap.x.abs() < 14.0 && (0.0..30.0).contains(&gap.y),
+            kind if kind.vassal().is_some() => gap.x.abs() < 13.0 && (0.0..28.0).contains(&gap.y),
+            _ => false,
+        };
+        if hides {
             look.tint.a = 0.55;
         }
+        // No mergulho, afunda na poça até sumir e sai dela de uma vez.
+        if boss_move == Some(BossMove::Dive) {
+            let akane = &session.world.data.akane;
+            look.sunk = match enemy.state {
+                EnemyState::Windup { left } => 1.0 - left as f32 / ticks(akane.dive_sink_s) as f32,
+                EnemyState::Strike { left } => {
+                    (left as f32 / ticks(akane.dive_s) as f32 * 2.0 - 1.0).max(0.0)
+                }
+                _ => 0.0,
+            }
+            .clamp(0.0, 1.0)
+                * 38.0;
+        }
         // O pé fica no meio do quadro, a uma altura própria de cada folha.
-        let foot = if enemy.kind == EnemyKind::Bragar {
-            73.0
-        } else {
-            28.0
+        let foot = match enemy.kind {
+            EnemyKind::Bragar => 73.0,
+            EnemyKind::Akane => 44.0 - look.sunk,
+            _ if sheet.size().y > 50.0 => 44.0,
+            _ => 28.0,
         };
         let x = enemy.pos.x - sheet.size().x / 2.0;
         let jump = if enemy.kind == EnemyKind::Bragar {
@@ -495,18 +1097,48 @@ impl Canvas {
         } else {
             30.0
         };
-        let lift = enemy.height().unwrap_or(0.0) * jump;
-        self.sprite(sheet, frame, x, enemy.pos.y + 4.0 - foot - lift, look);
+        let mut lift = enemy.height().unwrap_or(0.0) * jump;
+        let mut at = vec2(x, enemy.pos.y + 4.0 - foot);
+        if let (EnemyKind::Toad, false, EnemyState::Strike { left }) =
+            (enemy.kind, enemy.tricking(), enemy.state)
+        {
+            let def = session.world.data.foe(enemy);
+            lift = (left as f32 / ticks(def.lunge_s) as f32 * PI).sin() * 9.0;
+        }
+        if enemy.kind == EnemyKind::Viper && striking {
+            // Esticada, aponta para onde vai. O corpo fica embaixo do meio do quadro.
+            let turn = enemy.dir.y.atan2(enemy.dir.x);
+            look.turn = if look.flip_x { turn } else { turn - PI };
+            at += vec2(look.turn.sin(), 1.0 - look.turn.cos()) * 8.0;
+        }
+        if enemy.den.is_some() {
+            // O desenho cresce em volta do meio: sobe para o pé continuar no lugar.
+            look.scale = CHAMPION_SIZE;
+            at.y -= (foot - sheet.size().y / 2.0) * (CHAMPION_SIZE - 1.0);
+        }
+        self.sprite(sheet, frame, at.x, at.y - lift, look);
     }
 
     fn enemy_signs(&self, session: &Session, enemy: &Enemy) {
         let (x, y) = (enemy.pos.x.round(), enemy.pos.y.round());
-        let boss = enemy.kind == EnemyKind::Bragar;
-        let head = y - match enemy.kind {
-            EnemyKind::Bragar => 54.0,
-            EnemyKind::Slime | EnemyKind::Wolf => 13.0,
-            _ => 22.0,
+        let boss = enemy.kind.boss();
+        let tall = if enemy.den.is_some() {
+            CHAMPION_SIZE
+        } else {
+            1.0
         };
+        let head = y - tall
+            * match enemy.kind {
+                _ if enemy.submerged => 8.0,
+                EnemyKind::Bragar => 54.0,
+                EnemyKind::Akane => 34.0,
+                EnemyKind::Murasaki => 28.0,
+                EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech => 13.0,
+                EnemyKind::Viper => 17.0,
+                kind if kind.vassal().is_some() => 32.0,
+                EnemyKind::Gardener => 27.0,
+                _ => 22.0,
+            };
         if matches!(enemy.state, EnemyState::Windup { .. }) {
             let hop = (session.clock as f32 / 4.0).sin().abs() * 1.5;
             if enemy.tricking() {
@@ -532,8 +1164,9 @@ impl Canvas {
                 draw_rectangle(sx.round(), sy.round(), 1.0, 1.0, WHITE);
             }
         }
-        let def = session.world.data.enemy(enemy.kind);
-        if boss {
+        let def = session.world.data.foe(enemy);
+        // Os guardas de castelo e os campeões têm a barra no alto da tela.
+        if boss || enemy.kind.vassal().is_some() || enemy.den.is_some() {
             return;
         }
         if enemy.hp < def.hp {
@@ -553,7 +1186,13 @@ impl Canvas {
 
     fn player(&self, session: &Session) {
         let player = &session.world.player;
-        let (view, flip_x) = view_of(player.facing);
+        let (mut view, mut flip_x) = view_of(player.facing);
+        // A pirueta mostra o corpo por todos os lados.
+        if let (Action::Dodge { t, .. }, Some(SwordId::EspinhoDaRainha)) =
+            (&player.action, player.sword())
+        {
+            (view, flip_x) = dodges::spin(*t);
+        }
         let row = (player.class as u32 * 3 + view) * PLAYER_ROW;
         let (x, mut y) = (player.pos.x - 16.0, player.pos.y - 24.0 - lift(player));
         let mut look = Look {
@@ -571,10 +1210,12 @@ impl Canvas {
                 Phase::Recovery => 12,
             },
             Action::Dodge { t, .. } => {
-                let turn = (t / 3) as f32 * FRAC_PI_2 / 1.5;
-                look.turn = if flip_x { -turn } else { turn };
-                y += 4.0;
-                14
+                let pose = dodges::pose(player.sword(), *t);
+                look.turn = if flip_x { -pose.turn } else { pose.turn };
+                look.tint.a = pose.alpha;
+                look.sunk = pose.sunk;
+                y += pose.down();
+                pose.col
             }
             Action::Hurt { t } => {
                 look.white = *t < 4;
@@ -596,6 +1237,10 @@ impl Canvas {
         if let Action::Attack(attack) = &player.action {
             self.trail(player, attack, row + col, look);
         }
+        if let Action::Dodge { t, dir } = &player.action {
+            dodges::wake(player.sword(), *t, player.pos, *dir, &self.sprites);
+            self.ghosts(player, *t, row + col, look, y);
+        }
         let sword = player.sword().zip(sword_angle(player));
         if let (Some((id, angle)), 2) = (sword, view) {
             self.sword(player, id, angle);
@@ -613,6 +1258,8 @@ impl Canvas {
 
     /// Rastros, espinhos e brilhos dos golpes, sem a sombra do lugar.
     fn strikes(&self, session: &Session) {
+        serpent::breath(&session.world, session.clock);
+        self.drinking(session);
         let player = &session.world.player;
         for wave in &session.world.waves {
             let ahead = wave.dir.y.atan2(wave.dir.x);
@@ -628,6 +1275,14 @@ impl Canvas {
                     aura::icon(&self.sprites, aura::SHARD, x, y, 0.8, spin, 1.0);
                     continue;
                 }
+                WaveKind::Serpent => {
+                    serpent::living(wave.pos, wave.dir, session.clock, &self.sprites);
+                    continue;
+                }
+                WaveKind::Tide => {
+                    aura::tide(wave.pos, wave.dir, session.clock);
+                    continue;
+                }
                 WaveKind::Crescent { back: false } => ahead,
                 // Na volta, a lua gira até chegar à mão.
                 WaveKind::Crescent { back: true } => spin,
@@ -636,15 +1291,46 @@ impl Canvas {
         }
         for shot in &session.world.shots {
             let ahead = shot.dir.y.atan2(shot.dir.x);
-            let tint = Color::new(1.0, 0.55, 0.85, 1.0);
-            self.crescent(shot.pos, shot.dir, ahead, SwordId::LuaPartida, tint);
+            match shot.kind {
+                ShotKind::Crescent => {
+                    let tint = Color::new(1.0, 0.55, 0.85, 1.0);
+                    self.crescent(shot.pos, shot.dir, ahead, SwordId::LuaPartida, tint);
+                }
+                ShotKind::Lance => {
+                    let look = Look {
+                        turn: ahead,
+                        ..Look::default()
+                    };
+                    let (x, y) = (shot.pos.x - 16.0, shot.pos.y - 5.0 - 16.0);
+                    let frame = LANCE + session.clock / 4 % 2;
+                    self.sprite(Sheet::Hemo, frame, x, y, look);
+                }
+            }
+        }
+        // Os globos de veneno voam da boca dela até a marca.
+        let world = &session.world;
+        let her = world.enemies.iter().find(|e| e.kind == EnemyKind::Murasaki);
+        for thorn in world.blood.thorns.iter().filter(|t| t.wait > 0) {
+            if let (Some(her), Burst::Venom) = (her, thorn.kind) {
+                let flown = 1.0 - thorn.wait as f32 / thorn.warned.max(1) as f32;
+                serpent::glob(her.pos, thorn.pos, flown);
+            }
         }
         for enemy in &session.world.enemies {
             // O giro do esqueleto fecha um círculo.
             let EnemyState::Strike { left } = enemy.state else {
                 continue;
             };
-            let def = session.world.data.enemy(enemy.kind);
+            let blade = |b: &&Boss| b.kind == enemy.kind && b.move_ == BossMove::Blade;
+            if session.world.boss.as_ref().filter(blade).is_some() {
+                // O corte da lâmina de sangue.
+                let reach = enemy.dir * 24.0;
+                let ahead = enemy.dir.y.atan2(enemy.dir.x);
+                let tint = Color::new(1.0, 0.45, 0.45, 1.0);
+                let row = SwordId::EspinhoDaRainha;
+                self.crescent(enemy.pos + reach, enemy.dir, ahead, row, tint);
+            }
+            let def = session.world.data.foe(enemy);
             if let (true, EnemyKind::Skeleton, Some(trick)) =
                 (enemy.tricking(), enemy.kind, def.trick)
             {
@@ -707,8 +1393,8 @@ impl Canvas {
         // Para que lado ele corre: 1 em frente, -1 recuando.
         let way = match attack.mv {
             Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida) => 1.0,
-            Move::Heavy if attack.kind == SwordKind::Rapier => 1.0,
-            Move::Branch(Branch::Shoulder) => 1.0,
+            Move::Heavy if attack.stabs() => 1.0,
+            Move::Branch(Branch::Shoulder | Branch::Skewer) => 1.0,
             Move::Branch(Branch::Retreat) => -1.0,
             Move::Finisher => 1.0,
             _ => return,
@@ -737,15 +1423,42 @@ impl Canvas {
         }
     }
 
+    /// Vultos da esquiva, que nunca ficam atrás de onde ela começou.
+    fn ghosts(&self, player: &Player, t: u32, frame: u32, look: Look, y: f32) {
+        let Action::Dodge { dir, .. } = &player.action else {
+            return;
+        };
+        let (count, apart) = dodges::pose(player.sword(), t).ghosts;
+        let gone = t as f32 / ticks(DODGE_S) as f32 * DODGE_DISTANCE;
+        let color = player.sword().map_or(SKY, aura::color_of);
+        for i in (1..=count).rev() {
+            let back = i as f32 * apart;
+            if back > gone {
+                continue;
+            }
+            let a = 0.60 - i as f32 * 0.12;
+            let ghost = Look {
+                tint: Color { a, ..color },
+                white: true,
+                ..look
+            };
+            let x = player.pos.x - 16.0 - dir.x * back;
+            self.sprite(Sheet::Player, frame, x, y - dir.y * back, ghost);
+        }
+    }
+
     /// A espada gira em volta da mão, que fica no cabo.
     fn sword(&self, player: &Player, id: SwordId, angle: f32) {
         // Na estocada, a mão acompanha a ponta.
         let push = match &player.action {
-            Action::Attack(a) if a.kind == SwordKind::Rapier => {
-                if (0.0..=1.4).contains(&a.cut()) {
-                    6.0
-                } else {
-                    -3.0
+            Action::Attack(a) if a.stabs() => {
+                // A lança corre mais na mão.
+                let lance = a.kind == SwordKind::Lance;
+                match (0.0..=1.4).contains(&a.cut()) {
+                    true if lance => 11.0,
+                    true => 6.0,
+                    false if lance => -7.0,
+                    false => -3.0,
                 }
             }
             _ => 0.0,
@@ -784,7 +1497,7 @@ impl Canvas {
         let trail = match (attack.mv, player.sword()) {
             (Move::Technique(id), _) => id.sword() as u32,
             _ if attack.gift == Gift::FullMoon => SwordId::LuaPartida as u32,
-            _ if attack.crit => CRIT_TRAIL,
+            _ if attack.crit && attack.gift != Gift::Blood => CRIT_TRAIL,
             (_, Some(id)) => id as u32,
             (_, None) => return,
         };
@@ -812,8 +1525,11 @@ impl Canvas {
                 look.turn += [-0.20, 0.0, 0.20][((cut * 2.99) as usize).min(2)];
                 (Sheet::Thrust, trail * THRUST_ROW + attack.t % THRUST_ROW)
             }
-            (_, SwordKind::Rapier) => {
-                if attack.heavy() {
+            _ if attack.stabs() => {
+                if attack.kind == SwordKind::Lance {
+                    look.scale = 1.2;
+                }
+                if attack.heavy() || attack.mv == Move::Branch(Branch::Skewer) {
                     look.scale = 1.35;
                 }
                 let step = ((cut * 2.4) as u32).min(THRUST_ROW - 1);
@@ -824,6 +1540,7 @@ impl Canvas {
                     * match attack.gift {
                         Gift::FullMoon | Gift::Charge(3) | Gift::Oath(_) => 1.5,
                         Gift::Charge(2) => 1.3,
+                        Gift::Blood => 1.2,
                         _ if attack.mv == Move::Finisher => 1.6,
                         _ if matches!(attack.mv, Move::Branch(_)) => 1.25,
                         _ if attack.heavy() => 1.12,
@@ -888,6 +1605,8 @@ impl Canvas {
                 let (tint, side) = match echo {
                     Echo::Blood => (LIFE, -9.0),
                     Echo::Thread => (GOLD, 9.0),
+                    Echo::Venom => (aura::VENOM, -9.0),
+                    Echo::Ember => (ORANGE, 9.0),
                 };
                 self.number(amount, fx.pos.x + side, fx.pos.y - 14.0 - rise, 1.0, tint);
             }
@@ -915,6 +1634,52 @@ impl Canvas {
                     ..WHITE
                 };
                 draw_circle_lines(cx, cy, 4.0 + grow * 34.0, 1.0, white);
+            }
+            FxKind::Embers { radius } => {
+                // Brasas que voam em volta e se apagam.
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let far = radius * (1.0 - (1.0 - t).powi(3));
+                let fade = |color: Color| Color {
+                    a: 1.0 - t,
+                    ..color
+                };
+                let (cx, cy) = (fx.pos.x, fx.pos.y - 5.0);
+                draw_circle_lines(cx, cy, far, 2.0, fade(ORANGE));
+                for k in 0..22 {
+                    let way = Vec2::from_angle(k as f32 * 2.4);
+                    let far = far * (0.6 + (k % 5) as f32 * 0.1);
+                    let (px, py) = (cx + way.x * far, cy + way.y * far - t * 6.0);
+                    draw_circle(px, py, 2.0, fade(ORANGE));
+                    draw_circle(px, py, 1.0, fade(GOLD));
+                }
+            }
+            // Fica no chão, desenhado antes de quem anda.
+            FxKind::Hole => {}
+            FxKind::Splash { radius, color } => {
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let grow = 1.0 - (1.0 - t).powi(3);
+                let fade = |color: Color| Color {
+                    a: 1.0 - t,
+                    ..color
+                };
+                let (cx, cy) = (fx.pos.x, fx.pos.y);
+                draw_circle_lines(cx, cy, radius * grow + 1.0, 2.5, fade(color));
+                draw_circle_lines(cx, cy, radius * grow, 1.0, fade(WHITE));
+                // Gotas que saltam e caem na borda.
+                for k in 0..(radius * 0.5) as u32 {
+                    let way = Vec2::from_angle(k as f32 * 2.4);
+                    let far = radius * grow * (0.55 + (k % 4) as f32 * 0.16);
+                    let high = (t * PI).sin() * (8.0 + (k % 3) as f32 * 5.0);
+                    let (px, py) = (cx + way.x * far, cy + way.y * far * 0.8 - high);
+                    draw_circle(px, py, 2.2, fade(DARK));
+                    draw_circle(px, py, 1.5, fade(color));
+                }
+            }
+            FxKind::Heal { amount } => {
+                let text = format!("+{amount}");
+                let y = fx.pos.y - 48.0 - rise;
+                self.font
+                    .centered(&text, fx.pos.x.round(), y.round(), aura::PINK);
             }
             FxKind::Finish => {
                 // Dois riscos atravessam o alvo e afinam até sumir.
@@ -980,6 +1745,21 @@ impl Canvas {
     }
 }
 
+/// A folha de cada soldado dos castelos. Todas têm as mesmas doze poses.
+fn soldier(kind: EnemyKind) -> Sheet {
+    match kind {
+        EnemyKind::Scaled => Sheet::Scaled,
+        EnemyKind::Warden => Sheet::Warden,
+        EnemyKind::Bellows => Sheet::Bellows,
+        EnemyKind::Matron => Sheet::Matron,
+        EnemyKind::HighAcolyte => Sheet::HighAcolyte,
+        EnemyKind::Apothecary => Sheet::Apothecary,
+        EnemyKind::Captain => Sheet::Captain,
+        EnemyKind::Gardener => Sheet::Gardener,
+        _ => Sheet::Guard,
+    }
+}
+
 /// Os blocos desta vista, com uma linha de sobra embaixo.
 fn tiles(view: Rect) -> impl Iterator<Item = (i32, i32)> {
     let (x0, y0) = ((view.x / TILE) as i32, (view.y / TILE) as i32);
@@ -1039,7 +1819,7 @@ fn sword_angle(player: &Player) -> Option<f32> {
     // De um lado ao outro do corpo; o segundo golpe do combo volta pelo caminho contrário.
     let (from, to) = (-0.65 * PI, 0.45 * PI);
     match &player.action {
-        Action::Attack(a) if a.kind == SwordKind::Rapier => Some(facing),
+        Action::Attack(a) if a.stabs() => Some(facing),
         Action::Attack(a) => {
             let swing = (a.cut() + 0.15).clamp(0.0, 1.0);
             let angle = from + (to - from) * swing;
@@ -1054,6 +1834,13 @@ fn sword_angle(player: &Player) -> Option<f32> {
             (2, _) => 0.30 * PI,
             _ => 0.70 * PI,
         }),
-        Action::Dodge { .. } | Action::Hurt { .. } | Action::Dead => None,
+        Action::Dodge { t, dir } => {
+            let ahead = dir.y.atan2(dir.x);
+            // Do lado esquerdo, a pose se espelha.
+            let side = if view_of(player.facing).1 { -1.0 } else { 1.0 };
+            let turn = dodges::pose(player.sword(), *t).sword;
+            turn.map(|turn| ahead + turn * side)
+        }
+        Action::Hurt { .. } | Action::Dead => None,
     }
 }

@@ -239,6 +239,97 @@ fn give_back() -> Vec<i16> {
     })
 }
 
+/// O golpe da Última Gota: um corte molhado, com um pingo no fim.
+fn swing_blood() -> Vec<i16> {
+    let (mut low, mut drip) = (0.0, sweep(420.0, 980.0));
+    render(0.28, move |_, p, n| {
+        low += (n.next() - low) * (0.10 + 0.25 * (1.0 - p));
+        let late = ((p - 0.55) / 0.45).max(0.0);
+        low * 1.4 * (p * 1.6).min(1.0) * (1.0 - p)
+            + drip(p) * 0.35 * (late * std::f32::consts::PI).sin()
+    })
+}
+
+/// O golpe da Presa: uma estocada fina com um chiado no fim.
+fn swing_fang() -> Vec<i16> {
+    let (mut tone, mut low) = (sweep(1500.0, 2600.0), 0.0);
+    render(0.20, move |t, p, n| {
+        low += (n.next() - low) * 0.55;
+        let hiss = low * (t * 52.0 * TAU).sin().abs() * (p * std::f32::consts::PI).sin();
+        tone(p) * 0.35 * (1.0 - p).powi(4) + hiss * 0.8
+    })
+}
+
+/// O golpe das armas dos reinos: um tom que vai de `from` a `to`, vento com `grit` de aspereza e um
+/// tremor de `beat` por segundo.
+fn cut(seconds: f32, (from, to): (f32, f32), grit: f32, beat: f32) -> Vec<i16> {
+    let (mut tone, mut low) = (sweep(from, to), 0.0);
+    render(seconds, move |t, p, n| {
+        low += (n.next() - low) * (0.08 + grit * p);
+        let shake = 0.6 + 0.4 * (t * beat * TAU).sin();
+        let wind = low * 1.3 * (p * std::f32::consts::PI).sin();
+        (wind + tone(p) * 0.34 * (1.0 - p).powi(2)) * shake
+    })
+}
+
+/// O silvo da serpente, que cresce e corta.
+fn hiss() -> Vec<i16> {
+    let mut low = 0.0;
+    render(0.62, move |t, p, n| {
+        let raw = n.next();
+        low += (raw - low) * 0.30;
+        // Só o agudo do ruído, com um guizo por baixo.
+        let rattle = 0.55 + 0.45 * (t * 31.0 * TAU).sin();
+        (raw - low) * rattle * (p * 3.0).min(1.0) * (1.0 - p).powf(0.6)
+    })
+}
+
+/// O veneno agindo: bolhas que sobem.
+fn venom() -> Vec<i16> {
+    render(0.46, |t, p, _| {
+        let step = (t * 13.0).floor();
+        let since = (t * 13.0).fract();
+        let pitch = 260.0 + (step * 5.0 % 7.0) * 70.0 + since * 240.0;
+        (t * pitch * TAU).sin() * (since * std::f32::consts::PI).sin() * (1.0 - p * 0.7)
+    })
+}
+
+/// Escamas roçando na pedra: o corpo dela se fechando ou entrando no chão.
+fn slither() -> Vec<i16> {
+    let (mut low, mut deep) = (0.0, sweep(70.0, 44.0));
+    render(0.66, move |t, p, n| {
+        low += (n.next() - low) * 0.22;
+        let scales = (t * 24.0 * TAU).sin().max(0.0).powi(2);
+        (low * 1.5 * scales + deep(p) * 0.5) * (p * std::f32::consts::PI).sin()
+    })
+}
+
+/// O coaxar do sapo que incha: grave, rachado e cada vez mais alto.
+fn croak() -> Vec<i16> {
+    let mut tone = sweep(92.0, 148.0);
+    render(0.62, move |t, p, n| {
+        let gulp = (t * 15.0 * TAU).sin().max(0.0).powf(0.6);
+        (tone(p) * 0.9 + n.next() * 0.10) * gulp * (0.45 + p * 0.55) * (1.0 - p.powi(8))
+    })
+}
+
+/// Sinos de saque. Cada ataque é uma nota percutida com uma cauda inarmônica.
+fn chime(notes:&[f32], gap:f32, tail:f32, brass:f32) -> Vec<i16> {
+    render(gap*(notes.len()-1) as f32 + tail, |t,_,noise| {
+        let mut out=0.0;
+        for (i,&hz) in notes.iter().enumerate() {
+            let at=t-gap*i as f32;
+            if at<0.0 {break;}
+            let ring=at*hz*TAU;
+            let envelope=(at*590.0).min(1.0)*(-4.8*at/tail).exp();
+            let strike=0.10*noise.next()*(-175.0*at).exp();
+            let bell=ring.sin()+0.24*(ring*2.01).sin()+brass*(ring*3.56).sin()*(-23.0*at).exp();
+            out+=envelope*(bell+strike);
+        }
+        out
+    })
+}
+
 /// Todos os sons, com o nome do arquivo sem extensão.
 pub fn all() -> Vec<(&'static str, Vec<i16>)> {
     vec![
@@ -264,6 +355,37 @@ pub fn all() -> Vec<(&'static str, Vec<i16>)> {
         ("finish", finish()),
         ("trick", trick()),
         ("return", give_back()),
+        ("swing_blood", swing_blood()),
+        ("swing_fang", swing_fang()),
+        ("hiss", hiss()),
+        ("venom", venom()),
+        ("slither", slither()),
+        ("croak", croak()),
+        // Fio da Forja: um corte que chia ao esfriar.
+        ("swing_edge", cut(0.22, (620.0, 1500.0), 0.20, 24.0)),
+        // Atiçador: uma estocada com estalos de brasa.
+        ("swing_poker", cut(0.14, (1300.0, 2100.0), 0.45, 90.0)),
+        // Lança do Portão: ferro que raspa em ferro.
+        ("swing_gate", cut(0.26, (300.0, 210.0), 0.12, 38.0)),
+        // Podadeira: duas lâminas que se fecham.
+        ("swing_shears", cut(0.32, (170.0, 760.0), 0.08, 11.0)),
+        // Ferrão Rubro: um zumbido curto.
+        ("swing_sting", cut(0.12, (240.0, 330.0), 0.30, 160.0)),
+        // Haste Carmesim: vento longo e molhado.
+        ("swing_shaft", cut(0.28, (520.0, 260.0), 0.10, 17.0)),
+        // Língua Bífida: dois silvos quase juntos.
+        ("swing_tongue", cut(0.20, (2400.0, 1700.0), 0.60, 14.0)),
+        // Mandíbula: um estalo de osso, pesado.
+        ("swing_jaw", cut(0.34, (130.0, 70.0), 0.14, 8.0)),
+        // Cauda Longa: um chicote.
+        ("swing_tail", cut(0.24, (700.0, 3100.0), 0.35, 6.0)),
+        ("drop_common",chime(&[440.0],0.0,0.19,0.42)),
+        ("drop_uncommon",chime(&[523.25,659.25],0.065,0.26,0.14)),
+        ("drop_rare",chime(&[659.25,987.77,1318.51],0.074,0.32,0.18)),
+        ("drop_epic",chime(&[783.99,622.25,932.33,1244.51],0.071,0.39,0.09)),
+        ("drop_legendary",chime(&[392.0,587.33,783.99,987.77,1567.98],0.08,0.44,0.32)),
+        ("drop_mythic",chime(&[196.0,293.66,622.25,587.33,1174.66],0.095,0.49,0.46)),
+        ("drop_celestial",chime(&[523.25,783.99,1046.50,1318.51,1567.98,2093.0],0.082,0.57,0.08)),
     ]
 }
 
@@ -304,7 +426,7 @@ mod tests {
             "sword_found",
         ];
         assert_eq!(names[..7], expected);
-        assert_eq!(names.len(), 22);
+        assert_eq!(names.len(), 44);
         for (name, samples) in all() {
             assert!(samples.len() < RATE as usize, "{name} dura mais de 1 s");
             let loudest = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();

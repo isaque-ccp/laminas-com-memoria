@@ -1,8 +1,8 @@
 //! Golpes aplicados nos inimigos e recebidos pelo jogador.
 
 use crate::combat::{DamageInput, PostureHit, Push, damage};
-use crate::data::{ClassId, EnemyDef, GameData, SwordDef, SwordId};
-use crate::enemy::Enemy;
+use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId};
+use crate::enemy::{Enemy, Touch};
 use crate::field::Wave;
 use crate::math::Vec2;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
@@ -12,6 +12,8 @@ use crate::world::{Echo, Event};
 /// O crescente do duelista, devolvido.
 const RETURN_POWER: f32 = 2.4;
 const RETURN_POSTURE: f32 = 60.0;
+/// Parte do golpe que passa pelas escamas do corpo.
+const SCALES: f32 = 0.5;
 
 /// Um golpe do jogador prestes a ser aplicado em um inimigo.
 #[derive(Clone, Debug)]
@@ -38,6 +40,18 @@ impl Blow {
         if player.focus > 0 {
             blow.damage.mv *= FOCUS_POWER;
         }
+        blow
+    }
+
+    /// O que sobra dele no corpo de uma serpente.
+    fn on_scales(&self) -> Blow {
+        let mut blow = self.clone();
+        blow.damage.mv *= SCALES;
+        blow.posture = match self.posture {
+            PostureHit::Points(points) => PostureHit::Points(points * SCALES),
+            PostureHit::Fraction(part) => PostureHit::Fraction(part * SCALES),
+            PostureHit::Break => PostureHit::Fraction(0.4 * SCALES),
+        };
         blow
     }
 
@@ -73,11 +87,14 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             level: player.level,
             strength: player.strength,
             sword_level: player.memory(sword.id).level,
-            class_mult,
+            class_mult: class_mult * (1.0 + player.bonus.damage) * player.edge(sword.id),
             posture_broken: false,
             crit: attack.crit,
         },
-        posture: attack.posture(sword),
+        posture: match attack.posture(sword) {
+            PostureHit::Points(points) => PostureHit::Points(points * (1.0 + player.bonus.weight)),
+            other => other,
+        },
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
         technique: matches!(attack.mv, Move::Technique(_)),
@@ -98,8 +115,13 @@ pub(crate) fn strike(
         return None;
     }
     enemy.alert();
-    if blow.light && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
+    let held = blow.light || (def.shielded && !blow.technique);
+    if held && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
         events.push(Event::EnemyBlocked { pos: enemy.pos });
+        // Um escudo de ferro segura até o pesado, mas não a força dele.
+        if !blow.light && enemy.shake(def, blow.posture) {
+            events.push(Event::PostureBroken { pos: enemy.pos });
+        }
         return None;
     }
     let amount = damage(&DamageInput {
@@ -122,6 +144,10 @@ pub(crate) fn strike(
     if enemy.shake(def, blow.posture) {
         events.push(Event::PostureBroken { pos });
     }
+    if enemy.kind == EnemyKind::Leech && enemy.tricking() {
+        // Um golpe a faz largar a poça.
+        enemy.stagger(def);
+    }
     if enemy.hp <= 0.0 {
         events.push(Event::EnemyDefeated {
             pos,
@@ -129,6 +155,29 @@ pub(crate) fn strike(
         });
     }
     Some(amount)
+}
+
+/// Aplica um golpe na parte do corpo em que ele pegou. Os anéis de uma serpente seguram metade.
+pub(crate) fn strike_at(
+    enemy: &mut Enemy,
+    def: &EnemyDef,
+    (touch, blow): (Touch, &Blow),
+    events: &mut Vec<Event>,
+) -> Option<i32> {
+    let Some(ring) = touch.coil else {
+        return strike(enemy, def, blow, events);
+    };
+    let before = events.len();
+    let done = strike(enemy, def, &blow.on_scales(), events);
+    for event in &mut events[before..] {
+        if let Event::Hit { pos, .. } = event {
+            *pos = touch.at;
+        }
+    }
+    if done.is_some() && enemy.weak == Some(ring) {
+        enemy.loosened += if blow.light { 1 } else { 2 };
+    }
+    done
 }
 
 /// O jogador recebe o golpe de um inimigo, com a defesa que tiver.
@@ -164,6 +213,7 @@ pub(crate) fn receive(
             blocked(player, (def.damage, taken), enemy.dir, events);
         }
         (GuardResult::Parried, _) => {
+            player.sparked = true;
             parried(player, events);
             enemy.stagger(def);
             if enemy.shake(def, PostureHit::Fraction(0.5)) {
@@ -171,6 +221,7 @@ pub(crate) fn receive(
             }
         }
         (GuardResult::Countered, Some(sword)) => {
+            player.sparked = true;
             player.defended();
             let attack = player.counter(sword, toward, Some(enemy.id));
             enemy.stagger(def);
@@ -181,6 +232,15 @@ pub(crate) fn receive(
         }
         _ if player.unstoppable() => player.endure(def.damage, events),
         _ => player.hurt(def.damage, enemy.dir, events),
+    }
+}
+
+/// Algo que sobe do chão: não há lâmina para aparar.
+pub(crate) fn pierce(player: &mut Player, damage: f32, dir: Vec2, events: &mut Vec<Event>) {
+    if player.unstoppable() {
+        player.endure(damage, events);
+    } else {
+        player.hurt(damage, dir, events);
     }
 }
 

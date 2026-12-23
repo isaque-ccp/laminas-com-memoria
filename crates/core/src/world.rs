@@ -1,18 +1,28 @@
 use serde::{Deserialize, Serialize};
 
-use crate::boss::Boss;
+use crate::blades::{Blade, Tally};
+use crate::blood::{Blood, roomy};
+use crate::boss::BossMove;
+use crate::boss::{Boss, Stage};
 use crate::branch::Branch;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
-use crate::enemy::{Enemy, EnemyState, EntityId};
+use crate::dens::Den;
+use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
 use crate::input::Input;
-use crate::map::{Map, Marker, TILE};
+use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
+use crate::loot::{Charm, Drop, Rarity};
+use crate::map::{Map, Marker, TILE, Tile, tile_of};
 use crate::math::{Rng, Vec2, ticks, vec2};
-use crate::player::{Action, Move, PLAYER_HALF, Phase, Player};
-use crate::strike::{blow_of, receive, strike, wound};
+use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
+use crate::progress::lesson;
+use crate::seen::Seen;
+use crate::strike::{blow_of, pierce, receive, strike, strike_at, wound};
 use crate::technique::TechniqueId;
+use crate::trial::Trial;
 use crate::trick::Shot;
+use crate::venom::{SPLASH, SPORES, VIPER_BITE, Venom};
 
 const MAX_ATTACKERS: usize = 2;
 /// Nível que a pedra das ruínas exige.
@@ -20,6 +30,8 @@ pub const STONE_LEVEL: u32 = 5;
 /// Distância para falar, abrir e descansar.
 const INTERACT_REACH: f32 = 24.0;
 const RESPAWN_S: f32 = 2.0;
+/// Passos entre uma olhada em volta e outra, para o mapa.
+const LOOK_EVERY: u64 = 6;
 
 /// Danos que não vêm direto da lâmina.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,6 +40,10 @@ pub enum Echo {
     Blood,
     /// O fio dos Mil Pontos.
     Thread,
+    /// As armas e o conjunto do Veneno.
+    Venom,
+    /// O fogo das armas da Forja.
+    Ember,
 }
 
 /// O que aconteceu em um passo, para a tela e o som reagirem.
@@ -131,19 +147,160 @@ pub enum Event {
     /// Baú fechado, porque o ferreiro ainda não deu a primeira espada.
     ChestClosed,
     StoneRefused,
+    /// O portal do Jardim ainda espera a queda de Bragar.
+    PortalSealed(Place),
+    /// O baú de um covil ainda está trancado, destrancou ou foi esvaziado.
+    DenClosed,
+    DenOpened,
+    DenLooted,
+    /// Leu a placa deste número.
+    Read(u8),
+    /// Rezou em um santuário. `true` na primeira vez, quando ganha um ponto.
+    Prayed(bool),
     /// 0 é o ferreiro; 1 e 2, os moradores.
     Talk(u8),
     /// Um inimigo defendeu um golpe leve.
     EnemyBlocked {
         pos: Vec2,
     },
+    /// Uma lança de sangue saiu voando.
+    Lance {
+        pos: Vec2,
+    },
+    /// Um golpe desfez uma poça.
+    PoolBroken {
+        pos: Vec2,
+    },
+    /// Os espinhos subiram do chão.
+    ThornsRose {
+        pos: Vec2,
+    },
+    /// Akane saiu de uma poça cortando em volta.
+    Emerged {
+        pos: Vec2,
+        radius: f32,
+    },
+    /// Um inimigo recuperou vida com sangue.
+    Drank {
+        pos: Vec2,
+        amount: i32,
+    },
+    /// O jogador recuperou vida com um golpe.
+    Healed {
+        amount: i32,
+    },
     ArenaLocked,
     BossPhase(u8),
     Quake {
         pos: Vec2,
     },
+    /// Bragar caiu, e com ele a história principal.
     BossDefeated,
+    AkaneDefeated,
+    MurasakiDefeated,
+    /// A Víbora saiu da água rasa para dar o bote.
+    Surfaced {
+        pos: Vec2,
+    },
+    /// O Sapo de Esporos começou a inchar.
+    Swelled {
+        pos: Vec2,
+    },
+    /// O Sapo de Esporos estourou.
+    Spores {
+        pos: Vec2,
+    },
+    /// Murasaki fechou o cerco em volta do jogador, ou ele abriu uma saída.
+    Ringed {
+        pos: Vec2,
+    },
+    RingBroken {
+        pos: Vec2,
+    },
+    /// O cerco apertou.
+    Crushed {
+        pos: Vec2,
+    },
+    /// Murasaki cuspiu, entrou no chão, está para sair dele ou trocou de pele.
+    Spat {
+        pos: Vec2,
+    },
+    Burrowed {
+        pos: Vec2,
+    },
+    Cracked {
+        pos: Vec2,
+    },
+    Shed {
+        pos: Vec2,
+    },
+    /// O medidor de veneno encheu.
+    Poisoned,
+    /// Uma flor de lótus limpou o veneno.
+    LotusCut {
+        pos: Vec2,
+    },
+    /// O pesado da Presa fez todas as doses agirem de uma vez.
+    VenomBurst {
+        pos: Vec2,
+        doses: u8,
+    },
+    /// Murasaki começou a soprar.
+    Breathed {
+        pos: Vec2,
+    },
+    /// Um chefe voltou para mais uma luta.
+    Rematch,
+    /// A peça apareceu no mundo. Os prêmios automáticos não ficam no chão.
+    Dropped { item:crate::workshop::Item, rarity:Rarity, pos:Vec2, automatic:bool },
+    /// Pegou um amuleto.
+    Looted(Charm),
+    Promoted(crate::loot::Rarity),
+    Treasure(crate::loot::Treasure),
+    /// Recebeu uma arma que caiu. `new` diz se é a primeira desse tipo.
+    Armed {
+        blade: Blade,
+        new: bool,
+    },
+    /// Passou por uma porta e está em outro lugar.
+    Entered(Place),
+    /// Chegou à porta de um chefe: é ali que acorda se cair.
+    Checkpoint,
+    /// Acordou na porta deste chefe, e pode tentar de novo ou sair do castelo.
+    AtTheDoor(EnemyKind),
+    /// Tocou uma grade fechada.
+    SealTouched(u8),
+    /// Um guarda de castelo caiu, e a grade dele se abriu.
+    SealBroken {
+        kind: EnemyKind,
+    },
+    /// Uma onda de uma provação está para chegar.
+    TrialWave(usize),
+    /// Saiu de perto no meio da provação.
+    TrialLost,
+    /// Brasas de um aparo, com o conjunto da Forja completo.
+    Sparks {
+        pos: Vec2,
+    },
 }
+
+/// Força de cada dose da Presa em um pulso, e quando o pesado a gasta.
+pub(crate) const DOSE_POWER: f32 = 0.10;
+const DOSE_BURST: f32 = 0.55;
+/// O fogo da Forja tira a cada pulso este tanto do que a arma bate em um segundo.
+pub(crate) const BURN_POWER: f32 = 0.06;
+/// O golpe leve da Presa, em segundos. As outras armas do Veneno batem mais devagar e mais forte, e
+/// sem descontar isso cada dose delas valeria demais.
+pub(crate) const DOSE_PACE: f32 = 0.24;
+/// A que distância do centro um chefe reaparece para uma nova luta.
+const REMATCH_GAP: f32 = 56.0;
+/// Até onde a Ama bebe, quanto cada poça cura e quantas crias ela mantém.
+pub const MATRON_CUP: f32 = 70.0;
+const MATRON_HEAL: f32 = 0.03;
+const MOST_YOUNG: usize = 3;
+/// As brasas do conjunto da Forja.
+pub const SPARKS_REACH: f32 = 46.0;
+const SPARKS_POWER: f32 = 0.6;
 
 /// O que só acontece uma vez por partida.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,35 +309,89 @@ pub struct Flags {
     pub stone: bool,
     pub duelist: bool,
     pub bragar: bool,
+    /// Não existe nos jogos salvos antes do Jardim.
+    #[serde(default)]
+    pub akane: bool,
+    /// Não existe nos jogos salvos antes da serpente.
+    #[serde(default)]
+    pub murasaki: bool,
+    /// Os santuários onde já rezou.
+    #[serde(default)]
+    pub shrines: [bool; Marker::SHRINES],
+    /// Os guardas de castelo que já caíram.
+    #[serde(default)]
+    pub vassals: [bool; EnemyKind::VASSALS.len()],
+    /// Os moradores com quem já falou. Cada um conta de duas missões.
+    #[serde(default)]
+    pub told: [bool; 2],
+}
+
+impl Flags {
+    /// Se este chefe já caiu.
+    pub fn beaten(&self, boss: EnemyKind) -> bool {
+        match boss {
+            EnemyKind::Bragar => self.bragar,
+            EnemyKind::Akane => self.akane,
+            EnemyKind::Murasaki => self.murasaki,
+            _ => false,
+        }
+    }
 }
 
 /// Todo o estado de uma partida.
 #[derive(Clone, Debug)]
 pub struct World {
     pub data: GameData,
+    /// Onde o jogador está. `map`, `seen` e `drops` são sempre deste lugar.
+    pub place: Place,
     pub map: Map,
+    /// Os outros lugares. O espaço do lugar atual fica vago.
+    lands: Lands,
     pub player: Player,
     pub enemies: Vec<Enemy>,
     /// Crescentes e estilhaços em pleno voo.
     pub waves: Vec<Wave>,
-    /// Os crescentes do duelista.
+    /// O sangue no chão do Jardim.
+    pub blood: Blood,
+    /// O verde no chão do reino da serpente.
+    pub venom: Venom,
+    /// Os crescentes do duelista e as lanças de sangue.
     pub shots: Vec<Shot>,
+    /// O que os inimigos deixaram no chão.
+    pub drops: Vec<Drop>,
     /// Passos de tempo lento que faltam.
     pub slow: u32,
     /// O muro do Tremor e o fio dos Mil Pontos. Só existe um de cada.
     pub rampart: Option<Rampart>,
     pub thread: Option<Thread>,
     pub flags: Flags,
+    /// O que já apareceu no mapa.
+    pub seen: Seen,
     pub last_campfire: u8,
+    /// O castelo em que o checkpoint está na porta do chefe.
+    pub doorstep: Option<Place>,
     /// Passos jogados e mortes, para a tela final.
     pub steps: u64,
     pub deaths: u32,
+    /// As vitórias contra cada chefe, na ordem dos reinos.
+    pub tallies: [Tally; Realm::ALL.len()],
+    /// Se o jogo salvo é de quando a espada do chefe vinha com certeza.
+    pub(crate) owed: bool,
     pub arena_locked: bool,
-    /// Existe durante a luta contra Bragar.
+    /// Existe durante a luta contra um chefe.
     pub boss: Option<Boss>,
+    /// A provação em andamento.
+    pub trial: Option<Trial>,
+    /// Os covis deste mundo.
+    pub(crate) dens: [Den; Marker::DENS],
     rng: Rng,
+    /// Sorteios do que cai, separados dos golpes dos chefes.
+    pub(crate) luck: Rng,
     /// Passos desde que o jogador caiu.
     fallen: u32,
+    /// Onde o jogador saiu de uma porta. Ela só o leva de volta depois que ele solta a direção,
+    /// senão quem chega ainda correndo passaria por ela de novo.
+    passing: Option<Vec2>,
     next_id: EntityId,
 }
 
@@ -189,66 +400,201 @@ impl World {
     pub fn arena(data: GameData, class: ClassId, sword: SwordId, seed: u64) -> Self {
         let map = Map::room(20, 11);
         let player = Player::new(map.center(), class, data.class(class).base_hp, Some(sword));
-        World::with(data, map, player, seed)
+        World::with(data, map.into(), player, seed)
     }
 
     /// Uma partida nova, ainda sem espada.
-    pub fn new_game(data: GameData, map: Map, class: ClassId, seed: u64) -> Self {
-        let start = map.first(Marker::Start).unwrap_or(map.center());
-        let player = Player::new(start, class, data.class(class).base_hp, None);
-        let mut world = World::with(data, map, player, seed);
+    pub fn new_game(data: GameData, lands: impl Into<Lands>, class: ClassId, seed: u64) -> Self {
+        let player = Player::new(Vec2::ZERO, class, data.class(class).base_hp, None);
+        let mut world = World::with(data, lands.into(), player, seed);
+        let start = world.map.origin();
+        world.player.pos = start;
         world.populate();
+        world.seen.look(start);
         world
     }
 
-    fn with(data: GameData, map: Map, player: Player, seed: u64) -> Self {
-        World {
+    fn with(data: GameData, lands: Lands, player: Player, seed: u64) -> Self {
+        let empty = Map::room(1, 1);
+        let mut world = World {
+            seen: Seen::new(&empty),
             data,
-            map,
+            place: Place::Village,
+            map: empty,
+            lands,
             player,
             enemies: Vec::new(),
             waves: Vec::new(),
+            blood: Blood::default(),
+            venom: Venom::default(),
             shots: Vec::new(),
+            drops: Vec::new(),
             slow: 0,
             rampart: None,
             thread: None,
             flags: Flags::default(),
             last_campfire: 0,
+            doorstep: None,
             steps: 0,
             deaths: 0,
+            tallies: Default::default(),
+            owed: false,
             arena_locked: false,
             boss: None,
+            trial: None,
+            dens: Default::default(),
             rng: Rng::new(seed),
+            luck: Rng::new(!seed),
             fallen: 0,
+            passing: None,
             next_id: 0,
+        };
+        world.trade(Place::Village);
+        world
+    }
+
+    /// Troca o lugar atual com o que está guardado neste espaço.
+    fn trade(&mut self, place: Place) {
+        if let Some(land) = self.lands.0.get_mut(place as usize) {
+            std::mem::swap(&mut self.map, &mut land.map);
+            std::mem::swap(&mut self.seen, &mut land.seen);
+            std::mem::swap(&mut self.drops, &mut land.drops);
         }
     }
 
-    /// Põe todos os inimigos em seus lugares, menos os que só aparecem uma vez e já caíram.
+    /// Muda de lugar, sem mexer no jogador. Devolve se o lugar existe.
+    fn move_to(&mut self, place: Place) -> bool {
+        if place != self.place && self.lands.get(place).is_some() {
+            self.trade(self.place);
+            self.trade(place);
+            self.place = place;
+        }
+        self.place == place
+    }
+
+    /// O que já foi visto de um lugar.
+    pub(crate) fn seen_of(&self, place: Place) -> Option<&Seen> {
+        if place == self.place {
+            return Some(&self.seen);
+        }
+        self.lands.get(place).map(|land| &land.seen)
+    }
+
+    /// Se o jogador já pisou neste lugar.
+    pub fn visited(&self, place: Place) -> bool {
+        self.seen_of(place).is_some_and(|seen| seen.share() > 0.0)
+    }
+
+    pub(crate) fn seen_of_mut(&mut self, place: Place) -> Option<&mut Seen> {
+        if place == self.place {
+            return Some(&mut self.seen);
+        }
+        let land = self.lands.0.get_mut(place as usize);
+        land.map(|land| &mut land.seen)
+    }
+
+    /// Abre no mapa os caminhos que os chefes vencidos já não fecham.
+    pub(crate) fn open_ways(&mut self) {
+        for (open, world) in self.map.unveiled.iter_mut().zip(Place::WORLDS) {
+            *open = world.warden().is_none_or(|boss| self.flags.beaten(boss));
+        }
+        // Em um jogo salvo de antes dos castelos, o chefe já caiu e as grades dele também.
+        for (n, open) in self.map.broken.iter_mut().enumerate() {
+            *open = match n {
+                0 | 1 => self.flags.bragar || self.flags.vassals[n],
+                2 | 3 => self.flags.akane || self.flags.vassals[n],
+                _ => self.flags.vassals[n],
+            };
+        }
+    }
+
+    /// Em que lugar fica esta fogueira.
+    fn fire_place(&self, n: u8) -> Option<Place> {
+        if self.map.first(Marker::Campfire(n)).is_some() {
+            return Some(self.place);
+        }
+        self.lands.of_fire(n)
+    }
+
+    /// Leva o jogador a outro lugar, pela porta que liga os dois.
+    pub fn travel(&mut self, to: Place, events: &mut Vec<Event>) {
+        let from = self.place;
+        if from == to || !self.move_to(to) {
+            return;
+        }
+        // Quem sai a pé do castelo deixa o checkpoint para trás.
+        self.doorstep = self.doorstep.filter(|place| *place == to);
+        self.populate();
+        let (at, way) = arrival(&self.map, from).unwrap_or((self.map.origin(), Vec2::ZERO));
+        self.player.arrive(at, way);
+        self.passing = Some(at);
+        if to.castle()
+            && let Some(fire) = castle_fire(&self.map)
+        {
+            self.last_campfire = fire;
+        }
+        self.seen.look(at);
+        events.push(Event::Entered(to));
+    }
+
+    /// Volta ao lugar da última fogueira, com todos em seus lugares. Devolve onde o jogador acorda.
+    pub(crate) fn wake(&mut self) -> Vec2 {
+        let door = self
+            .doorstep
+            .filter(|place| self.lands.get(*place).is_some());
+        if let Some(place) = door.or_else(|| self.fire_place(self.last_campfire)) {
+            self.move_to(place);
+        }
+        self.populate();
+        self.bed()
+    }
+
+    /// Põe todos os inimigos em seus lugares, menos os que só aparecem uma vez e já caíram, e
+    /// abre os portais dos chefes que já caíram.
     pub(crate) fn populate(&mut self) {
+        self.trial = None;
         self.enemies.clear();
         self.waves.clear();
         self.shots.clear();
+        self.blood.clear();
+        self.venom.clear();
         self.slow = 0;
         self.rampart = None;
         self.thread = None;
+        self.open_ways();
+        self.fill_dens();
         for (marker, at) in self.map.markers().to_vec() {
             match marker {
                 Marker::Spawn(EnemyKind::Duelist) if self.flags.duelist => {}
+                Marker::Spawn(kind) if self.gone_for_good(kind) => {}
                 Marker::Arena if self.flags.bragar => {}
                 Marker::Spawn(kind) => {
                     self.spawn(kind, at);
                 }
-                Marker::Arena => {
-                    self.spawn(EnemyKind::Bragar, at);
+                Marker::Clearing if self.flags.akane => {}
+                Marker::Throne if self.flags.murasaki => {}
+                _ => {
+                    if let Some(boss) = marker.boss() {
+                        self.spawn(boss, at);
+                    }
                 }
-                _ => {}
             }
         }
     }
 
-    /// Onde o jogador acorda: logo abaixo da última fogueira.
+    /// Se este guarda de castelo já caiu e o chefe dele ainda não. Depois do chefe, os guardas voltam
+    /// a cada descanso, com as grades abertas, para quem quiser o que eles deixam.
+    fn gone_for_good(&self, kind: EnemyKind) -> bool {
+        let Some(n) = kind.vassal() else { return false };
+        let beaten = [self.flags.bragar, self.flags.akane, self.flags.murasaki];
+        self.flags.vassals[n] && !beaten[n / 2]
+    }
+
+    /// Onde o jogador acorda: na porta do chefe ou logo abaixo da última fogueira.
     pub(crate) fn bed(&self) -> Vec2 {
+        if let Some(door) = self.boss_ahead().and_then(|_| self.map.doorstep()) {
+            return door;
+        }
         self.map
             .first(Marker::Campfire(self.last_campfire))
             .map_or(self.player.pos, |fire| fire + vec2(0.0, TILE))
@@ -258,7 +604,8 @@ impl World {
     pub fn choose_starter(&mut self, id: SwordId) -> bool {
         let allowed = self.player.owned.is_empty() && SwordId::STARTERS.contains(&id);
         if allowed {
-            self.player.receive_sword(id);
+            let rarity = Rarity::Common;
+            self.player.receive_blade(Blade { id, rarity });
         }
         allowed
     }
@@ -271,10 +618,18 @@ impl World {
             .iter()
             .filter(|(marker, at)| {
                 let usable = match marker {
-                    Marker::Smith | Marker::Villager(_) | Marker::Campfire(_) => true,
-                    Marker::Chest(n) => !self.flags.chests[usize::from(*n)],
-                    Marker::Stone => !self.flags.stone,
-                    Marker::Start | Marker::Arena | Marker::Spawn(_) => false,
+                    Marker::Smith
+                    | Marker::Villager(_)
+                    | Marker::Campfire(_)
+                    | Marker::Sign(_)
+                    | Marker::Shrine(_) => true,
+                    Marker::Chest(n) => self.trial.is_none() && !self.flags.chests[usize::from(*n)],
+                    Marker::Stone => self.trial.is_none() && !self.flags.stone,
+                    Marker::Den(n) => self.den(*n) != Den::Looted,
+                    Marker::Exit(_) => self.map.veiled(*at),
+                    // Depois da primeira vitória, dá para chamar o chefe de novo.
+                    Marker::Arena | Marker::Clearing | Marker::Throne => self.rematch_ready(),
+                    Marker::Start | Marker::Lotus | Marker::Spawn(_) | Marker::Champion(_) => false,
                 };
                 usable && (*at - from).length() <= INTERACT_REACH
             })
@@ -282,13 +637,39 @@ impl World {
             .map(|(marker, _)| *marker)
     }
 
+    /// O chefe daqui já foi vencido e pode ser chamado de novo no meio da arena.
+    pub fn rematch_ready(&self) -> bool {
+        self.returning().is_some()
+    }
+
+    fn returning(&self) -> Option<(EnemyKind, Vec2)> {
+        let beaten = [
+            (Marker::Arena, EnemyKind::Bragar, self.flags.bragar),
+            (Marker::Clearing, EnemyKind::Akane, self.flags.akane),
+            (Marker::Throne, EnemyKind::Murasaki, self.flags.murasaki),
+        ];
+        let mut beaten = beaten.into_iter().filter(|(.., down)| *down);
+        beaten.find_map(|(marker, boss, _)| {
+            let gone = !self.enemies.iter().any(|e| e.kind == boss);
+            let center = self.map.first(marker)?;
+            (gone && !self.arena_locked).then_some((boss, center))
+        })
+    }
+
     fn interact(&mut self, events: &mut Vec<Event>) {
         match self.nearby() {
             Some(Marker::Smith) => events.push(Event::Talk(0)),
-            Some(Marker::Villager(n)) => events.push(Event::Talk(n + 1)),
+            Some(Marker::Villager(n)) => {
+                self.flags.told[usize::from(n)] = true;
+                events.push(Event::Talk(n + 1));
+            }
             Some(Marker::Campfire(n)) => {
                 self.last_campfire = n;
+                self.doorstep = None;
                 self.player.rest();
+                if self.trial.is_some() {
+                    events.push(Event::TrialLost);
+                }
                 self.populate();
                 events.push(Event::Rested);
             }
@@ -300,24 +681,72 @@ impl World {
                 };
                 let mut others = SwordId::STARTERS.into_iter().filter(|id| *id != starter);
                 if let Some(id) = others.nth(usize::from(n)) {
-                    self.flags.chests[usize::from(n)] = true;
-                    self.find_sword(id, events);
+                    self.begin_trial(Marker::Chest(n), id, events);
                 }
+            }
+            Some(Marker::Arena | Marker::Clearing | Marker::Throne) => {
+                if let Some((boss, center)) = self.returning() {
+                    self.spawn(boss, center + vec2(0.0, -REMATCH_GAP));
+                    events.push(Event::Rematch);
+                }
+            }
+            Some(Marker::Exit(to)) => events.push(Event::PortalSealed(to)),
+            Some(Marker::Den(n)) => self.open_den(n, events),
+            Some(Marker::Sign(n)) => events.push(Event::Read(n)),
+            Some(Marker::Shrine(n)) => {
+                let prayed = &mut self.flags.shrines[usize::from(n)];
+                let first = !std::mem::replace(prayed, true);
+                self.player.points += u32::from(first);
+                events.push(Event::Prayed(first));
             }
             Some(Marker::Stone) if self.player.level < STONE_LEVEL => {
                 events.push(Event::StoneRefused);
             }
             Some(Marker::Stone) => {
-                self.flags.stone = true;
-                self.find_sword(SwordId::EspinhoDaRainha, events);
+                self.begin_trial(Marker::Stone, SwordId::EspinhoDaRainha, events);
             }
-            _ => {}
+            _ => {
+                if let Some(n) = self.seal_ahead() {
+                    events.push(Event::SealTouched(n));
+                }
+            }
         }
     }
 
-    fn find_sword(&mut self, id: SwordId, events: &mut Vec<Event>) {
-        self.player.receive_sword(id);
+    /// A grade fechada logo à frente do jogador.
+    pub fn seal_ahead(&self) -> Option<u8> {
+        let ahead = self.player.pos + self.player.facing.vec() * (TILE * 1.2);
+        let (x, y) = tile_of(ahead);
+        match self.map.tile(x, y) {
+            Tile::Seal(n) if !self.map.seal_open(n) => Some(n),
+            _ => None,
+        }
+    }
+
+    /// Uma espada ganha do jeito difícil, que já vem rara.
+    pub(crate) fn find_sword(&mut self, id: SwordId, events: &mut Vec<Event>) {
+        let rarity = Rarity::Rare;
+        self.player.receive_blade(Blade { id, rarity });
         events.push(Event::SwordFound(id));
+    }
+
+    /// Entrega a espada de um chefe a quem o venceu quando ela vinha com certeza. Chamada ao abrir
+    /// um jogo salvo.
+    pub fn claim_rewards(&mut self) -> Vec<Event> {
+        let mut events = Vec::new();
+        if !std::mem::take(&mut self.owed) {
+            return events;
+        }
+        let owed = [
+            (self.flags.akane, SwordId::UltimaGota),
+            (self.flags.murasaki, SwordId::Presa),
+        ];
+        for (beaten, id) in owed {
+            if beaten && !self.player.owned.contains(&id) {
+                self.find_sword(id, &mut events);
+            }
+        }
+        events
     }
 
     pub fn spawn(&mut self, kind: EnemyKind, pos: Vec2) -> EntityId {
@@ -332,6 +761,12 @@ impl World {
     pub fn step(&mut self, input: &Input) -> Vec<Event> {
         let mut events = Vec::new();
         self.steps += 1;
+        if self.steps.is_multiple_of(LOOK_EVERY) {
+            self.seen.look(self.player.pos);
+            if self.place.castle() && self.player.alive() {
+                self.reach_doorstep(&mut events);
+            }
+        }
         if !self.player.alive() {
             self.fallen += 1;
             if self.fallen > ticks(RESPAWN_S) {
@@ -342,8 +777,23 @@ impl World {
         let sword = self.player.sword();
         let filled = sword.map_or(0.0, |id| self.player.soul.filled(id));
         let around = self.around();
+        let before = self.player.pos;
+        self.passing = self
+            .passing
+            .filter(|at| input.mv != Vec2::ZERO && (before - *at).length() < TILE * 2.0);
         self.player
             .step(input, &self.data, &self.map, around, &mut events);
+        if self.passing.is_some() && self.map.exit_at(self.player.pos).is_some() {
+            self.player.pos = before;
+        }
+        if let (Some(to), true, false) = (
+            self.map.exit_at(self.player.pos),
+            self.player.alive(),
+            self.arena_locked,
+        ) {
+            self.travel(to, &mut events);
+            return events;
+        }
         self.hold_target();
         self.drag(&mut events);
         if let Action::Attack(attack) = &self.player.action
@@ -357,14 +807,21 @@ impl World {
         self.guard_arena(&mut events);
         self.player_hits(&mut events);
         self.waves_fly(&mut events);
+        self.wash_under_waves(&mut events);
         if !self.slowed() {
             self.enemies_act(&mut events);
             self.shots_fly(&mut events);
+            self.blood_flows(&mut events);
+            self.venom_flows(&mut events);
         }
+        self.press_coils();
+        self.throw_sparks(&mut events);
         self.hold_rampart(&mut events);
         self.spread_out();
         self.bleed(&mut events);
         self.reward(&mut events);
+        self.watch_trial(&mut events);
+        self.gather(&mut events);
         self.enemies.retain(|e| e.hp > 0.0);
         self.wear_thread();
         let after = self.player.sword();
@@ -383,10 +840,10 @@ impl World {
 
     fn respawn(&mut self, events: &mut Vec<Event>) {
         self.set_lock(false);
-        self.populate();
-        let bed = self.bed();
+        let bed = self.wake();
         self.player.revive(bed);
         events.push(Event::Respawned);
+        events.extend(self.boss_ahead().map(Event::AtTheDoor));
     }
 
     fn set_lock(&mut self, locked: bool) {
@@ -404,23 +861,24 @@ impl World {
         }
         let corner = |x: f32, y: f32| {
             let at = self.player.pos + vec2(PLAYER_HALF.x * x, PLAYER_HALF.y * y);
-            self.map.in_arena(at)
+            self.map.arena_of(at)
         };
-        let inside =
-            corner(-1.0, -1.0) && corner(1.0, -1.0) && corner(-1.0, 1.0) && corner(1.0, 1.0);
-        if !inside {
+        let owner = corner(-1.0, -1.0);
+        let whole = [(1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .iter()
+            .all(|&(x, y)| corner(x, y) == owner);
+        let (Some(kind), true) = (owner, whole) else {
             return;
-        }
-        let Some(body) = self
-            .enemies
-            .iter_mut()
-            .find(|e| e.kind == EnemyKind::Bragar)
-        else {
+        };
+        let Some(body) = self.enemies.iter_mut().find(|e| e.kind == kind) else {
             return;
         };
         let boss = Boss::new(body);
         self.set_lock(true);
         self.boss = Some(boss);
+        if self.place.castle() {
+            self.doorstep = Some(self.place);
+        }
         events.push(Event::ArenaLocked);
     }
 
@@ -443,33 +901,76 @@ impl World {
         let Some(shape) = attack.shape(&sword) else {
             return;
         };
+        self.wash_pools(shape, dir, events);
+        self.cut_lotus(shape, dir, events);
         let roses = match sword.id {
             SwordId::EspinhoDaRainha if attack.mv != Move::Finisher => self.player.soul.roses,
             _ => 0,
         };
         let (mut reached, mut landed) = (Vec::new(), Vec::new());
         for enemy in &mut self.enemies {
-            let def = self.data.enemy(enemy.kind);
-            let aimed = match attack.target {
-                Some(id) => id == enemy.id,
-                None => shape.reaches(from, dir, enemy.pos, def.size),
+            let def = self.data.foe(enemy);
+            let touch = match attack.target {
+                Some(id) => (id == enemy.id).then_some(Touch {
+                    at: enemy.pos,
+                    coil: None,
+                }),
+                None => enemy.touched(def.size, from, |at, size| {
+                    shape.reaches(from, dir, at, size)
+                }),
             };
-            if !aimed || enemy.airborne() || attack.hit.contains(&enemy.id) {
+            let free = !enemy.airborne() && !attack.hit.contains(&enemy.id);
+            let Some(touch) = touch.filter(|_| free) else {
                 continue;
-            }
+            };
             reached.push(enemy.id);
-            let Some(amount) = strike(enemy, def, &blow, events) else {
+            let Some(amount) = strike_at(enemy, def, (touch, &blow), events) else {
                 continue;
             };
             landed.push((enemy.id, amount));
+            let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
+            match sword.id.realm() {
+                Some(Realm::Forge) => {
+                    enemy.ignite(pulse(BURN_POWER / sword.light_s), sword.id);
+                }
+                // A Presa cuida das doses dela logo abaixo.
+                Some(Realm::Venom) if !sword.id.exclusive() => {
+                    let power = DOSE_POWER * DOSE_PACE / sword.light_s;
+                    enemy.dose(1, pulse(power), sword.id);
+                }
+                _ => {}
+            }
+            if sword.id == SwordId::Presa {
+                let burst = blow.offshoot(DOSE_BURST, 0.0, 0.0, dir).amount();
+                match enemy.doses {
+                    0 if blow.heavy => {}
+                    _ if blow.heavy => {
+                        let doses = enemy.drain_doses();
+                        let pos = touch.at;
+                        events.push(Event::VenomBurst { pos, doses });
+                        wound(
+                            enemy,
+                            (burst * i32::from(doses), sword.id),
+                            Echo::Venom,
+                            events,
+                        );
+                    }
+                    _ => enemy.dose(1, pulse(DOSE_POWER), sword.id),
+                }
+            }
             if roses > 0 {
                 let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, dir).amount();
                 enemy.cut_open(roses, pulse, sword.id);
             }
+            // Três amuletos do Veneno: o pesado deixa o inimigo pingando.
+            if self.player.bonus.venom && blow.heavy && !enemy.bleeding() {
+                let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, dir).amount();
+                enemy.poison(pulse, sword.id);
+            }
             if sword.id == SwordId::Agulha && (blow.light || blow.technique) {
                 enemy.stitch();
             }
-            if attack.mv == Move::Branch(Branch::Shoulder) && enemy.kind != EnemyKind::Bragar {
+            if attack.mv == Move::Branch(Branch::Shoulder) && !enemy.elite() {
                 enemy.stagger(def);
             }
         }
@@ -483,6 +984,16 @@ impl World {
             if attack.mv == Move::Finisher {
                 self.finish(first, &blow, events);
             }
+        }
+        let first_hit = !landed.is_empty() && attack.hit.is_empty();
+        if sword.id == SwordId::UltimaGota && blow.light && first_hit {
+            let life = self.player.soul.take_drop();
+            self.player.heal(life, events);
+        }
+        let drinks = sword.id.realm() == Some(Realm::Blood) && !sword.id.exclusive();
+        if drinks && !landed.is_empty() {
+            let life = self.player.soul.sip() * self.player.max_hp;
+            self.player.heal(life, events);
         }
         for n in 0..landed.len() {
             self.player.landed_hit(blow.technique);
@@ -498,21 +1009,45 @@ impl World {
 
     /// Dá a experiência dos inimigos caídos ao jogador e a cada espada que os acertou.
     fn reward(&mut self, events: &mut Vec<Event>) {
-        let mut found = Vec::new();
+        let (mut found, mut bosses) = (Vec::new(), Vec::new());
         for enemy in self.enemies.iter().filter(|e| e.hp <= 0.0) {
             match enemy.kind {
-                EnemyKind::Duelist if !self.flags.duelist => {
+                EnemyKind::Duelist if !self.flags.duelist && enemy.den.is_none() => {
                     self.flags.duelist = true;
                     found.push(SwordId::LuaPartida);
                 }
-                EnemyKind::Bragar if !self.flags.bragar => {
-                    self.flags.bragar = true;
-                    found.push(SwordId::Juramento);
-                }
+                EnemyKind::Bragar => self.flags.bragar = true,
+                EnemyKind::Akane => self.flags.akane = true,
+                EnemyKind::Murasaki => self.flags.murasaki = true,
                 _ => {}
             }
-            let xp = self.data.enemy(enemy.kind).xp;
-            if self.player.gain_xp(xp) > 0 {
+            if enemy.kind.boss() {
+                self.doorstep = None;
+                bosses.push(enemy.kind);
+            }
+            if let Some(mark) = enemy.last_mark() {
+                let damage = self.data.foe(enemy).damage * mark.power;
+                self.blood
+                    .mark(mark.kind, (mark.pos, mark.radius), mark.wait, damage);
+            }
+            if !enemy.kind.boss() && self.map.bloody() {
+                self.blood.spill(enemy.pos);
+            }
+            if let Some(n) = enemy.kind.vassal() {
+                self.flags.vassals[n] = true;
+                self.map.broken[n] = true;
+                events.push(Event::SealBroken { kind: enemy.kind });
+            }
+            if enemy.brood {
+                continue;
+            }
+            let def = self.data.foe(enemy);
+            let xp = def.xp;
+            if self
+                .player
+                .gain_xp(lesson(xp, def.level, self.player.level))
+                > 0
+            {
                 events.push(Event::LevelUp(self.player.level));
             }
             for &id in &enemy.hit_by {
@@ -524,12 +1059,35 @@ impl World {
                 }
             }
         }
+        let fallen = self.enemies.iter().filter(|e| e.hp <= 0.0 && !e.brood);
+        let fallen: Vec<_> = fallen.cloned().collect();
+        for enemy in fallen {
+            // O prêmio de um campeão está no baú dele.
+            if enemy.den.is_some() {
+                self.unlock_den(&enemy, events);
+            } else {
+                self.leave_loot(enemy.kind, enemy.pos, events);
+            }
+        }
         for id in found {
             self.find_sword(id, events);
-            if id == SwordId::Juramento {
-                self.set_lock(false);
-                events.push(Event::BossDefeated);
-            }
+        }
+        if bosses.contains(&EnemyKind::Bragar) {
+            self.set_lock(false);
+            events.push(Event::BossDefeated);
+        }
+        if bosses.contains(&EnemyKind::Akane) {
+            self.set_lock(false);
+            self.blood.clear();
+            self.shots.clear();
+            events.push(Event::AkaneDefeated);
+        }
+        if bosses.contains(&EnemyKind::Murasaki) {
+            self.set_lock(false);
+            self.blood.clear();
+            self.venom.clear();
+            self.player.clean_venom();
+            events.push(Event::MurasakiDefeated);
         }
     }
 
@@ -538,60 +1096,130 @@ impl World {
             self.player.alive().then_some(self.player.pos),
             self.margin(),
         );
+        // Em uma sala de treino, um chefe luta como um inimigo comum.
+        let arenas = Marker::ARENAS.into_iter();
+        let arenas: Vec<EnemyKind> = arenas
+            .filter(|(marker, _)| self.map.first(*marker).is_some())
+            .map(|(_, kind)| kind)
+            .collect();
         let mut escaped = false;
+        let mut crushed = 0.0;
+        let mut bites = false;
+        let mut brood = Vec::new();
+        let young = self.enemies.iter().filter(|e| e.brood).count();
         let busy = |e: &&Enemy| e.attacking();
         let mut attackers = self.enemies.iter().filter(busy).count();
         let mut pouncing = self
             .enemies
             .iter()
             .filter(busy)
-            .filter(|e| self.data.enemy(e.kind).circles)
+            .filter(|e| self.data.foe(e).circles)
             .count();
         for enemy in &mut self.enemies {
             if enemy.hp <= 0.0 {
                 continue;
             }
-            let def = self.data.enemy(enemy.kind);
+            let def = self.data.foe(enemy);
             let warned = matches!(enemy.state, EnemyState::Windup { .. });
-            let flying = enemy.airborne();
-            let touching =
-                if enemy.kind == EnemyKind::Bragar && self.map.first(Marker::Arena).is_some() {
-                    // Fora da luta, ele só espera.
-                    let Some(boss) = &mut self.boss else { continue };
-                    let tuning = (def, &self.data.boss);
-                    let did = boss.step(enemy, tuning, target, &self.map, &mut self.rng);
-                    if did.new_phase {
-                        events.push(Event::BossPhase(boss.phase));
-                    }
-                    if did.quake {
-                        events.push(Event::Quake { pos: enemy.pos });
-                    }
-                    did.touching
-                } else {
-                    let before = enemy.attacking();
-                    let may_attack = attackers < MAX_ATTACKERS && !(def.circles && pouncing > 0);
-                    let touching = enemy.step(def, target, &self.map, may_attack);
-                    match (before, enemy.attacking()) {
-                        (false, true) => {
-                            attackers += 1;
-                            pouncing += usize::from(def.circles);
-                        }
-                        (true, false) => {
-                            attackers -= 1;
-                            pouncing -= usize::from(def.circles);
-                        }
-                        _ => {}
-                    }
-                    touching
+            let flying = enemy.height().is_some();
+            let touching = if arenas.contains(&enemy.kind) {
+                // Fora da luta, o chefe só espera.
+                let Some(boss) = self.boss.as_mut().filter(|b| b.kind == enemy.kind) else {
+                    continue;
                 };
-            if warned && enemy.special && matches!(enemy.state, EnemyState::Strike { .. }) {
+                let stage = Stage {
+                    map: &self.map,
+                    blood: &mut self.blood,
+                    shots: &mut self.shots,
+                    rng: &mut self.rng,
+                    events,
+                };
+                let did = boss.step(enemy, &self.data, target, stage);
+                if did.new_phase {
+                    events.push(Event::BossPhase(boss.phase));
+                }
+                if did.crushed {
+                    crushed = def.damage * self.data.murasaki.crush_power;
+                }
+                bites = matches!(boss.move_, BossMove::Bite | BossMove::Breath);
+                if did.quake {
+                    events.push(Event::Quake { pos: enemy.pos });
+                }
+                did.touching
+            } else {
+                let (before, hidden) = (enemy.attacking(), enemy.submerged);
+                let may_attack = attackers < MAX_ATTACKERS && !(def.circles && pouncing > 0);
+                if enemy.kind == EnemyKind::Leech {
+                    let reach = def.trick.map_or(0.0, |t| t.range);
+                    if enemy.tricking() && warned && !self.blood.has(enemy.mark) {
+                        enemy.stagger(def);
+                    } else if may_attack
+                        && enemy.thirsty(def)
+                        && let Some(&pool) = self.blood.near(enemy.pos, reach).first()
+                    {
+                        enemy.drink(def, pool);
+                    }
+                }
+                let touching = enemy.step(def, target, &self.map, may_attack);
+                if hidden && !enemy.submerged {
+                    events.push(Event::Surfaced { pos: enemy.pos });
+                }
+                match (before, enemy.attacking()) {
+                    (false, true) => {
+                        attackers += 1;
+                        pouncing += usize::from(def.circles);
+                        if enemy.kind == EnemyKind::Toad && enemy.special {
+                            events.push(Event::Swelled { pos: enemy.pos });
+                        }
+                    }
+                    (true, false) => {
+                        attackers -= 1;
+                        pouncing -= usize::from(def.circles);
+                    }
+                    _ => {}
+                }
+                touching
+            };
+            if warned && matches!(enemy.state, EnemyState::Strike { .. }) {
                 let (pos, kind) = (enemy.pos, enemy.kind);
-                events.push(Event::Trick { pos, kind });
-                if kind == EnemyKind::Duelist {
-                    self.shots.push(Shot::new(pos, enemy.dir, def.damage));
+                if enemy.special {
+                    events.push(Event::Trick { pos, kind });
+                }
+                if kind == EnemyKind::Acolyte || (kind == EnemyKind::HighAcolyte && !enemy.special)
+                {
+                    events.push(Event::Lance { pos });
+                }
+                self.shots.extend(enemy.volley(def));
+                for mark in enemy.marks(target.0) {
+                    if roomy(&self.map, mark.pos) {
+                        let spot = (mark.pos, mark.radius);
+                        self.blood
+                            .mark(mark.kind, spot, mark.wait, def.damage * mark.power);
+                    }
+                }
+                if kind == EnemyKind::Toad && enemy.special {
+                    self.venom.spill(pos, SPORES);
+                    events.push(Event::Spores { pos });
+                }
+                if kind == EnemyKind::Matron && enemy.special {
+                    // Bebe o que as crias deixaram e chama outras.
+                    let mut amount = 0;
+                    for pool in self.blood.near(pos, MATRON_CUP) {
+                        self.blood.take(pool);
+                        amount += enemy.heal(def, def.hp * MATRON_HEAL);
+                    }
+                    events.push(Event::Drank { pos, amount });
+                    let side = vec2(-enemy.dir.y, enemy.dir.x) * 26.0;
+                    let free = MOST_YOUNG.saturating_sub(young);
+                    let spots = [pos + side, pos - side].into_iter();
+                    brood.extend(spots.filter(|p| roomy(&self.map, *p)).take(free));
+                }
+                if kind == EnemyKind::Leech && enemy.special && self.blood.take(enemy.mark) {
+                    let amount = enemy.heal(def, def.hp * DRINK_HEAL);
+                    events.push(Event::Drank { pos, amount });
                 }
             }
-            if flying && !enemy.airborne() {
+            if flying && enemy.height().is_none() {
                 events.push(Event::Landed {
                     pos: enemy.pos,
                     radius: def.trick.map_or(self.data.boss.leap_radius, |t| t.reach),
@@ -602,7 +1230,43 @@ impl World {
                 escaped = true;
             } else if touching && !self.player.invulnerable() {
                 enemy.landed = true;
+                let before = self.player.hp;
                 receive(&mut self.player, enemy, def, &self.data, events);
+                let taken = before - self.player.hp;
+                if enemy.kind == EnemyKind::Murasaki && bites && taken > 0.0 {
+                    let bite = self.data.murasaki.bite_venom;
+                    self.player.take_venom(bite, events);
+                }
+                let venom = match (enemy.kind, enemy.special) {
+                    (EnemyKind::Viper, _) => VIPER_BITE,
+                    (EnemyKind::Toad, true) => SPLASH,
+                    _ => 0.0,
+                };
+                if venom > 0.0 && taken > 0.0 {
+                    self.player.take_venom(venom, events);
+                }
+                let drinks = matches!(enemy.kind, EnemyKind::Leech | EnemyKind::Matron);
+                if drinks && taken > 0.0 && enemy.hp > 0.0 {
+                    let amount = enemy.heal(def, taken / 2.0);
+                    let pos = enemy.pos;
+                    events.push(Event::Drank { pos, amount });
+                }
+            }
+        }
+        if crushed > 0.0 {
+            let pos = self.player.pos;
+            events.push(Event::Crushed { pos });
+            if self.player.fresh_dodge() {
+                escaped = true;
+            } else if !self.player.invulnerable() {
+                pierce(&mut self.player, crushed, Vec2::ZERO, events);
+            }
+        }
+        for at in brood {
+            self.spawn(EnemyKind::Leech, at);
+            if let Some(young) = self.enemies.last_mut() {
+                young.brood = true;
+                young.state = EnemyState::Chase;
             }
         }
         if escaped {
@@ -610,10 +1274,44 @@ impl World {
         }
     }
 
+    /// Com o conjunto da Forja, aparar solta brasas que queimam quem está em volta.
+    fn throw_sparks(&mut self, events: &mut Vec<Event>) {
+        let parried = std::mem::take(&mut self.player.sparked);
+        let (true, true, Some(id)) = (parried, self.player.bonus.sparks, self.player.sword())
+        else {
+            return;
+        };
+        let sword = self.data.sword(id);
+        let attack = AttackState::thorn(sword);
+        let pos = self.player.pos;
+        events.push(Event::Sparks { pos });
+        for enemy in &mut self.enemies {
+            let gap = enemy.pos - pos;
+            if gap.length() > SPARKS_REACH {
+                continue;
+            }
+            let dir = gap.normalized();
+            let blow = blow_of(&attack, &self.player, sword, dir);
+            let blow = blow.offshoot(SPARKS_POWER, 10.0, 4.0, dir);
+            strike(enemy, self.data.foe(enemy), &blow, events);
+        }
+    }
+
     fn bleed(&mut self, events: &mut Vec<Event>) {
         for enemy in &mut self.enemies {
             if let Some(pulse) = enemy.wear() {
-                wound(enemy, pulse, Echo::Blood, events);
+                let echo = if enemy.poisoned {
+                    Echo::Venom
+                } else {
+                    Echo::Blood
+                };
+                wound(enemy, pulse, echo, events);
+            }
+            if let Some(pulse) = enemy.simmer() {
+                wound(enemy, pulse, Echo::Venom, events);
+            }
+            if let Some(pulse) = enemy.smoulder() {
+                wound(enemy, pulse, Echo::Ember, events);
             }
         }
     }
@@ -627,8 +1325,8 @@ impl World {
         for (n, &a) in awake.iter().enumerate() {
             for &b in &awake[..n] {
                 let (da, db) = (
-                    self.data.enemy(self.enemies[a].kind),
-                    self.data.enemy(self.enemies[b].kind),
+                    self.data.foe(&self.enemies[a]),
+                    self.data.foe(&self.enemies[b]),
                 );
                 let gap = self.enemies[a].pos - self.enemies[b].pos;
                 if gap.length() >= (da.size + db.size) * 0.9 {

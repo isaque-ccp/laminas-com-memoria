@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use laminas_core::data::SwordId;
+use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
 use laminas_core::technique::TechniqueId;
 use laminas_core::world::Event;
@@ -32,11 +33,36 @@ pub enum Sfx {
     Finish,
     Trick,
     Return,
+    SwingBlood,
+    SwingFang,
+    /// O silvo de Murasaki, o veneno agindo e as escamas no chão.
+    Hiss,
+    Venom,
+    Slither,
+    /// O sapo que incha.
+    Croak,
+    /// O golpe das armas de cada reino.
+    SwingEdge,
+    SwingPoker,
+    SwingGate,
+    SwingShears,
+    SwingSting,
+    SwingShaft,
+    SwingTongue,
+    SwingJaw,
+    SwingTail,
+    DropCommon,
+    DropUncommon,
+    DropRare,
+    DropEpic,
+    DropLegendary,
+    DropMythic,
+    DropCelestial,
 }
 
 impl Sfx {
     /// Os arquivos, na ordem de `Sfx`.
-    const FILES: [&str; 22] = [
+    const FILES: [&str; 44] = [
         "swing.wav",
         "hit.wav",
         "block.wav",
@@ -59,6 +85,29 @@ impl Sfx {
         "finish.wav",
         "trick.wav",
         "return.wav",
+        "swing_blood.wav",
+        "swing_fang.wav",
+        "hiss.wav",
+        "venom.wav",
+        "slither.wav",
+        "croak.wav",
+        "swing_edge.wav",
+        "swing_poker.wav",
+        "swing_gate.wav",
+        "swing_shears.wav",
+        "swing_sting.wav",
+        "swing_shaft.wav",
+        "swing_tongue.wav",
+        "swing_jaw.wav",
+        "swing_tail.wav",
+        "drop_common.wav",
+        "drop_uncommon.wav",
+        "drop_rare.wav",
+        "drop_epic.wav",
+        "drop_legendary.wav",
+        "drop_mythic.wav",
+        "drop_celestial.wav",
+
     ];
 
     fn swing(sword: SwordId) -> Sfx {
@@ -69,7 +118,31 @@ impl Sfx {
             SwordId::LuaPartida => Sfx::SwingMoon,
             SwordId::EspinhoDaRainha => Sfx::SwingThorn,
             SwordId::Juramento => Sfx::SwingOath,
+            SwordId::UltimaGota => Sfx::SwingBlood,
+            SwordId::Presa => Sfx::SwingFang,
+            SwordId::FioDaForja => Sfx::SwingEdge,
+            SwordId::Aticador => Sfx::SwingPoker,
+            SwordId::LancaDoPortao => Sfx::SwingGate,
+            SwordId::Podadeira => Sfx::SwingShears,
+            SwordId::FerraoRubro => Sfx::SwingSting,
+            SwordId::HasteCarmesim => Sfx::SwingShaft,
+            SwordId::LinguaBifida => Sfx::SwingTongue,
+            SwordId::Mandibula => Sfx::SwingJaw,
+            SwordId::CaudaLonga => Sfx::SwingTail,
         }
+    }
+}
+
+/// Um sinal sonoro para cada grau.
+pub fn prize_sound(rarity: Rarity) -> Sfx {
+    match rarity {
+        Rarity::Common => Sfx::DropCommon,
+        Rarity::Uncommon => Sfx::DropUncommon,
+        Rarity::Rare => Sfx::DropRare,
+        Rarity::Epic => Sfx::DropEpic,
+        Rarity::Legendary => Sfx::DropLegendary,
+        Rarity::Mythic => Sfx::DropMythic,
+        Rarity::Celestial => Sfx::DropCelestial,
     }
 }
 
@@ -82,7 +155,10 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Swung(_) => Sfx::swing(sword?),
         Event::PerfectDodge { .. } => Sfx::Perfect,
         Event::Finished { .. } => Sfx::Finish,
-        Event::Trick { .. } => Sfx::Trick,
+        Event::Trick { .. } | Event::Lance { .. } => Sfx::Trick,
+        Event::ThornsRose { .. } => Sfx::Roots,
+        Event::Emerged { .. } | Event::PoolBroken { .. } => Sfx::Burst,
+        Event::Drank { .. } => Sfx::Rise,
         Event::Returned { .. } => Sfx::Return,
         Event::Landed { .. } | Event::ShotBroken { .. } => Sfx::Hit,
         Event::Charged(_) => Sfx::Charge,
@@ -98,8 +174,30 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         }
         Event::Dodged => Sfx::Dodge,
         Event::PlayerHurt { .. } => Sfx::Hurt,
-        Event::LevelUp(_) | Event::SwordLevel { .. } | Event::Rested => Sfx::LevelUp,
+        Event::LevelUp(_) | Event::SwordLevel { .. } | Event::Rested | Event::Prayed(true) => {
+            Sfx::LevelUp
+        }
         Event::SwordFound(_) => Sfx::SwordFound,
+        // O toque é do instante da queda. A coleta não o repete.
+        Event::Dropped { rarity, .. } => prize_sound(*rarity),
+        Event::Promoted(_) => Sfx::Return,
+        Event::Treasure(_) => Sfx::Block,
+        Event::Rematch | Event::TrialWave(_) => Sfx::Rise,
+        Event::SealBroken { .. } => Sfx::Shatter,
+        Event::SealTouched(_) => Sfx::Block,
+        Event::Checkpoint => Sfx::Ready,
+        Event::Sparks { .. } => Sfx::Burst,
+        Event::Spat { .. }
+        | Event::Breathed { .. }
+        | Event::Shed { .. }
+        | Event::Surfaced { .. } => Sfx::Hiss,
+        Event::Burrowed { .. } | Event::Ringed { .. } => Sfx::Slither,
+        Event::Cracked { .. } => Sfx::Rise,
+        Event::Swelled { .. } => Sfx::Croak,
+        Event::RingBroken { .. } => Sfx::Shatter,
+        Event::Crushed { .. } => Sfx::Finish,
+        Event::Poisoned | Event::VenomBurst { .. } | Event::Spores { .. } => Sfx::Venom,
+        Event::LotusCut { .. } => Sfx::Ready,
         _ => return None,
     })
 }
@@ -169,6 +267,14 @@ mod tests {
             (Event::Smashed { pos }, Sfx::Shatter),
             (Event::PerfectDodge { pos }, Sfx::Perfect),
             (Event::Returned { pos }, Sfx::Return),
+            (Event::Lance { pos }, Sfx::Trick),
+            (Event::ThornsRose { pos }, Sfx::Roots),
+            (Event::PoolBroken { pos }, Sfx::Burst),
+            (Event::Spat { pos }, Sfx::Hiss),
+            (Event::Poisoned, Sfx::Venom),
+            (Event::Surfaced { pos }, Sfx::Hiss),
+            (Event::Swelled { pos }, Sfx::Croak),
+            (Event::Burrowed { pos }, Sfx::Slither),
         ];
         for (event, sfx) in moments {
             let sword = Some(SwordId::VentoRaso);

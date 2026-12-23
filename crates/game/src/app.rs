@@ -1,26 +1,74 @@
 use std::path::PathBuf;
 
-use laminas_core::data::{ClassId, GameData, SwordId};
-use laminas_core::map::Map;
+use laminas_core::blades::{Blade, exclusive_of};
+use laminas_core::boon::Boon;
+use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
+use laminas_core::lands::{Lands, Place, Realm};
+use laminas_core::loot::{CharmKind, Rarity, WORN};
+use laminas_core::map::{Marker, TILE};
+use laminas_core::math::vec2;
+use laminas_core::player::Player;
 use laminas_core::progress::Stat;
-use laminas_core::save::to_text;
+use laminas_core::save::{from_text, to_text};
 use laminas_core::technique::TechniqueId;
 use laminas_core::world::World;
 
 use crate::audio::Sfx;
 use crate::controls::Latch;
-use crate::screens::{MenuAction, MenuCtx, PAUSE_ITEMS, SHAKE, Screen, VOLUME, next};
+use crate::screens::{MenuAction, MenuCtx, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, next, stroll};
 use crate::session::{Moment, Session};
-use crate::storage::{self, LoadOutcome, Settings};
+use crate::storage::{self, LoadOutcome, SAVES, Settings};
 use crate::texts::Texts;
+
+/// O que a tela de saves mostra de cada um.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Summary {
+    pub class: ClassId,
+    pub level: u32,
+    pub swords: usize,
+    /// Chefes vencidos.
+    pub bosses: usize,
+    pub steps: u64,
+    /// Quanto do mapa já viu, de 0 a 1.
+    pub seen: f32,
+}
+
+impl Summary {
+    fn of(world: &World) -> Self {
+        let flags = &world.flags;
+        Summary {
+            class: world.player.class,
+            level: world.player.level,
+            swords: world.player.owned.len(),
+            bosses: [flags.bragar, flags.akane, flags.murasaki]
+                .iter()
+                .filter(|b| **b)
+                .count(),
+            steps: world.steps,
+            seen: world.seen.share(),
+        }
+    }
+}
+
+/// O amuleto sob o cursor: os três da Forja, os três do Sangue e os três do Veneno.
+pub fn shelf(cursor: usize) -> CharmKind {
+    let mut all = Realm::ALL.into_iter().flat_map(CharmKind::of);
+    all.nth(cursor).expect("o cursor fica dentro da estante")
+}
 
 /// O jogo inteiro: telas, partida em andamento e arquivos.
 pub struct App {
     pub screen: Screen,
     pub cursor: usize,
+    pub backpack: crate::backpack::Backpack,
+    pub work_item: usize,
+    pub work_note: String,
     pub session: Option<Session>,
     pub settings: Settings,
-    pub has_save: bool,
+    /// O resumo de cada save, ou nada se ele estiver vazio.
+    pub saves: [Option<Summary>; SAVES],
+    /// O save em uso, ou o que "Continuar" abriria.
+    pub slot: usize,
     /// Aviso na tela de título.
     pub notice: Option<String>,
     /// Passos desde que o jogo abriu, para animar os menus.
@@ -28,34 +76,62 @@ pub struct App {
     pub data: GameData,
     pub texts: Texts,
     pub sounds: Vec<Sfx>,
-    map: Map,
+    lands: Lands,
     dir: PathBuf,
+    /// Como cada luta do treino começa. Enquanto ele durar, nada é salvo.
+    training: Option<String>,
+    /// Passos desde que o chefe do treino caiu.
+    rested: u32,
 }
+
+/// Espera entre vencer no treino e a luta seguinte, em passos.
+const AGAIN: u32 = 360;
 
 impl App {
     /// `dir` é a pasta do jogo salvo.
-    pub fn new(data: GameData, map: Map, texts: Texts, dir: PathBuf) -> Self {
+    pub fn new(data: GameData, lands: Lands, texts: Texts, dir: PathBuf) -> Self {
         let mut app = App {
             screen: Screen::Title,
             cursor: 0,
+            backpack:Default::default(),
+            work_item: 0,
+            work_note: String::new(),
             session: None,
             settings: Settings::load(&dir),
-            has_save: false,
+            saves: [None; SAVES],
+            slot: 0,
             notice: None,
             clock: 0,
             data,
             texts,
             sounds: Vec::new(),
-            map,
+            lands,
             dir,
+            training: None,
+            rested: 0,
         };
-        app.has_save = app.read_save().is_some();
+        for slot in 0..SAVES {
+            app.saves[slot] = app.read_save(slot).map(|world| Summary::of(&world));
+        }
+        app.slot = app.settings.slot;
+        app.settle();
         app
     }
 
-    /// Abre o jogo salvo. Se ele estiver danificado, explica na tela de título.
-    fn read_save(&mut self) -> Option<Box<World>> {
-        match storage::load(&self.dir, &self.data, &self.map) {
+    pub fn has_save(&self) -> bool {
+        self.saves.iter().any(Option::is_some)
+    }
+
+    /// Se o save atual está vazio, aponta para o primeiro que tem um jogo.
+    fn settle(&mut self) {
+        if self.saves[self.slot].is_none() {
+            self.slot = self.saves.iter().position(Option::is_some).unwrap_or(0);
+        }
+    }
+
+    /// Abre um save. Se ele estiver danificado, explica na tela de título.
+    fn read_save(&mut self, slot: usize) -> Option<Box<World>> {
+        match storage::load(&self.dir, slot, &self.data, &self.lands) {
             LoadOutcome::None => None,
             LoadOutcome::Loaded(world) => Some(world),
             LoadOutcome::Damaged { backup, why } => {
@@ -65,7 +141,11 @@ impl App {
                     .map_or("Não consegui guardar uma cópia.".into(), |name| {
                         format!("Guardei uma cópia em {}.", name.to_string_lossy())
                     });
-                self.notice = Some(format!("Não consegui abrir o jogo salvo ({why}). {copy}"));
+                let text = format!("Não consegui abrir o save {} ({why}). {copy}", slot + 1);
+                self.notice = Some(match self.notice.take() {
+                    Some(before) if before != text => format!("{before} {text}"),
+                    _ => text,
+                });
                 None
             }
         }
@@ -77,9 +157,13 @@ impl App {
             return true;
         };
         session.save_due = false;
-        match storage::store(&self.dir, &to_text(&session.world)) {
+        if self.training.is_some() {
+            return true;
+        }
+        match storage::store(&self.dir, self.slot, &to_text(&session.world)) {
             Ok(()) => {
-                self.has_save = true;
+                self.saves[self.slot] = Some(Summary::of(&session.world));
+                self.remember();
                 true
             }
             Err(e) => {
@@ -92,14 +176,58 @@ impl App {
         }
     }
 
+    /// Guarda qual foi o último save usado.
+    fn remember(&mut self) {
+        if self.settings.slot != self.slot {
+            self.settings.slot = self.slot;
+            self.store_settings();
+        }
+    }
+
+    fn store_settings(&self) {
+        if let Err(e) = self.settings.store(&self.dir) {
+            eprintln!("Aviso: não consegui guardar os ajustes ({e}).");
+        }
+    }
+
     fn go(&mut self, screen: Screen) {
+        if screen == Screen::Title {
+            self.settle();
+        }
+        self.cursor = if screen == Screen::Saves {
+            self.slot
+        } else {
+            0
+        };
+        if screen == Screen::Workshop && self.screen != Screen::Recycle {
+            self.work_item = 0;
+            self.work_note.clear();
+        }
+        if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
+            self.backpack=Default::default();
+        }
         self.screen = screen;
-        self.cursor = 0;
     }
 
     /// Avança um passo. O mundo só anda na tela de jogo.
     pub fn tick(&mut self, latch: &mut Latch) {
         self.clock += 1;
+        if let Screen::Chest(t, start) = &self.screen {
+            let age = self.clock.wrapping_sub(*start);
+            if let Some(s) = &mut self.session {
+                s.celestial = s.celestial.saturating_sub(1);
+                s.shake = s.shake.saturating_sub(1);
+                if age == 24 {
+                    if let Some(best) = t.items.iter().chain(&t.extra).map(|v| v.1).max() {
+                        s.celebrate(best);
+                        self.sounds.push(crate::audio::prize_sound(best));
+                    }
+                    if t.items.iter().chain(&t.extra).any(|v| v.2) {
+                        self.sounds.push(Sfx::Return);
+                    }
+                }
+            }
+        }
         if !self.screen.runs_world() {
             return;
         }
@@ -112,11 +240,24 @@ impl App {
         if session.save_due {
             self.save();
         }
+        self.train_again();
+        if self.training.is_some() {
+            // No treino não há escolhas: a luta recomeça sozinha.
+            return;
+        }
+        let offer = self.session.as_ref().and_then(Session::offer);
         match moment {
             Some(Moment::Offer) => self.go(Screen::Starter),
+            Some(Moment::Workshop) => self.go(Screen::Workshop),
+            Some(Moment::Chest(t)) => self.go(Screen::Chest(t, self.clock)),
             Some(Moment::Say(text)) => self.go(Screen::Dialog(text)),
             Some(Moment::Victory) => self.go(Screen::Victory),
-            None => {}
+            Some(Moment::Door(boss)) => self.go(Screen::Door(boss)),
+            None => {
+                if let Some(boss) = offer {
+                    self.go(Screen::Boon(boss));
+                }
+            }
         }
     }
 
@@ -128,9 +269,59 @@ impl App {
     }
 
     pub fn act(&mut self, action: MenuAction) {
-        let rows = self.screen.rows(self.has_save);
+        if let Screen::Chest(_, start) = self.screen
+            && self.clock.wrapping_sub(start) < 45
+        {
+            return;
+        }
+        if self.screen==Screen::Backpack && !matches!(action,MenuAction::Back|MenuAction::Pause|MenuAction::Inventory|MenuAction::Map) {
+            let Some(session)=&self.session else{return};
+            if action==MenuAction::Erase {
+                if self.backpack.marked.is_empty() {self.backpack.note="Marque as peças com E".into();}
+                else {self.go(Screen::ConfirmPieces);}
+            }else{
+                let before=self.backpack.marked.len();
+                self.backpack.navigate(&session.world.player,action);
+                if before!=self.backpack.marked.len() {self.sounds.push(Sfx::Block);}
+            }
+            return;
+        }
+        if self.screen == Screen::Workshop
+            && matches!(
+                action,
+                MenuAction::Left | MenuAction::Right | MenuAction::Confirm | MenuAction::Erase
+            )
+        {
+            self.work(action);
+            return;
+        }
+        if self.screen == Screen::Workshop {
+            self.work_note.clear();
+        }
+        let rows = self.screen.rows(self.has_save());
         // Os cartões ficam lado a lado, então as setas laterais também andam.
-        let cards = matches!(self.screen, Screen::ClassSelect | Screen::Starter);
+        let cards = matches!(
+            self.screen,
+            Screen::ClassSelect | Screen::Starter | Screen::Saves | Screen::Boon(_)
+        );
+        if self.screen == Screen::Inventory
+            && let Some(to) = stroll(self.cursor, action)
+        {
+            self.cursor = to;
+            return;
+        }
+        if self.screen == Screen::Charms {
+            // Três reinos, um por linha, com três amuletos cada.
+            let step = match action {
+                MenuAction::Up => rows - WORN,
+                MenuAction::Down => WORN,
+                MenuAction::Left => rows - 1,
+                MenuAction::Right => 1,
+                _ => return self.choose(action),
+            };
+            self.cursor = (self.cursor + step) % rows;
+            return;
+        }
         match action {
             MenuAction::Up => self.cursor = (self.cursor + rows - 1) % rows,
             MenuAction::Down => self.cursor = (self.cursor + 1) % rows,
@@ -142,17 +333,41 @@ impl App {
 
     fn choose(&mut self, action: MenuAction) {
         let ctx = MenuCtx {
-            has_save: self.has_save,
+            has_save: self.has_save(),
+            filled: self.saves.get(self.cursor).is_some_and(Option::is_some),
             cursor: self.cursor,
         };
         let target = next(&self.screen, action, &ctx);
+        if self.screen == Screen::Saves && target != Screen::Title {
+            self.slot = self.cursor;
+        }
         match (&self.screen, action) {
-            (Screen::Title, MenuAction::Confirm) if target == Screen::Playing => {
-                match self.read_save() {
-                    Some(world) => self.session = Some(Session::new(*world)),
+            (Screen::Title | Screen::Saves, MenuAction::Confirm) if target == Screen::Playing => {
+                match self.read_save(self.slot) {
+                    Some(world) => {
+                        self.training = None;
+                        // Quem parou na porta de um chefe escolhe se entra ou se sai.
+                        let door = world.boss_ahead();
+                        self.session = Some(Session::resume(*world, &self.texts));
+                        self.remember();
+                        if let Some(boss) = door {
+                            self.go(Screen::Door(boss));
+                            return;
+                        }
+                    }
                     None => {
-                        self.has_save = false;
-                        self.cursor = 0;
+                        self.saves[self.slot] = None;
+                        self.go(Screen::Title);
+                        return;
+                    }
+                }
+            }
+            (Screen::ConfirmErase, MenuAction::Confirm) if self.cursor == 1 => {
+                match storage::erase(&self.dir, self.slot) {
+                    Ok(()) => self.saves[self.slot] = None,
+                    Err(e) => {
+                        self.notice = Some(format!("Não consegui apagar o save: {e}"));
+                        self.go(Screen::Title);
                         return;
                     }
                 }
@@ -171,7 +386,28 @@ impl App {
                     return;
                 }
             }
+            (Screen::ConfirmPieces,MenuAction::Confirm) if self.cursor==1=>{
+                let Some(s)=&mut self.session else{return};
+                let p=&mut s.world.player;
+                let Some(result)=p.recycle_pieces(&self.backpack.marked) else {return};
+                self.backpack.marked.clear();
+                let n=crate::backpack::List::new(p,self.backpack.filter).len;
+                self.backpack.index=self.backpack.index.min(n.saturating_sub(1));
+                self.backpack.note=format!("+{} fragmentos recebidos",result.fragments);
+                self.sounds.push(Sfx::Shatter);
+                if !self.save(){ self.backpack.note="Erro ao salvar a reciclagem".into(); }
+            }
+            (Screen::Recycle, MenuAction::Confirm) if self.cursor == 1 => {
+                if let Some(session) = &mut self.session {
+                    let result = session.world.player.recycle();
+                    self.work_note =
+                        format!("Reciclagem concluída. +{} fragmentos", result.fragments);
+                    self.sounds.push(Sfx::Shatter);
+                    self.save();
+                }
+            }
             (Screen::Inventory, _) if target == Screen::Inventory => self.manage(action),
+            (Screen::Charms, _) if target == Screen::Charms => self.sort_charms(action),
             (Screen::Paused, _) if target == Screen::Paused => self.adjust(action),
             (Screen::Paused, _) if target == Screen::Title => {
                 // Sem conseguir gravar, sair daqui perderia a partida.
@@ -180,6 +416,32 @@ impl App {
                     return;
                 }
                 self.notice = None;
+                // Sem isso, fechar a janela gravaria esta partida no save escolhido depois.
+                self.session = None;
+            }
+            (Screen::Boon(boss), MenuAction::Confirm) => {
+                let boon = Boon::offered(*boss)[self.cursor];
+                if let Some(session) = &mut self.session
+                    && session.world.choose_boon(boon)
+                {
+                    let text = self.texts.boon(boon);
+                    session.toast(format!("{}: {}", text.name, text.effect));
+                    self.sounds.push(Sfx::LevelUp);
+                    self.save();
+                }
+            }
+            (Screen::Door(_), MenuAction::Confirm) if self.cursor == 1 => {
+                if let Some(session) = &mut self.session {
+                    for event in session.world.leave_castle() {
+                        session.react(event, &self.texts);
+                    }
+                    self.save();
+                }
+            }
+            (Screen::Victory, _) if target == Screen::Playing => {
+                if let Some(session) = &mut self.session {
+                    session.toast(self.texts.portal_opened.clone());
+                }
             }
             _ => {}
         }
@@ -193,33 +455,202 @@ impl App {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |t| t.as_secs());
-        let world = World::new_game(self.data.clone(), self.map.clone(), class, seed);
-        self.session = Some(Session::new(world));
+        let world = World::new_game(self.data.clone(), self.lands.clone(), class, seed);
+        self.training = None;
+        let mut session = Session::new(world);
+        session.toast("M abre o mapa");
+        self.session = Some(session);
         self.notice = None;
         self.go(Screen::Dialog(self.texts.intro.clone()));
     }
 
-    /// Comandos do inventário: equipar, fixar técnica e gastar pontos.
+    /// Abre direto na luta contra um chefe, no nível recomendado, com a espada dele na mão e o personagem do jogo
+    /// salvo. O jogo salvo não muda.
+    pub fn train(&mut self, boss: EnemyKind) -> Result<(), String> {
+        let level = self.data.enemy(boss).level;
+        let castle = Place::of_boss(boss).ok_or("esse inimigo não é um chefe")?;
+        let sword = exclusive_of(boss).ok_or("esse chefe não tem arma")?;
+        let mut world = match self.read_save(self.slot) {
+            Some(world) => *world,
+            None => World::new_game(self.data.clone(), self.lands.clone(), ClassId::Ronin, 1),
+        };
+        world.choose_starter(SwordId::VentoRaso);
+        let player = &mut world.player;
+        while player.level < level {
+            player.gain_xp(1);
+            // Sem isso, quem não tem jogo salvo lutaria sem nenhum ponto gasto.
+            if player.points > 0 {
+                let vigor = player.points.is_multiple_of(2) == player.level.is_multiple_of(2);
+                player.spend_point(if vigor { Stat::Vigor } else { Stat::Strength });
+            }
+        }
+        let rarity = Rarity::Rare;
+        world.collect_blade(Blade { id: sword, rarity }, &mut Vec::new());
+        world.flags.bragar = boss != EnemyKind::Bragar;
+        world.flags.akane = boss == EnemyKind::Murasaki;
+        world.flags.murasaki = false;
+        // A porta do trono, com os guardas do castelo já vencidos.
+        world.flags.vassals = [true; EnemyKind::VASSALS.len()];
+        world.doorstep = Some(castle);
+        world.deaths = 0;
+        // A espada nova acompanha a melhor que o personagem já tem.
+        let player = &mut world.player;
+        let best = |p: &Player| p.owned.iter().map(|id| p.memory(*id).level).max();
+        while player.memory(sword).level < best(player).unwrap_or(1) {
+            player.gain_sword_xp(sword, 1);
+        }
+        player.equip(0, sword);
+        self.training = Some(to_text(&world));
+        self.start_training()
+    }
+
+    /// Põe o jogador dentro da sala do trono, com a vida cheia e sem ninguém além do chefe.
+    fn start_training(&mut self) -> Result<(), String> {
+        let Some(text) = &self.training else {
+            return Ok(());
+        };
+        let mut world = from_text(text, self.data.clone(), self.lands.clone())
+            .map_err(|e| format!("treino: {e}"))?;
+        world.enemies.retain(|e| e.kind.boss());
+        let thrones = [
+            (Marker::Arena, 5.0),
+            (Marker::Clearing, 5.0),
+            (Marker::Throne, 8.0),
+        ];
+        for (marker, gap) in thrones {
+            if let Some(center) = world.map.first(marker) {
+                world.player.pos = center + vec2(0.0, gap) * TILE;
+            }
+        }
+        let mut session = Session::new(world);
+        session.toast("Treino: o jogo salvo não muda");
+        self.rested = 0;
+        self.session = Some(session);
+        self.go(Screen::Playing);
+        Ok(())
+    }
+
+    /// No treino, a luta recomeça depois de cair ou de vencer.
+    fn train_again(&mut self) {
+        let (Some(_), Some(session)) = (&self.training, &self.session) else {
+            return;
+        };
+        let world = &session.world;
+        let beaten = match world.place {
+            Place::Nest => world.flags.murasaki,
+            Place::Forge => world.flags.bragar,
+            _ => world.flags.akane,
+        };
+        self.rested += u32::from(beaten);
+        let fell = world.deaths > 0 && world.player.alive();
+        if (fell || self.rested > AGAIN)
+            && let Err(problem) = self.start_training()
+        {
+            eprintln!("Aviso: {problem}");
+        }
+    }
+
+    /// Comandos do inventário: pôr na mão, forjar, fixar a técnica e gastar pontos.
+    fn work(&mut self, action: MenuAction) {
+        use laminas_core::workshop::Item;
+        let Some(s) = &mut self.session else { return };
+        let w = &mut s.world;
+        let items = w.player.collection();
+        let item = items.get(self.work_item).copied();
+        self.work_note.clear();
+        if matches!(action, MenuAction::Left | MenuAction::Right) {
+            let len = items.len().max(1);
+            let step = if action == MenuAction::Right {
+                1
+            } else {
+                len - 1
+            };
+            self.work_item = (self.work_item + step) % len;
+            return;
+        }
+        let done = if action == MenuAction::Erase {
+            let Some(item) = item else { return };
+            w.player.toggle_favorite(item);
+            "Proteção atualizada"
+        } else {
+            match self.cursor {
+                0 => {
+                    if w.player.salvage_preview().copies > 0 {
+                        self.go(Screen::Recycle);
+                    } else {
+                        self.work_note = "Nenhuma sobra para reciclar".into();
+                    }
+                    return;
+                }
+                1 if w.buy_fortune() => "Fortuna permanente +25",
+                2 if item.is_some_and(|i| w.upgrade(i)) => "Grau melhorado",
+                3 if matches!(item,Some(Item::Weapon(id)) if w.player.craft_copy(id)) => {
+                    "Cópia comum criada"
+                }
+                4 => {
+                    let tip = s.smith_tip(&self.texts);
+                    self.go(Screen::Dialog(tip));
+                    return;
+                }
+                _ => {
+                    self.work_note = "Confira o custo e o item selecionado".into();
+                    return;
+                }
+            }
+        };
+        self.work_note = done.into();
+        self.sounds.push(if action == MenuAction::Erase {
+            Sfx::Block
+        } else {
+            Sfx::LevelUp
+        });
+        self.save();
+    }
+
     fn manage(&mut self, action: MenuAction) {
         let Some(session) = &mut self.session else {
             return;
         };
         let player = &mut session.world.player;
-        let done = match (self.cursor, action) {
-            (row @ 0..=5, MenuAction::Left) => player.equip(0, SwordId::ALL[row]),
-            (row @ 0..=5, MenuAction::Right) => player.equip(1, SwordId::ALL[row]),
-            (row @ 0..=5, MenuAction::Confirm) => {
-                let technique = TechniqueId::of(SwordId::ALL[row]);
+        let blade = RACK.get(self.cursor).copied();
+        let sound = match (blade, action) {
+            (Some(id), MenuAction::Confirm) => {
+                // Quem já está em uma mão passa para a outra.
+                let hand = usize::from(player.equipped[0] == Some(id));
+                player.equip(hand, id).then_some(Sfx::Block)
+            }
+            (Some(id), MenuAction::Erase) => player.forge_sword(id).map(|_| Sfx::LevelUp),
+            (Some(id), MenuAction::Map) => {
+                let technique = TechniqueId::of(id);
                 let pinned = player.pinned == Some(technique);
-                player.pin_technique((!pinned).then_some(technique))
+                let done = player.pin_technique((!pinned).then_some(technique));
+                done.then_some(Sfx::Block)
             }
-            (row @ 6..=8, MenuAction::Confirm) => {
-                player.spend_point([Stat::Strength, Stat::Vigor, Stat::Stamina][row - 6])
+            (None, MenuAction::Confirm) => {
+                let stat = [Stat::Strength, Stat::Vigor, Stat::Stamina][self.cursor - RACK.len()];
+                player.spend_point(stat).then_some(Sfx::Block)
             }
-            _ => false,
+            _ => None,
         };
-        if done {
-            self.sounds.push(Sfx::Block);
+        if sound.is_some() {
+            self.sounds.extend(sound);
+            session.save_due = true;
+        }
+    }
+
+    /// Comandos dos amuletos: pôr, tirar e forjar.
+    fn sort_charms(&mut self, action: MenuAction) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let kind = shelf(self.cursor);
+        let sound = match action {
+            MenuAction::Confirm => session.world.wear_charm(kind).then_some(Sfx::Block),
+            MenuAction::Erase => session.world.forge_charm(kind).map(|_| Sfx::LevelUp),
+            _ => None,
+        };
+        if sound.is_some() {
+            self.sounds.extend(sound);
             session.save_due = true;
         }
     }
@@ -235,16 +666,12 @@ impl App {
             _ => return,
         }
         self.sounds.push(Sfx::Hit);
-        if let Err(e) = self.settings.store(&self.dir) {
-            eprintln!("Aviso: não consegui guardar os ajustes ({e}).");
-        }
+        self.store_settings();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use laminas_core::math::vec2;
-
     use super::*;
 
     struct Folder(PathBuf);
@@ -263,11 +690,16 @@ mod tests {
 
     fn open(dir: &Folder) -> App {
         let root = crate::root();
-        let (data, map) = (
+        let (data, lands) = (
             crate::load_data(&root).unwrap(),
-            crate::load_map(&root).unwrap(),
+            crate::load_lands(&root).unwrap(),
         );
-        App::new(data, map, crate::load_texts(&root).unwrap(), dir.0.clone())
+        App::new(
+            data,
+            lands,
+            crate::load_texts(&root).unwrap(),
+            dir.0.clone(),
+        )
     }
 
     /// Do título até receber a rapieira, com o Cavaleiro.
@@ -297,10 +729,61 @@ mod tests {
     }
 
     #[test]
+    fn recycling_waits_for_confirmation_and_saves_only_the_chosen_transaction() {
+        use MenuAction::*;
+        let dir = folder("reciclagem");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        let id = world.player.sword().unwrap();
+        for _ in 0..2 {
+            world.collect_blade(
+                Blade {
+                    id,
+                    rarity: Rarity::Epic,
+                },
+                &mut vec![],
+            );
+        }
+        for a in [Inventory, Inventory, Map] {
+            app.act(a);
+        }
+        assert_eq!(app.screen, Screen::Workshop);
+        app.act(Erase);
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Workshop, "favorito");
+        app.act(Erase);
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Recycle);
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Workshop);
+        assert_eq!(
+            app.session
+                .as_ref()
+                .unwrap()
+                .world
+                .player
+                .workshop
+                .fragments,
+            0
+        );
+        for a in [Confirm, Down, Confirm, Down, Confirm] {
+            app.act(a);
+        }
+        let mut again = open(&dir);
+        again.act(Confirm);
+        let p = &again.session.as_ref().unwrap().world.player;
+        assert_eq!(p.workshop.fragments, 6);
+        assert_eq!(p.workshop.fortune, 25);
+        assert_eq!(p.copies(id, Rarity::Epic), 1);
+        assert_eq!(p.sword(), Some(id));
+    }
+
+    #[test]
     fn a_new_game_goes_from_the_title_to_a_sword_in_hand_and_is_saved() {
         let dir = folder("novo");
         let mut app = open(&dir);
-        assert!(!app.has_save);
+        assert!(!app.has_save());
         start(&mut app);
         let player = &app.session.as_ref().unwrap().world.player;
         assert_eq!(
@@ -309,11 +792,62 @@ mod tests {
         );
 
         let mut again = open(&dir);
-        assert!(again.has_save);
+        assert!(again.has_save());
         again.act(MenuAction::Confirm);
         assert_eq!(again.screen, Screen::Playing);
         let player = &again.session.as_ref().unwrap().world.player;
         assert_eq!(player.sword(), Some(SwordId::Agulha));
+    }
+
+    #[test]
+    fn three_saves_live_side_by_side_and_erasing_one_spares_the_others() {
+        use MenuAction::*;
+        let dir = folder("tres-saves");
+        let mut app = open(&dir);
+        start(&mut app);
+        let leave = |app: &mut App| {
+            app.act(Pause);
+            app.act(Up);
+            app.act(Confirm);
+            assert_eq!(app.screen, Screen::Title);
+        };
+        leave(&mut app);
+        let first = std::fs::read(dir.0.join("save.ron")).unwrap();
+
+        // Fechar a janela enquanto escolhe a classe do save 3 não copia o save 1 para lá.
+        app.act(Down);
+        app.act(Confirm);
+        assert_eq!((&app.screen, app.cursor), (&Screen::Saves, 0));
+        app.act(Left);
+        app.act(Confirm);
+        assert_eq!((&app.screen, app.slot), (&Screen::ClassSelect, 2));
+        assert!(app.save());
+        assert!(!dir.0.join("save-3.ron").exists());
+        app.act(Confirm);
+        app.act(Confirm);
+        leave(&mut app);
+        assert_eq!(std::fs::read(dir.0.join("save.ron")).unwrap(), first);
+
+        // "Continuar" lembra do último, e os dois aparecem na lista.
+        let mut again = open(&dir);
+        assert_eq!(again.slot, 2);
+        let classes = again.saves.map(|s| s.map(|s| s.class));
+        assert_eq!(classes, [Some(ClassId::Knight), None, Some(ClassId::Ronin)]);
+
+        again.act(Down);
+        again.act(Confirm);
+        again.act(Erase);
+        assert_eq!(again.screen, Screen::ConfirmErase);
+        again.act(Confirm);
+        assert!(again.saves[2].is_some(), "a primeira opção não apaga nada");
+        again.act(Erase);
+        again.act(Down);
+        again.act(Confirm);
+        assert_eq!((&again.screen, again.saves[2]), (&Screen::Saves, None));
+        assert!(dir.0.join("save-3.apagado.ron").exists());
+        again.act(Back);
+        assert_eq!(again.slot, 0);
+        assert_eq!(std::fs::read(dir.0.join("save.ron")).unwrap(), first);
     }
 
     #[test]
@@ -338,7 +872,7 @@ mod tests {
         let mut app = open(&dir);
         start(&mut app);
         let steps = |app: &App| app.session.as_ref().unwrap().world.steps;
-        for open in [MenuAction::Pause, MenuAction::Inventory] {
+        for open in [MenuAction::Pause, MenuAction::Inventory, MenuAction::Map] {
             app.act(open);
             let before = steps(&app);
             for _ in 0..30 {
@@ -349,6 +883,185 @@ mod tests {
             app.tick(&mut Latch::default());
             assert_eq!(steps(&app), before + 1);
         }
+    }
+
+    #[test]
+    fn closing_the_victory_screen_tells_about_the_portal() {
+        let dir = folder("portal");
+        let mut app = open(&dir);
+        start(&mut app);
+        app.screen = Screen::Victory;
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.screen, Screen::Playing);
+        let toasts = &app.session.as_ref().unwrap().toasts;
+        assert!(toasts.iter().any(|(t, _)| *t == app.texts.portal_opened));
+        let font = crate::font::for_tests();
+        assert!(font.width(&app.texts.portal_opened) <= 300);
+    }
+
+    #[test]
+    fn training_starts_at_akane_and_never_touches_the_save() {
+        let dir = folder("treino");
+        let mut app = open(&dir);
+        // Sem jogo salvo também dá para treinar.
+        app.train(EnemyKind::Akane).unwrap();
+        assert!(app.save() && !open(&dir).has_save());
+
+        let mut app = open(&dir);
+        start(&mut app);
+        let file = dir.0.join("save.ron");
+        let before = std::fs::read(&file).unwrap();
+
+        let mut app = open(&dir);
+        app.train(EnemyKind::Akane).unwrap();
+        assert_eq!(app.screen, Screen::Playing);
+        let world = |app: &App| {
+            let world = &app.session.as_ref().unwrap().world;
+            let akane = world.enemies.iter().filter(|e| e.kind.boss()).count();
+            (world.player.sword(), world.deaths, world.flags.akane, akane)
+        };
+        let fresh = (Some(SwordId::UltimaGota), 0, false, world(&app).3);
+        assert_eq!(world(&app), fresh);
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(
+            (player.class, player.level),
+            (ClassId::Knight, app.data.enemy(EnemyKind::Akane).level)
+        );
+        for _ in 0..30 {
+            app.tick(&mut Latch::default());
+        }
+        assert!(app.session.as_ref().unwrap().world.boss.is_some());
+
+        // Cair recomeça a luta, e vencer também, depois de um respiro.
+        app.session.as_mut().unwrap().world.player.hp = 0.0;
+        app.session.as_mut().unwrap().world.deaths = 1;
+        for _ in 0..600 {
+            app.tick(&mut Latch::default());
+            if world(&app).1 == 0 {
+                break;
+            }
+        }
+        assert_eq!(world(&app), fresh);
+        app.session.as_mut().unwrap().world.flags.akane = true;
+        for _ in 0..=AGAIN {
+            app.tick(&mut Latch::default());
+        }
+        assert_eq!(world(&app), fresh);
+
+        assert!(app.save());
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        // Continuar volta para a partida de verdade.
+        app.go(Screen::Title);
+        app.act(MenuAction::Confirm);
+        assert!(!app.session.as_ref().unwrap().world.flags.bragar);
+    }
+
+    #[test]
+    fn training_can_also_start_at_murasaki() {
+        let dir = folder("treino-serpente");
+        let mut app = open(&dir);
+        app.train(EnemyKind::Murasaki).unwrap();
+        let start = |app: &App| {
+            let world = &app.session.as_ref().unwrap().world;
+            (world.place, world.player.sword(), world.flags.murasaki)
+        };
+        let fresh = (Place::Nest, Some(SwordId::Presa), false);
+        assert_eq!(start(&app), fresh);
+        for _ in 0..30 {
+            app.tick(&mut Latch::default());
+        }
+        let world = &mut app.session.as_mut().unwrap().world;
+        assert_eq!(world.boss.as_ref().unwrap().kind, EnemyKind::Murasaki);
+        assert_eq!(world.player.level, 30);
+        world.flags.murasaki = true;
+        for _ in 0..=AGAIN {
+            app.tick(&mut Latch::default());
+        }
+        assert_eq!(start(&app), fresh);
+        assert!(app.save() && !open(&dir).has_save());
+    }
+
+    /// Em pé na porta de um chefe, com os guardas dele vencidos.
+    fn at_the_door(app: &mut App, castle: Place) {
+        let world = &mut app.session.as_mut().unwrap().world;
+        world.flags.vassals = [true; EnemyKind::VASSALS.len()];
+        world.travel(castle, &mut Vec::new());
+        world.player.pos = world.map.doorstep().unwrap();
+        for _ in 0..8 {
+            app.tick(&mut Latch::default());
+        }
+    }
+
+    fn fall(app: &mut App) {
+        let player = &mut app.session.as_mut().unwrap().world.player;
+        player.hp = 0.0;
+        player.action = laminas_core::player::Action::Dead;
+        for _ in 0..200 {
+            app.tick(&mut Latch::default());
+        }
+    }
+
+    #[test]
+    fn falling_to_a_boss_asks_to_go_on_or_to_leave() {
+        let dir = folder("porta");
+        let mut app = open(&dir);
+        start(&mut app);
+        at_the_door(&mut app, Place::Forge);
+        let door = Screen::Door(EnemyKind::Bragar);
+        fall(&mut app);
+        assert_eq!(app.screen, door);
+        app.act(MenuAction::Confirm);
+        let place = |app: &App| app.session.as_ref().unwrap().world.place;
+        assert_eq!((&app.screen, place(&app)), (&Screen::Playing, Place::Forge));
+
+        // Quem fecha o jogo ali encontra a mesma pergunta ao voltar.
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        assert_eq!((&again.screen, place(&again)), (&door, Place::Forge));
+        again.act(MenuAction::Down);
+        again.act(MenuAction::Confirm);
+        assert_eq!(
+            (&again.screen, place(&again)),
+            (&Screen::Playing, Place::Ruins)
+        );
+        let mut third = open(&dir);
+        third.act(MenuAction::Confirm);
+        assert_eq!(
+            (&third.screen, place(&third)),
+            (&Screen::Playing, Place::Ruins)
+        );
+    }
+
+    #[test]
+    fn an_old_save_with_beaten_bosses_chooses_one_boon_of_each() {
+        let dir = folder("bonus");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        (world.flags.bragar, world.flags.akane) = (true, true);
+        assert!(app.save());
+
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        for (boss, moves) in [(EnemyKind::Bragar, 2), (EnemyKind::Akane, 0)] {
+            again.tick(&mut Latch::default());
+            assert_eq!(again.screen, Screen::Boon(boss));
+            again.act(MenuAction::Back);
+            assert_eq!(again.screen, Screen::Boon(boss));
+            for _ in 0..moves {
+                again.act(MenuAction::Right);
+            }
+            again.act(MenuAction::Confirm);
+        }
+        again.tick(&mut Latch::default());
+        assert_eq!(again.screen, Screen::Playing);
+
+        let mut third = open(&dir);
+        third.act(MenuAction::Confirm);
+        third.tick(&mut Latch::default());
+        let player = &third.session.as_ref().unwrap().world.player;
+        assert_eq!(player.boons, [Boon::BellowsBreath, Boon::ThickBlood]);
+        assert_eq!(third.screen, Screen::Playing);
     }
 
     #[test]
@@ -370,13 +1083,30 @@ mod tests {
         let world = &mut app.session.as_mut().unwrap().world;
         world.player.gain_xp(50);
         world.player.gain_sword_xp(SwordId::Agulha, 680);
-        app.act(MenuAction::Inventory);
-        app.act(MenuAction::Left);
-        // A linha 3 é a Agulha; as duas primeiras ele não tem.
-        assert_eq!(app.session.as_ref().unwrap().world.player.equipped[1], None);
-        app.act(MenuAction::Down);
-        app.act(MenuAction::Down);
+        app.act(MenuAction::Gear);
+        // A Agulha é a terceira; as duas primeiras ele não tem.
         app.act(MenuAction::Confirm);
+        assert_eq!(app.session.as_ref().unwrap().world.player.equipped[1], None);
+        app.act(MenuAction::Right);
+        app.act(MenuAction::Right);
+        app.act(MenuAction::Map);
+        // Enter passa a arma de uma mão para a outra.
+        let hands = |app: &App| app.session.as_ref().unwrap().world.player.equipped;
+        let agulha = Some(SwordId::Agulha);
+        assert_eq!(hands(&app), [agulha, None]);
+        app.act(MenuAction::Confirm);
+        assert_eq!(hands(&app), [None, agulha]);
+        app.act(MenuAction::Confirm);
+        assert_eq!(hands(&app), [agulha, None]);
+        // Três iguais viram uma melhor.
+        let world = &mut app.session.as_mut().unwrap().world;
+        let (id, rarity) = (SwordId::Agulha, Rarity::Common);
+        for _ in 0..2 {
+            world.collect_blade(Blade { id, rarity }, &mut Vec::new());
+        }
+        app.act(MenuAction::Erase);
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(player.rarity(id), Rarity::Uncommon);
         for _ in 0..4 {
             app.act(MenuAction::Down);
         }
@@ -388,15 +1118,78 @@ mod tests {
     }
 
     #[test]
+    fn the_second_page_wears_and_forges_charms() {
+        use laminas_core::loot::Charm;
+        let dir = folder("amuletos");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        let (kind, rarity) = (CharmKind::Shell, Rarity::Common);
+        for _ in 0..3 {
+            world.collect(Charm { kind, rarity }, &mut Vec::new());
+        }
+        app.act(MenuAction::Inventory);
+        app.act(MenuAction::Inventory);
+        assert_eq!(app.screen, Screen::Charms);
+        assert_eq!(shelf(0), kind);
+        let bag = |app: &App| app.session.as_ref().unwrap().world.player.bag.clone();
+        assert!(bag(&app).wears(kind));
+        app.act(MenuAction::Confirm);
+        assert!(!bag(&app).wears(kind));
+        app.act(MenuAction::Erase);
+        assert_eq!(bag(&app).best(kind), Some(Rarity::Uncommon));
+        app.act(MenuAction::Erase);
+        assert_eq!(bag(&app).count(kind, Rarity::Uncommon), 1);
+        app.act(MenuAction::Confirm);
+        app.act(MenuAction::Back);
+        app.tick(&mut Latch::default());
+
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        assert_eq!(bag(&again), bag(&app));
+        assert!(bag(&again).wears(kind));
+    }
+
+    #[test]
+    fn a_save_with_akane_already_beaten_receives_her_sword_once() {
+        let dir = folder("ultima-gota");
+        let mut app = open(&dir);
+        start(&mut app);
+        app.session.as_mut().unwrap().world.flags.akane = true;
+        assert!(app.save());
+        // Como ele era antes das raridades: sem a conta de vitórias.
+        let file = dir.0.join("save.ron");
+        let text = std::fs::read_to_string(&file).unwrap();
+        let (from, to) = (text.find("    tallies:"), text.find("    seen:"));
+        let old = format!("{}{}", &text[..from.unwrap()], &text[to.unwrap()..]);
+        std::fs::write(&file, old).unwrap();
+
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        let session = again.session.as_ref().unwrap();
+        assert!(session.world.player.owned.contains(&SwordId::UltimaGota));
+        assert_eq!(session.toasts[0].0, "Você encontrou Última Gota");
+        assert!(session.save_due);
+        assert!(again.save());
+
+        let mut third = open(&dir);
+        third.act(MenuAction::Confirm);
+        // A espada não vem de novo. Só fica o aviso do caminho que ninguém seguiu ainda.
+        let toasts = &third.session.as_ref().unwrap().toasts;
+        assert_eq!(toasts.len(), 1);
+        assert_eq!(toasts[0].0, third.texts.portals_here);
+    }
+
+    #[test]
     fn a_damaged_save_is_explained_and_does_not_stop_a_new_game() {
         let dir = folder("estragado");
         std::fs::create_dir_all(&dir.0).unwrap();
         std::fs::write(dir.0.join("save.ron"), "(version: 99)").unwrap();
         let mut app = open(&dir);
-        assert!(!app.has_save);
+        assert!(!app.has_save());
         assert!(app.notice.as_ref().unwrap().contains("save.danificado.ron"));
         start(&mut app);
-        assert!(open(&dir).has_save);
+        assert!(open(&dir).has_save());
     }
 
     #[test]

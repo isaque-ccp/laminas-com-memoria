@@ -1,28 +1,38 @@
 mod app;
+mod atlas;
 mod audio;
+mod backpack;
 mod aura;
 mod camera;
 mod capture;
 mod controls;
+mod dodges;
+mod farewell;
 mod font;
 mod glow;
 mod ground;
 mod hud;
 mod menus;
 mod moves;
+mod music;
 mod render;
 mod scenery;
 mod screens;
+mod serpent;
 mod session;
+mod spoils;
 mod sprites;
 mod storage;
 mod texts;
 
 use std::path::{Path, PathBuf};
 
+use laminas_core::blades::Blade;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
+use laminas_core::lands::{Lands, Place};
+use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
 use laminas_core::map::{Map, TILE};
 use laminas_core::soul::{FULL_MOON, MAX_OATH, MAX_ROSES};
 use macroquad::prelude::*;
@@ -39,7 +49,7 @@ use texts::Texts;
 
 fn window() -> Conf {
     Conf {
-        window_title: "Lâminas com Memória".into(),
+        window_title: "記憶の刃".into(),
         window_width: VIEW_W as i32 * 4,
         window_height: VIEW_H as i32 * 4,
         high_dpi: true,
@@ -69,18 +79,30 @@ fn load_data(root: &Path) -> Result<GameData, String> {
         &read("classes.ron")?,
         &read("enemies.ron")?,
         &read("boss.ron")?,
+        &read("akane.ron")?,
+        &read("murasaki.ron")?,
+        &read("loot.ron")?,
     )
 }
 
-fn load_map(root: &Path) -> Result<Map, String> {
-    let path = root.join("data/map.txt");
-    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let map = Map::parse(&text)?;
-    let problems = map.problems();
+fn load_lands(root: &Path) -> Result<Lands, String> {
+    let read = |file: &str| {
+        let path = root.join("data").join(file);
+        let text =
+            std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Map::parse(&text).map_err(|e| format!("{file}: {e}"))
+    };
+    let mut maps = Vec::new();
+    for place in Place::ALL {
+        maps.push(read(place.file())?);
+    }
+    let maps: [Map; 8] = maps.try_into().map_err(|_| "faltam mapas")?;
+    let lands = Lands::from(maps);
+    let problems = lands.problems();
     if problems.is_empty() {
-        Ok(map)
+        Ok(lands)
     } else {
-        Err(format!("map.txt: {}", problems.join("; ")))
+        Err(format!("mapas: {}", problems.join("; ")))
     }
 }
 
@@ -98,11 +120,23 @@ async fn main() {
     }
 }
 
+/// O chefe do treino pedido na linha de comando.
+fn training(args: &[String]) -> Option<EnemyKind> {
+    let at = args.iter().position(|a| a == "--treino")?;
+    Some(match args.get(at + 1).map(String::as_str) {
+        Some("murasaki") => EnemyKind::Murasaki,
+        Some("bragar") => EnemyKind::Bragar,
+        _ => EnemyKind::Akane,
+    })
+}
+
 async fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let capture = Capture::from_args(&args)?;
+    // `--treino` abre direto na luta contra Akane; `--treino bragar` e `--treino murasaki`, nas outras.
+    let training = training(&args);
     let root = root();
-    let (data, map, texts) = (load_data(&root)?, load_map(&root)?, load_texts(&root)?);
+    let (data, lands, texts) = (load_data(&root)?, load_lands(&root)?, load_texts(&root)?);
     let (images, mut warnings) = sprites::load_images(&root.join("assets/sprites"));
     let (font, plain) = Font::load(&root.join("assets/sprites"));
     warnings.extend(plain);
@@ -111,15 +145,22 @@ async fn run() -> Result<(), String> {
     for warning in warnings {
         eprintln!("Aviso: {warning}");
     }
-    let canvas = Canvas::new(&images, font, &map);
+    let mut music = music::Music::load(&root.join("assets/music")).await;
+    let canvas = Canvas::new(&images, font, &lands);
     drop(images);
 
     if let Some(capture) = capture {
         // As fotos usam uma pasta própria e nunca tocam no jogo salvo de verdade.
-        let mut app = App::new(data, map, texts, capture.dir.join("save"));
-        return play_script(&mut app, &canvas, &audio, capture).await;
+        let mut app = App::new(data, lands, texts, capture.dir.join("save"));
+        if let Some(boss) = training {
+            app.train(boss)?;
+        }
+        return play_script(&mut app, &canvas, &audio, &mut music, capture).await;
     }
-    let mut app = App::new(data, map, texts, storage::folder());
+    let mut app = App::new(data, lands, texts, storage::folder());
+    if let Some(boss) = training {
+        app.train(boss)?;
+    }
     let mut pad = Pad::new();
     let mut latch = Latch::default();
     let mut time = 0.0;
@@ -146,6 +187,7 @@ async fn run() -> Result<(), String> {
         for _ in 0..steps_for(&mut time, get_frame_time()) {
             app.tick(&mut latch);
         }
+        music.update(&app, &canvas, get_frame_time());
         play_sounds(&mut app, &audio);
         canvas.draw(&app);
         canvas.show();
@@ -167,6 +209,7 @@ async fn play_script(
     app: &mut App,
     canvas: &Canvas,
     audio: &Audio,
+    music: &mut music::Music,
     capture: Capture,
 ) -> Result<(), String> {
     for cue in capture.cues {
@@ -180,6 +223,104 @@ async fn play_script(
             }
             Cue::Menu(action) => app.act(action),
             Cue::Finish => app.screen = Screen::Victory,
+            Cue::Beaten => {
+                if let Some(session) = &mut app.session {
+                    session.world.flags.akane = true;
+                    session.world.map.open_all();
+                    session.world.boss = None;
+                    session.world.enemies.retain(|e| e.kind != EnemyKind::Akane);
+                }
+            }
+            Cue::Slain => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    world.flags.murasaki = true;
+                    world.map.open_all();
+                    world.boss = None;
+                    world.enemies.retain(|e| e.kind != EnemyKind::Murasaki);
+                }
+            }
+            Cue::Sick(percent) => {
+                if let Some(session) = &mut app.session {
+                    let player = &mut session.world.player;
+                    player.venom = percent as f32 / 100.0;
+                    player.sick = percent >= 100;
+                }
+            }
+            Cue::Charms => {
+                if let Some(session) = &mut app.session {
+                    for (n, kind) in CharmKind::ALL.into_iter().enumerate() {
+                        for (rarity, count) in [(Rarity::Common, 4 - n % 3), (Rarity::Rare, n % 4)]
+                        {
+                            for _ in 0..count {
+                                session
+                                    .world
+                                    .collect(Charm { kind, rarity }, &mut Vec::new());
+                            }
+                        }
+                    }
+                    let (kind, rarity) = (CharmKind::Heart, Rarity::Legendary);
+                    session
+                        .world
+                        .collect(Charm { kind, rarity }, &mut Vec::new());
+                }
+            }
+            Cue::Loot => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let mut fall = |prize, x: f32, y: f32| {
+                        world.let_fall(prize, world.player.pos + laminas_core::math::vec2(x, y));
+                    };
+                    for (n, kind) in CharmKind::ALL.into_iter().enumerate() {
+                        let rarity = Rarity::ALL[n % Rarity::ALL.len()];
+                        let x = n as f32 * 26.0 - 65.0;
+                        fall(Prize::Charm(Charm { kind, rarity }), x, 50.0);
+                    }
+                    for (n, id) in SwordId::ALL.into_iter().skip(8).enumerate() {
+                        let rarity = Rarity::ALL[n % Rarity::ALL.len()];
+                        let x = n as f32 * 26.0 - 104.0;
+                        fall(Prize::Blade(Blade { id, rarity }), x, 26.0);
+                    }
+                    fall(Prize::Orb, -50.0, -46.0);
+                    fall(Prize::Orb, 48.0, -46.0);
+                }
+            }
+            Cue::Portal => {
+                if let Some(session) = &mut app.session {
+                    session.world.flags.bragar = true;
+                    session.world.flags.akane = true;
+                    session.world.map.open_all();
+                }
+            }
+            Cue::Den(n) => {
+                if let Some(session) = &mut app.session {
+                    for foe in &mut session.world.enemies {
+                        if foe.den == Some(n) {
+                            foe.hp = 0.0;
+                        }
+                    }
+                }
+            }
+            Cue::Vassals => {
+                if let Some(session) = &mut app.session {
+                    session.world.flags.vassals = [true; EnemyKind::VASSALS.len()];
+                }
+            }
+            Cue::Fall => {
+                if let Some(session) = &mut app.session {
+                    session.world.player.hp = 0.0;
+                    session.world.player.action = laminas_core::player::Action::Dead;
+                }
+            }
+            Cue::Travel(to) => {
+                if let Some(session) = &mut app.session {
+                    let mut events = Vec::new();
+                    session.world.travel(to, &mut events);
+                    for event in events {
+                        session.react(event, &app.texts);
+                    }
+                }
+            }
             Cue::Place(x, y) => {
                 if let Some(session) = &mut app.session {
                     session.world.player.pos =
@@ -188,13 +329,15 @@ async fn play_script(
             }
             Cue::Everything => {
                 if let Some(session) = &mut app.session {
-                    let player = &mut session.world.player;
-                    for id in SwordId::ALL {
-                        if !player.owned.contains(&id) {
-                            player.owned.push(id);
+                    let world = &mut session.world;
+                    for (n, id) in SwordId::ALL.into_iter().enumerate() {
+                        let rarity = Rarity::ALL[n % Rarity::ALL.len()];
+                        for _ in 0..1 + n % 4 {
+                            world.collect_blade(Blade { id, rarity }, &mut Vec::new());
                         }
-                        player.gain_sword_xp(id, 10_000);
+                        world.player.gain_sword_xp(id, 10_000);
                     }
+                    let player = &mut world.player;
                     player.gain_xp(1_500);
                     player.hp = player.max_hp;
                     player.charges = 3;
@@ -203,8 +346,8 @@ async fn play_script(
             Cue::Sword(n) => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
-                    // Bragar fica: a luta dele depende do corpo que está na arena.
-                    world.enemies.retain(|e| e.kind == EnemyKind::Bragar);
+                    // Os chefes ficam: a luta depende do corpo que está na arena.
+                    world.enemies.retain(|e| e.kind.boss());
                     let player = &mut world.player;
                     let hand = player.active;
                     player.equip(hand, SwordId::ALL[n]);
@@ -241,12 +384,45 @@ async fn play_script(
                         let body = world.enemies.iter_mut().find(|e| e.kind == kind);
                         if let Some(body) = body {
                             body.pos = world.player.pos + gap;
-                            boss.begin(BossMove::Leap, body, &world.data.boss);
+                            boss.begin(BossMove::Leap, body, &world.data);
                         }
                     } else {
                         world.spawn(kind, world.player.pos + gap);
                         if let Some(foe) = world.enemies.last_mut() {
                             foe.show_trick(&def);
+                        }
+                    }
+                }
+            }
+            Cue::Order(next) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    if let Some(boss) = &mut world.boss {
+                        let body = world.enemies.iter_mut().find(|e| e.kind == boss.kind);
+                        if let Some(body) = body {
+                            boss.begin(next, body, &world.data);
+                        }
+                    }
+                }
+            }
+            Cue::Pools(count) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    for n in 0..count {
+                        let turn = n as f32 * std::f32::consts::TAU / count as f32 + 0.4;
+                        let way = laminas_core::math::vec2(turn.cos() * 1.5, turn.sin());
+                        world.blood.spill(world.player.pos + way * 42.0);
+                    }
+                }
+            }
+            Cue::Wound(percent) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    if let Some(boss) = &world.boss {
+                        let hp = world.data.enemy(boss.kind).hp * percent as f32 / 100.0;
+                        let body = world.enemies.iter_mut().find(|e| e.kind == boss.kind);
+                        if let Some(body) = body {
+                            body.hp = hp;
                         }
                     }
                 }
@@ -262,7 +438,7 @@ async fn play_script(
                     }
                 }
             }
-            Cue::Measure(seconds) => measure(app, canvas, audio, seconds).await,
+            Cue::Measure(seconds) => measure(app, canvas, audio, music, seconds).await,
             Cue::Photo(name) => {
                 canvas.draw(app);
                 canvas.show();
@@ -284,7 +460,13 @@ async fn play_script(
 }
 
 /// Roda o jogo de verdade por alguns segundos e escreve quantos quadros por segundo ele fez.
-async fn measure(app: &mut App, canvas: &Canvas, audio: &Audio, seconds: u32) {
+async fn measure(
+    app: &mut App,
+    canvas: &Canvas,
+    audio: &Audio,
+    music: &mut music::Music,
+    seconds: u32,
+) {
     let (mut latch, mut time, mut frames, mut work) =
         (Latch::default(), 0.0, Vec::new(), Vec::new());
     next_frame().await;
@@ -294,6 +476,7 @@ async fn measure(app: &mut App, canvas: &Canvas, audio: &Audio, seconds: u32) {
         for _ in 0..steps_for(&mut time, get_frame_time()) {
             app.tick(&mut latch);
         }
+        music.update(app, canvas, get_frame_time());
         play_sounds(app, audio);
         canvas.draw(app);
         canvas.show();

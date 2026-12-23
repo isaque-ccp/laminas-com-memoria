@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use crate::ink::{INK, Part, Point, Ramp, Sheet, chance, hex, mix, noise, paint::*, smooth};
 
 /// Lado de uma textura do chão. O jogo a repete sem emenda.
-const WEAVE: i32 = 128;
+pub const WEAVE: i32 = 128;
 
 /// Grama, terra batida, lajes de pedra e tábuas da ponte, lado a lado.
 pub fn ground() -> Sheet {
@@ -16,7 +16,56 @@ pub fn ground() -> Sheet {
     sheet
 }
 
-fn weave(f: impl Fn(i32, i32) -> u32) -> Sheet {
+/// Chão do Jardim Carmesim: musgo pálido e terra cor de vinho, lado a lado.
+pub fn garden() -> Sheet {
+    let mut sheet = Sheet::new(WEAVE as usize * 2, WEAVE as usize);
+    sheet.paste(&pale_moss(), 0, 0);
+    sheet.paste(&wine_earth(), WEAVE, 0);
+    sheet
+}
+
+fn pale_moss() -> Sheet {
+    let mut sheet = weave(|x, y| {
+        let n = smooth(x as f32 / 16.0, y as f32 / 16.0, 8, 41) * 0.65
+            + smooth(x as f32 / 5.0, y as f32 / 5.33, 24, 42) * 0.35;
+        match n {
+            n if n < 0.36 => 0x9d92ad,
+            n if n > 0.66 => 0xbdb3c4,
+            _ => 0xaea3b9,
+        }
+    });
+    for i in 0..130 {
+        let x = (chance(i, 43) * WEAVE as f32) as i32;
+        let y = (chance(i, 44) * WEAVE as f32) as i32;
+        let tall = 2 + (noise(i, 45) % 3) as i32;
+        // Uma em cada nove folhas é vermelha.
+        let (light, dark) = match noise(i, 46) % 9 {
+            0 => (0xc8485c, 0x84304e),
+            1..=3 => (0xe2dae2, 0x8c809f),
+            _ => (0xccc2d0, 0x9488a6),
+        };
+        for k in 0..tall {
+            let c = if k > tall / 2 { light } else { dark };
+            wrap(&mut sheet, x - k / 2, y - k, c);
+            wrap(&mut sheet, x + 2 + k / 2, y - k, c);
+        }
+        wrap(&mut sheet, x + 1, y, dark);
+        wrap(&mut sheet, x + 1, y - tall, light);
+    }
+    sheet
+}
+
+fn wine_earth() -> Sheet {
+    let mut sheet = earth();
+    for p in &mut sheet.pixels {
+        // A mesma terra batida, com a luz levada para o vinho.
+        let bright = (f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2])) / 765.0;
+        *p = mix(hex(0x4a2440), hex(0xa87884), (bright - 0.38) / 0.45);
+    }
+    sheet
+}
+
+pub fn weave(f: impl Fn(i32, i32) -> u32) -> Sheet {
     let mut sheet = Sheet::new(WEAVE as usize, WEAVE as usize);
     for y in 0..WEAVE {
         for x in 0..WEAVE {
@@ -27,7 +76,7 @@ fn weave(f: impl Fn(i32, i32) -> u32) -> Sheet {
 }
 
 /// Pinta um ponto que dá a volta na borda da textura.
-fn wrap(sheet: &mut Sheet, x: i32, y: i32, rgb: u32) {
+pub fn wrap(sheet: &mut Sheet, x: i32, y: i32, rgb: u32) {
     sheet.dot(x.rem_euclid(WEAVE), y.rem_euclid(WEAVE), rgb);
 }
 
@@ -62,7 +111,7 @@ fn grass() -> Sheet {
     sheet
 }
 
-fn earth() -> Sheet {
+pub fn earth() -> Sheet {
     let mut sheet = weave(|x, y| {
         let n = smooth(x as f32 / 12.8, y as f32 / 9.14, 10, 5) * 0.6
             + smooth(x as f32 / 4.0, y as f32 / 4.0, 32, 6) * 0.4;
@@ -97,7 +146,7 @@ fn earth() -> Sheet {
 }
 
 /// Pedra mais próxima e a segunda mais próxima, em uma grade torta que se repete.
-fn cells(x: f32, y: f32, across: i32, seed: i32, drift: f32) -> (f32, f32, i32, Point) {
+pub fn cells(x: f32, y: f32, across: i32, seed: i32, drift: f32) -> (f32, f32, i32, Point) {
     let size = WEAVE as f32 / across as f32;
     let (cx, cy) = ((x / size).floor() as i32, (y / size).floor() as i32);
     let mut best = (f32::MAX, f32::MAX, 0, (0.0, 0.0));
@@ -165,6 +214,16 @@ fn planks() -> Sheet {
 
 /// Oito quadros de água de 128×128 que se repetem no espaço e no tempo.
 pub fn water() -> Sheet {
+    liquid([0xdffcff, 0x7fdcf2, 0x4fb0e2, 0x2c74c0, 0x3a92d2, 0x3383ca])
+}
+
+/// Os lagos do Jardim Carmesim: a mesma água, em sangue.
+pub fn blood() -> Sheet {
+    liquid([0xc8404e, 0xa82a42, 0x9c223c, 0x641030, 0x861c38, 0x761634])
+}
+
+/// Espuma, brilho, reflexo, fundo, raso e a cor do meio.
+pub fn liquid([foam, shine, gleam, deep_c, shallow, plain]: [u32; 6]) -> Sheet {
     let frames: Vec<Sheet> = (0..8)
         .map(|i| {
             let time = i as f32 * TAU / 8.0;
@@ -176,17 +235,17 @@ pub fn water() -> Sheet {
                 let deep = smooth(fx / 32.0, fy / 32.0, 4, 31);
                 let (gap, gap2) = (next - d, next2 - d2);
                 if gap < 1.1 && gap2 < 5.5 {
-                    0xdffcff
+                    foam
                 } else if gap < 1.5 {
-                    0x7fdcf2
+                    shine
                 } else if gap2 < 1.0 {
-                    0x4fb0e2
+                    gleam
                 } else if deep > 0.6 {
-                    0x2c74c0
+                    deep_c
                 } else if deep < 0.35 {
-                    0x3a92d2
+                    shallow
                 } else {
-                    0x3383ca
+                    plain
                 }
             })
         })
@@ -553,8 +612,8 @@ pub fn house() -> Sheet {
     Sheet::grid(&frames, frames.len())
 }
 
-const TREE_W: usize = 96;
-const TREE_H: usize = 128;
+pub const TREE_W: usize = 96;
+pub const TREE_H: usize = 128;
 const ROOT: f32 = 120.0;
 
 /// Um tufo de folhas de borda recortada, com a luz quebrada em folhinhas.
@@ -590,7 +649,7 @@ fn clump(out: &mut Sheet, (cx, cy): Point, (rx, ry): Point, leaf: Ramp, seed: i3
     out.lay(&p);
 }
 
-fn trunk(out: &mut Sheet, points: &[Point], from: f32, to: f32, bark: Ramp) {
+pub fn trunk(out: &mut Sheet, points: &[Point], from: f32, to: f32, bark: Ramp) {
     let mut p = Part::of(out);
     // Raízes que abrem no chão.
     let (x, y) = points[0];
@@ -613,7 +672,7 @@ fn trunk(out: &mut Sheet, points: &[Point], from: f32, to: f32, bark: Ramp) {
     out.lay(&p);
 }
 
-fn broad(leaf: Ramp, bark: Ramp, seed: i32, shape: &[(f32, f32, f32, f32)]) -> Sheet {
+pub fn broad(leaf: Ramp, bark: Ramp, seed: i32, shape: &[(f32, f32, f32, f32)]) -> Sheet {
     let mut out = Sheet::new(TREE_W, TREE_H);
     let s = if seed % 2 == 0 { 1.0 } else { -1.0 };
     trunk(
@@ -655,31 +714,33 @@ fn mix_rgb(a: u32, b: u32, t: f32) -> u32 {
     u32::from_be_bytes([0, r, g, b])
 }
 
+/// As duas copas das árvores de folha: tufos com centro e raios.
+pub const ROUND: [(f32, f32, f32, f32); 9] = [
+    (0.0, 40.0, 26.0, 20.0),
+    (-25.0, 58.0, 17.0, 14.0),
+    (25.0, 56.0, 17.0, 14.0),
+    (-13.0, 72.0, 17.0, 12.0),
+    (14.0, 72.0, 17.0, 12.0),
+    (-17.0, 40.0, 17.0, 14.0),
+    (18.0, 39.0, 17.0, 14.0),
+    (1.0, 57.0, 20.0, 15.0),
+    (-3.0, 29.0, 17.0, 13.0),
+];
+pub const WIDE: [(f32, f32, f32, f32); 9] = [
+    (-6.0, 44.0, 24.0, 17.0),
+    (-29.0, 63.0, 15.0, 11.0),
+    (28.0, 60.0, 16.0, 12.0),
+    (-14.0, 74.0, 18.0, 11.0),
+    (13.0, 75.0, 18.0, 11.0),
+    (20.0, 44.0, 18.0, 14.0),
+    (-22.0, 49.0, 16.0, 12.0),
+    (3.0, 59.0, 21.0, 14.0),
+    (5.0, 33.0, 19.0, 13.0),
+];
+
 /// Colunas: dois desenhos de cada. Linhas: cerejeira, bordo, árvore verde, cedro, pinheiro,
 /// bambu e árvore seca.
 pub fn trees() -> Sheet {
-    const ROUND: [(f32, f32, f32, f32); 9] = [
-        (0.0, 40.0, 26.0, 20.0),
-        (-25.0, 58.0, 17.0, 14.0),
-        (25.0, 56.0, 17.0, 14.0),
-        (-13.0, 72.0, 17.0, 12.0),
-        (14.0, 72.0, 17.0, 12.0),
-        (-17.0, 40.0, 17.0, 14.0),
-        (18.0, 39.0, 17.0, 14.0),
-        (1.0, 57.0, 20.0, 15.0),
-        (-3.0, 29.0, 17.0, 13.0),
-    ];
-    const WIDE: [(f32, f32, f32, f32); 9] = [
-        (-6.0, 44.0, 24.0, 17.0),
-        (-29.0, 63.0, 15.0, 11.0),
-        (28.0, 60.0, 16.0, 12.0),
-        (-14.0, 74.0, 18.0, 11.0),
-        (13.0, 75.0, 18.0, 11.0),
-        (20.0, 44.0, 18.0, 14.0),
-        (-22.0, 49.0, 16.0, 12.0),
-        (3.0, 59.0, 21.0, 14.0),
-        (5.0, 33.0, 19.0, 13.0),
-    ];
     let mut frames = Vec::new();
     for (leaf, bark, seed) in [(PINK, WOOD, 2), (AUTUMN, WOOD, 5), (LEAF, LEATHER, 8)] {
         frames.push(broad(leaf, bark, seed, &ROUND));
@@ -697,6 +758,17 @@ pub fn trees() -> Sheet {
     for seed in 0..2 {
         frames.push(bare(seed));
     }
+    Sheet::grid(&frames, 2)
+}
+
+/// Árvores do Jardim Carmesim: tronco branco com copa vermelha e, embaixo, sem folhas.
+pub fn garden_trees() -> Sheet {
+    let frames = [
+        broad(BLOOD, PALE, 2, &ROUND),
+        broad(BLOOD, PALE, 3, &WIDE),
+        bare_of(0, PALE, BLOOD),
+        bare_of(1, PALE, BLOOD),
+    ];
     Sheet::grid(&frames, 2)
 }
 
@@ -853,6 +925,11 @@ fn bamboo(seed: i32) -> Sheet {
 
 fn bare(seed: i32) -> Sheet {
     const DRY: Ramp = Ramp([0x1d1836, 0x3c3456, 0x62577c, 0x8f84a5, 0xc0b8cf]);
+    bare_of(seed, DRY, CLOTH)
+}
+
+/// Árvore sem folhas, com tiras de papel amarradas nos galhos.
+pub fn bare_of(seed: i32, bark: Ramp, paper: Ramp) -> Sheet {
     let mut out = Sheet::new(TREE_W, TREE_H);
     let s = if seed == 0 { 1.0 } else { -1.0 };
     let x = |v: f32| 48.0 + v * s;
@@ -866,7 +943,7 @@ fn bare(seed: i32) -> Sheet {
         ],
         6.0,
         3.6,
-        DRY,
+        bark,
     );
     let branches: [&[Point]; 7] = [
         &[(-2.0, 64.0), (-12.0, 50.0), (-14.0, 34.0), (-24.0, 24.0)],
@@ -880,7 +957,7 @@ fn bare(seed: i32) -> Sheet {
     for branch in branches {
         let points: Vec<Point> = branch.iter().map(|p| (x(p.0), p.1)).collect();
         let mut p = Part::of(&out);
-        p.trail(&points, 2.8, 0.8, DRY);
+        p.trail(&points, 2.8, 0.8, bark);
         out.lay(&p);
     }
     // Tiras de papel de oração amarradas nos galhos.
@@ -896,7 +973,7 @@ fn bare(seed: i32) -> Sheet {
                 (px + 1.0, py + 11.0),
                 (px - 2.0, py + 10.0),
             ],
-            CLOTH,
+            paper,
             2,
         );
         out.lay(&p);
@@ -904,14 +981,14 @@ fn bare(seed: i32) -> Sheet {
     out.outlined(INK)
 }
 
-fn sprig(f: impl FnOnce(&mut Sheet)) -> Sheet {
+pub fn sprig(f: impl FnOnce(&mut Sheet)) -> Sheet {
     let mut sheet = Sheet::new(32, 32);
     f(&mut sheet);
     sheet
 }
 
 /// Folhas finas saindo de um ponto do chão.
-fn blades(sheet: &mut Sheet, x: f32, y: f32, count: i32, tall: f32, sway: f32, leaf: Ramp) {
+pub fn blades(sheet: &mut Sheet, x: f32, y: f32, count: i32, tall: f32, sway: f32, leaf: Ramp) {
     for i in 0..count {
         let t = i as f32 / (count - 1).max(1) as f32 - 0.5;
         let high = tall * (1.0 - t.abs() * 0.7) * (0.85 + chance(i, x as i32) * 0.3);
@@ -1162,7 +1239,7 @@ pub fn decor() -> Sheet {
 
 const PROP: usize = 64;
 
-fn prop(f: impl FnOnce(&mut Sheet)) -> Sheet {
+pub fn prop(f: impl FnOnce(&mut Sheet)) -> Sheet {
     let mut sheet = Sheet::new(PROP, PROP);
     f(&mut sheet);
     sheet
@@ -1613,6 +1690,125 @@ pub fn props() -> Sheet {
             }
         }
     }));
+    // Placa de dois braços, um para cada lado.
+    frames.push(prop(|s| {
+        let mut p = Part::of(s);
+        p.limb((32.0, 57.0), 2.6, (32.0, 14.0), 2.2, WOOD);
+        s.lay(&p);
+        for (tip, y) in [(51.0, 21.0), (13.0, 32.0)] {
+            let back = 64.0 - tip;
+            let tail = if tip > 32.0 { back + 9.0 } else { back - 9.0 };
+            let neck = if tip > 32.0 { tip - 6.0 } else { tip + 6.0 };
+            let mut p = Part::of(s);
+            p.poly_by(
+                &[
+                    (tail, y - 5.0),
+                    (neck, y - 5.0),
+                    (tip, y),
+                    (neck, y + 5.0),
+                    (tail, y + 5.0),
+                ],
+                STRAW,
+                |_, v| {
+                    if v < 0.25 {
+                        3
+                    } else if v > 0.8 {
+                        1
+                    } else {
+                        2
+                    }
+                },
+            );
+            p.inside();
+            for k in 0..3 {
+                let x = 27.0 + k as f32 * 5.0;
+                p.line((x, y - 1.5), (x + 2.0, y - 1.5), WOOD, 1);
+                p.line((x, y + 1.5), (x + 3.0, y + 1.5), WOOD, 1);
+            }
+            s.lay(&p);
+        }
+        *s = s.clone().outlined(INK);
+    }));
+    // Santuário de madeira com telhado vermelho: velas acesas e, depois da prece, flores.
+    for lit in [true, false] {
+        frames.push(prop(|s| {
+            let slab = |s: &mut Sheet, x: f32, y: f32, w: f32, h: f32, ramp: Ramp| {
+                let mut p = Part::of(s);
+                p.poly_by(
+                    &[(x - w, y - h), (x + w, y - h), (x + w, y), (x - w, y)],
+                    ramp,
+                    |u, v| {
+                        if v < 0.18 {
+                            3
+                        } else if u > 0.8 || v > 0.85 {
+                            1
+                        } else {
+                            2
+                        }
+                    },
+                );
+                s.lay(&p);
+            };
+            slab(s, 32.0, 58.0, 19.0, 6.0, STONE);
+            slab(s, 32.0, 52.0, 15.0, 5.0, STONE);
+            slab(s, 32.0, 47.0, 11.0, 19.0, WOOD);
+            let mut p = Part::of(s);
+            p.poly(
+                &[(26.0, 33.0), (38.0, 33.0), (38.0, 46.0), (26.0, 46.0)],
+                NIGHT,
+                0,
+            );
+            p.inside();
+            let glow = if lit { EMBER } else { NIGHT };
+            p.disc((32.0, 41.0), (4.0, 5.0), glow, if lit { 3 } else { 2 });
+            p.disc((32.0, 42.0), (2.0, 3.0), glow, if lit { 4 } else { 3 });
+            s.lay(&p);
+            let mut p = Part::of(s);
+            p.poly_by(
+                &[
+                    (12.0, 31.0),
+                    (20.0, 25.0),
+                    (28.0, 14.0),
+                    (36.0, 14.0),
+                    (44.0, 25.0),
+                    (52.0, 31.0),
+                    (44.0, 32.0),
+                    (20.0, 32.0),
+                ],
+                RED,
+                |u, v| {
+                    if v < 0.2 || (u < 0.45 && v < 0.6) {
+                        3
+                    } else if v > 0.85 {
+                        1
+                    } else {
+                        2
+                    }
+                },
+            );
+            p.inside();
+            for x in [22.0, 27.0, 32.0, 37.0, 42.0] {
+                p.line((32.0 + (x - 32.0) * 0.4, 15.0), (x, 31.0), RED, 1);
+            }
+            s.lay(&p);
+            slab(s, 32.0, 15.0, 7.0, 3.0, GOLD);
+            for x in [18.0, 46.0] {
+                if lit {
+                    let mut p = Part::of(s);
+                    p.limb((x, 52.0), 1.6, (x, 46.0), 1.6, CLOTH);
+                    s.lay(&p);
+                    s.rect(x as i32 - 1, 40, 2, 4, EMBER.0[3]);
+                    s.rect(x as i32 - 1, 42, 2, 2, EMBER.0[4]);
+                } else {
+                    let mut p = Part::of(s);
+                    p.limb((x, 52.0), 1.0, (x, 47.0), 1.0, LEAF);
+                    p.ball((x, 45.0), (3.2, 2.8), PINK);
+                    s.lay(&p);
+                }
+            }
+            *s = s.clone().outlined(INK);
+        }));
+    }
     Sheet::grid(&frames, 6)
 }
 
@@ -1620,155 +1816,307 @@ const INK_ONLY: Ramp = Ramp([INK; 5]);
 
 /// Portais vermelhos: o da ponte, com 160 pixels entre os pilares, e o da arena, com 128.
 pub fn torii() -> Sheet {
-    let frames: Vec<Sheet> = [160.0, 128.0]
-        .into_iter()
-        .map(|gap: f32| {
-            let mut s = Sheet::new(240, 176);
-            let (l, r) = (120.0 - gap / 2.0, 120.0 + gap / 2.0);
-            for x in [l, r] {
-                let lean = if x < 120.0 { 3.0 } else { -3.0 };
-                let mut p = Part::of(&s);
-                p.poly_by(
-                    &[
-                        (x - 7.0, 160.0),
-                        (x - 6.0 + lean, 36.0),
-                        (x + 6.0 + lean, 36.0),
-                        (x + 7.0, 160.0),
-                    ],
-                    RED,
-                    |u, _| {
-                        if u < 0.28 {
-                            3
-                        } else if u > 0.72 {
-                            1
-                        } else {
-                            2
-                        }
-                    },
-                );
-                s.lay(&p);
-                let mut p = Part::of(&s);
-                p.poly_by(
-                    &[
-                        (x - 10.0, 168.0),
-                        (x - 9.0, 152.0),
-                        (x + 9.0, 152.0),
-                        (x + 10.0, 168.0),
-                    ],
-                    IRON,
-                    |u, v| {
-                        if v < 0.15 {
-                            4
-                        } else if u > 0.7 {
-                            1
-                        } else {
-                            2
-                        }
-                    },
-                );
-                s.lay(&p);
+    let frames = [160.0, 128.0].map(|gap| arch(gap, RED, IRON, STRAW, CLOTH));
+    Sheet::grid(&frames, 1)
+}
+
+/// O portal do Jardim Carmesim e, embaixo, quatro quadros do véu de sangue que o fecha.
+pub fn portal() -> Sheet {
+    let mut frames = vec![arch(128.0, PALE, BLOOD, BLOOD, CLOTH)];
+    frames.extend((0..4).map(veil));
+    Sheet::grid(&frames, 1)
+}
+
+/// Os portais entre os mundos, um por linha na ordem de `Place`: o arco, quatro quadros do
+/// redemoinho e o arco lacrado.
+pub fn gates() -> Sheet {
+    let looks = [
+        (RED, IRON, STRAW, GOLD, PINK),
+        (WOOD, LEAF, STRAW, LEAF, LEAF),
+        (STONE, GRAY, PALE, WISP, MOSS),
+        (PALE, BLOOD, BLOOD, BLOOD, AUTUMN),
+        (PURPLE, NIGHT, LEAF, PURPLE, LEAF),
+    ];
+    let mut frames = Vec::new();
+    for (row, (post, roof, straw, light, tuft)) in looks.into_iter().enumerate() {
+        let mut gate = arch(128.0, post, roof, straw, CLOTH);
+        tufts(&mut gate, tuft, row as i32);
+        frames.push(gate);
+        frames.extend((0..4).map(|step| swirl(step, light, row == 4)));
+        frames.push(sealed(light));
+    }
+    Sheet::grid(&frames, 6)
+}
+
+/// Folhas, musgo ou flores que cresceram no telhado e no pé dos pilares.
+fn tufts(gate: &mut Sheet, ramp: Ramp, seed: i32) {
+    for i in 0..15 {
+        let (a, b) = (chance(i, 70 + seed), chance(i, 90 + seed));
+        let foot = i % 3 == 0;
+        let (x, y) = if foot {
+            let side = if i % 2 == 0 { 56.0 } else { 184.0 };
+            (side + (a - 0.5) * 26.0, 164.0 + b * 4.0)
+        } else {
+            let x = 42.0 + a * 156.0;
+            let t = (x - 120.0) / 90.0;
+            (x, 17.0 - t * t * 13.0 + b * 5.0)
+        };
+        let mut p = Part::of(gate);
+        p.ball((x, y), (4.0 + b * 4.0, 3.0 + a * 2.0), ramp);
+        gate.lay(&p);
+    }
+}
+
+/// Se o ponto está no vão do portal.
+fn doorway(x: i32, y: i32) -> bool {
+    let bow = ((x as f32 - 120.0) / 57.0).powi(2) * 7.0;
+    (64..=176).contains(&x) && (72.0 + bow..=164.0).contains(&(y as f32))
+}
+
+/// Dois braços de luz girando no vão. Os do Pântano têm a borda verde.
+fn swirl(step: i32, light: Ramp, mixed: bool) -> Sheet {
+    let mut s = Sheet::new(240, 176);
+    for y in 70..166 {
+        for x in 62..178 {
+            if !doorway(x, y) {
+                continue;
             }
-            let mut p = Part::of(&s);
-            p.poly_by(
-                &[
-                    (l - 8.0, 56.0),
-                    (r + 8.0, 56.0),
-                    (r + 8.0, 66.0),
-                    (l - 8.0, 66.0),
-                ],
-                RED,
-                |_, v| {
-                    if v < 0.25 {
-                        3
-                    } else if v > 0.75 {
-                        1
-                    } else {
-                        2
-                    }
-                },
-            );
-            s.lay(&p);
-            // Placa no meio.
-            let mut p = Part::of(&s);
-            p.poly(
-                &[(111.0, 40.0), (129.0, 40.0), (129.0, 64.0), (111.0, 64.0)],
-                GOLD,
-                2,
-            );
-            p.inside();
-            p.poly(
-                &[(113.0, 42.0), (127.0, 42.0), (127.0, 62.0), (113.0, 62.0)],
-                NIGHT,
-                1,
-            );
-            kanji(&mut p, 114.0, 44.0, 1.0, GOLD, 3);
-            s.lay(&p);
-            // Trave de cima, curva, com telhado escuro.
-            let curve = |x: f32| {
-                let t = (x - 120.0) / (gap / 2.0 + 26.0);
-                -t * t * 13.0
+            let (dx, dy) = ((x as f32 - 120.0) / 58.0, (y as f32 - 118.0) / 48.0);
+            let far = dx.hypot(dy);
+            // Meia volta em quatro quadros: com dois braços iguais, o fim emenda no começo.
+            let turn = dy.atan2(dx) / PI + far.sqrt() * 2.6 - step as f32 / 4.0;
+            let grain = chance(x / 2, y / 2) * 0.12;
+            let arm = turn.rem_euclid(1.0) + grain;
+            let tone = match arm {
+                _ if far < 0.16 => 4,
+                a if a < 0.14 => 4,
+                a if a < 0.38 => 3,
+                a if a < 0.68 => 2,
+                _ => 1,
             };
-            for (y0, y1, ramp) in [(26.0, 38.0, RED), (16.0, 26.0, IRON)] {
-                let mut p = Part::of(&s);
-                let (a, b) = (l - 25.0, r + 25.0);
-                let mut points = Vec::new();
-                for i in 0..=16 {
-                    let x = a + (b - a) * i as f32 / 16.0;
-                    points.push((x, y0 + curve(x)));
+            let tone = if far > 0.95 && tone > 1 {
+                tone - 1
+            } else {
+                tone
+            };
+            let green = mixed && far > 0.16 && (0.45..0.86).contains(&arm);
+            let ramp = if green { LEAF } else { light };
+            s.dot(x, y, ramp.0[tone]);
+        }
+    }
+    s
+}
+
+/// O vão escuro, com cordas cruzadas e papéis de lacre.
+fn sealed(light: Ramp) -> Sheet {
+    let mut s = Sheet::new(240, 176);
+    for y in 70..166 {
+        for x in 62..178 {
+            if doorway(x, y) {
+                let n = smooth(x as f32 / 14.0, y as f32 / 10.0, 32, 77);
+                let tone = usize::from(n > 0.55);
+                s.dot(x, y, if n > 0.8 { light.0[0] } else { NIGHT.0[tone] });
+            }
+        }
+    }
+    for (a, b) in [
+        ((64.0, 84.0), (176.0, 150.0)),
+        ((176.0, 84.0), (64.0, 150.0)),
+    ] {
+        let mut p = Part::of(&s);
+        p.limb(a, 3.6, b, 3.6, STRAW);
+        p.inside();
+        for i in 0..18 {
+            let t = i as f32 / 18.0;
+            let (x, y) = (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+            p.line((x - 2.0, y - 4.0), (x + 2.0, y + 4.0), STRAW, 1);
+        }
+        s.lay(&p);
+    }
+    let mut p = Part::of(&s);
+    p.poly(
+        &[(109.0, 98.0), (131.0, 98.0), (131.0, 137.0), (109.0, 137.0)],
+        CLOTH,
+        2,
+    );
+    p.inside();
+    kanji(&mut p, 112.0, 105.0, 1.35, RED, 2);
+    s.lay(&p);
+    s.outlined(INK)
+}
+
+/// Fios de sangue que escorrem entre os pilares, com frestas.
+fn veil(step: i32) -> Sheet {
+    const DROP: i32 = 24;
+    let mut s = Sheet::new(240, 176);
+    for x in 66..174 {
+        let strand = x / 3;
+        let sway = ((x as f32 / 17.0) + step as f32 * TAU / 4.0).sin() * 1.5;
+        let end = 160 - (noise(strand, 5) % 9) as i32;
+        let slip = (noise(strand, 6) % DROP as u32) as i32;
+        for y in 74 + sway as i32..end {
+            let run = (y - slip - step * DROP / 4).rem_euclid(DROP);
+            let tone = match (x % 3, run) {
+                (_, 0..=2) => 4,
+                (0, _) => 3,
+                (2, _) => 1,
+                (_, 3..=9) => 3,
+                _ => 2,
+            };
+            let open = noise(strand, 7).is_multiple_of(5) && run > 13;
+            if !open {
+                s.dot(x, y, BLOOD.0[tone]);
+            }
+        }
+    }
+    s.outlined(BLOOD.0[0])
+}
+
+/// Um portal com `gap` pixels entre os pilares.
+fn arch(gap: f32, post: Ramp, roof: Ramp, straw: Ramp, paper: Ramp) -> Sheet {
+    let mut s = Sheet::new(240, 176);
+    let (l, r) = (120.0 - gap / 2.0, 120.0 + gap / 2.0);
+    for x in [l, r] {
+        let lean = if x < 120.0 { 3.0 } else { -3.0 };
+        let mut p = Part::of(&s);
+        p.poly_by(
+            &[
+                (x - 7.0, 160.0),
+                (x - 6.0 + lean, 36.0),
+                (x + 6.0 + lean, 36.0),
+                (x + 7.0, 160.0),
+            ],
+            post,
+            |u, _| {
+                if u < 0.28 {
+                    3
+                } else if u > 0.72 {
+                    1
+                } else {
+                    2
                 }
-                for i in (0..=16).rev() {
-                    let x = a + (b - a) * i as f32 / 16.0;
-                    points.push((x - (x - 120.0).signum() * 4.0, y1 + curve(x)));
+            },
+        );
+        s.lay(&p);
+        let mut p = Part::of(&s);
+        p.poly_by(
+            &[
+                (x - 10.0, 168.0),
+                (x - 9.0, 152.0),
+                (x + 9.0, 152.0),
+                (x + 10.0, 168.0),
+            ],
+            IRON,
+            |u, v| {
+                if v < 0.15 {
+                    4
+                } else if u > 0.7 {
+                    1
+                } else {
+                    2
                 }
-                p.poly(&points, ramp, 2);
-                p.inside();
-                for i in 0..(b - a) as i32 {
-                    let x = a + i as f32;
-                    p.px(x as i32, (y0 + curve(x) + 0.5) as i32, ramp, 4);
-                    p.px(x as i32, (y0 + curve(x) + 1.5) as i32, ramp, 3);
-                    p.px(x as i32, (y1 + curve(x) - 1.5) as i32, ramp, 1);
-                }
-                s.lay(&p);
+            },
+        );
+        s.lay(&p);
+    }
+    let mut p = Part::of(&s);
+    p.poly_by(
+        &[
+            (l - 8.0, 56.0),
+            (r + 8.0, 56.0),
+            (r + 8.0, 66.0),
+            (l - 8.0, 66.0),
+        ],
+        post,
+        |_, v| {
+            if v < 0.25 {
+                3
+            } else if v > 0.75 {
+                1
+            } else {
+                2
             }
-            // Corda grossa de palha com papéis.
-            let mut p = Part::of(&s);
-            let rope: Vec<Point> = (0..=12)
-                .map(|i| {
-                    let t = i as f32 / 12.0;
-                    (l + 8.0 + (r - l - 16.0) * t, 68.0 + (t * PI).sin() * 12.0)
-                })
-                .collect();
-            for pair in rope.windows(2) {
-                p.limb(pair[0], 3.4, pair[1], 3.4, STRAW);
-            }
-            p.inside();
-            for x in (l as i32..r as i32).step_by(6) {
-                p.line((x as f32, 64.0), (x as f32 + 5.0, 84.0), STRAW, 1);
-            }
-            s.lay(&p);
-            for t in [0.2_f32, 0.4, 0.6, 0.8] {
-                let (x, y) = (l + 8.0 + (r - l - 16.0) * t, 71.0 + (t * PI).sin() * 12.0);
-                let mut p = Part::of(&s);
-                p.poly(
-                    &[
-                        (x - 3.0, y),
-                        (x + 3.0, y),
-                        (x + 5.0, y + 6.0),
-                        (x + 1.0, y + 7.0),
-                        (x + 4.0, y + 14.0),
-                        (x - 1.0, y + 14.0),
-                        (x - 4.0, y + 20.0),
-                        (x - 4.0, y + 7.0),
-                    ],
-                    CLOTH,
-                    3,
-                );
-                s.lay(&p);
-            }
-            s.outlined(INK)
+        },
+    );
+    s.lay(&p);
+    // Placa no meio.
+    let mut p = Part::of(&s);
+    p.poly(
+        &[(111.0, 40.0), (129.0, 40.0), (129.0, 64.0), (111.0, 64.0)],
+        GOLD,
+        2,
+    );
+    p.inside();
+    p.poly(
+        &[(113.0, 42.0), (127.0, 42.0), (127.0, 62.0), (113.0, 62.0)],
+        NIGHT,
+        1,
+    );
+    kanji(&mut p, 114.0, 44.0, 1.0, GOLD, 3);
+    s.lay(&p);
+    // Trave de cima, curva, com telhado escuro.
+    let curve = |x: f32| {
+        let t = (x - 120.0) / (gap / 2.0 + 26.0);
+        -t * t * 13.0
+    };
+    for (y0, y1, ramp) in [(26.0, 38.0, post), (16.0, 26.0, roof)] {
+        let mut p = Part::of(&s);
+        let (a, b) = (l - 25.0, r + 25.0);
+        let mut points = Vec::new();
+        for i in 0..=16 {
+            let x = a + (b - a) * i as f32 / 16.0;
+            points.push((x, y0 + curve(x)));
+        }
+        for i in (0..=16).rev() {
+            let x = a + (b - a) * i as f32 / 16.0;
+            points.push((x - (x - 120.0).signum() * 4.0, y1 + curve(x)));
+        }
+        p.poly(&points, ramp, 2);
+        p.inside();
+        for i in 0..(b - a) as i32 {
+            let x = a + i as f32;
+            p.px(x as i32, (y0 + curve(x) + 0.5) as i32, ramp, 4);
+            p.px(x as i32, (y0 + curve(x) + 1.5) as i32, ramp, 3);
+            p.px(x as i32, (y1 + curve(x) - 1.5) as i32, ramp, 1);
+        }
+        s.lay(&p);
+    }
+    // Corda grossa de palha com papéis.
+    let mut p = Part::of(&s);
+    let rope: Vec<Point> = (0..=12)
+        .map(|i| {
+            let t = i as f32 / 12.0;
+            (l + 8.0 + (r - l - 16.0) * t, 68.0 + (t * PI).sin() * 12.0)
         })
         .collect();
-    Sheet::grid(&frames, 1)
+    for pair in rope.windows(2) {
+        p.limb(pair[0], 3.4, pair[1], 3.4, straw);
+    }
+    p.inside();
+    for x in (l as i32..r as i32).step_by(6) {
+        p.line((x as f32, 64.0), (x as f32 + 5.0, 84.0), straw, 1);
+    }
+    s.lay(&p);
+    for t in [0.2_f32, 0.4, 0.6, 0.8] {
+        let (x, y) = (l + 8.0 + (r - l - 16.0) * t, 71.0 + (t * PI).sin() * 12.0);
+        let mut p = Part::of(&s);
+        p.poly(
+            &[
+                (x - 3.0, y),
+                (x + 3.0, y),
+                (x + 5.0, y + 6.0),
+                (x + 1.0, y + 7.0),
+                (x + 4.0, y + 14.0),
+                (x - 1.0, y + 14.0),
+                (x - 4.0, y + 20.0),
+                (x - 4.0, y + 7.0),
+            ],
+            paper,
+            3,
+        );
+        s.lay(&p);
+    }
+    s.outlined(INK)
 }
 
 /// O ideograma de lâmina, 刃, em uma caixa de 12×16.

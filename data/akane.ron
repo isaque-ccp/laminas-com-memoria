@@ -1,0 +1,51 @@
+// Akane, a Hemomante. Tempos em segundos, distâncias em pixels. O dano e a vida ficam em enemies.ron.
+// `power` é a parte do dano dela que cada golpe leva.
+(
+    // Parte da vida em que começam a segunda e a terceira fase.
+    phase_two_at: 0.62,
+    phase_three_at: 0.30,
+    // Antes de lançar, recua se o jogador estiver mais perto que `back_from`.
+    back_from: 74,
+    back_s: 0.35,
+    back_speed: 165,
+    // Três lanças, uma depois da outra: aviso de cada uma.
+    lance_windups: (0.52, 0.55, 0.55),
+    lance_s: 0.12,
+    lance_power: 1.00,
+    // Na segunda fase a última lança sai com mais duas, abertas por este ângulo; na terceira, todas.
+    lance_fan: 0.34,
+    // Círculos no chão em cada fase, o primeiro embaixo do jogador.
+    thorns: (4, 6, 7),
+    // Chuva carmesim, só na terceira fase: três levas seguidas de `rain_circles` círculos.
+    rain_windups: (0.55, 0.45, 0.45),
+    rain_circles: 3,
+    // Lua de sangue, da segunda fase em diante: três rodas de lanças para todos os lados.
+    moon_windups: (0.80, 0.50, 0.50),
+    moon_lances: 10,
+    moon_power: 0.80,
+    thorns_windup_s: 0.55,
+    thorn_delay_s: 0.80,
+    thorn_radius: 15,
+    thorn_spread: 64,
+    thorn_power: 1.00,
+    // Mergulho: some em uma poça, borbulha em outra e sai cortando em volta.
+    dive_approach_s: 0.80,
+    dive_sink_s: 0.40,
+    dive_rise_s: 0.85,
+    dive_s: 0.18,
+    dive_radius: 34,
+    // Beber: a cura é a parte da vida por poça. Só bebe com a vida abaixo de `drink_below`.
+    drink_s: 1.50,
+    drink_reach: 180,
+    drink_heal: 0.04,
+    drink_pools: 3,
+    drinks: 3,
+    drink_below: 0.90,
+    // Três cortes de perto: aviso de cada um, duração, avanço e alcance além do corpo.
+    blade_windups: (0.46, 0.38, 0.38),
+    blade_s: 0.17,
+    blade_lunge: 28,
+    blade_reach: 14,
+    // Pausa depois de cada sequência, em cada fase.
+    rest_s: (1.05, 0.88, 0.75),
+)

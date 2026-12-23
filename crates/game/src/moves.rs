@@ -11,6 +11,17 @@ pub fn finisher(sword: SwordId) -> &'static str {
         SwordId::LuaPartida => "Eclipse",
         SwordId::EspinhoDaRainha => "Coroa de espinhos",
         SwordId::Juramento => "Palavra cumprida",
+        SwordId::UltimaGota => "Sede saciada",
+        SwordId::Presa => "Última dose",
+        SwordId::FioDaForja => "Têmpera",
+        SwordId::Aticador => "Brasa viva",
+        SwordId::LancaDoPortao => "Portão fechado",
+        SwordId::Podadeira => "Poda",
+        SwordId::FerraoRubro => "Ferroada",
+        SwordId::HasteCarmesim => "Colheita",
+        SwordId::LinguaBifida => "Dupla mordida",
+        SwordId::Mandibula => "Mastigada",
+        SwordId::CaudaLonga => "Chicotada",
     }
 }
 
@@ -20,5 +31,6 @@ pub fn branches(kind: SwordKind) -> [&'static str; 2] {
         SwordKind::Katana => ["Saque: empurra longe", "Giro: corta em volta"],
         SwordKind::Greatsword => ["Ombrada: interrompe", "Salto: cai com força"],
         SwordKind::Rapier => ["Recuo: fere e se afasta", "Trinca: três estocadas"],
+        SwordKind::Lance => ["Varrida: afasta todos", "Carga: atravessa a fila"],
     }
 }

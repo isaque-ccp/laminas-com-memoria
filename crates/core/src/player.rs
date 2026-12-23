@@ -1,9 +1,11 @@
+use crate::boon::Boon;
 use crate::branch::Branch;
 use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
 use crate::finish;
 use crate::input::Input;
+use crate::loot::{Bag, Bonus};
 use crate::map::Map;
 use crate::math::{Dir8, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
@@ -12,8 +14,8 @@ use crate::technique::TechniqueId;
 use crate::world::Event;
 
 const WALK_SPEED: f32 = 80.0;
-const DODGE_DISTANCE: f32 = 56.0;
-const DODGE_S: f32 = 0.35;
+pub const DODGE_DISTANCE: f32 = 56.0;
+pub const DODGE_S: f32 = 0.35;
 const DODGE_SAFE_S: f32 = 0.2;
 const DODGE_COST: f32 = 20.0;
 /// Primeiros passos da esquiva em que escapar de um golpe a torna perfeita.
@@ -24,6 +26,10 @@ pub(crate) const FOCUS_POWER: f32 = 1.5;
 /// Soltar o pesado antes disso, no meio de um combo, solta o golpe do combo em vez da carga.
 const TAP: u32 = 10;
 const HEAVY_COST: f32 = 25.0;
+/// Parte da vida máxima que o pesado da Última Gota gasta.
+const BLOOD_COST: f32 = 0.08;
+/// O que as gotas trazem além da vida gasta, em parte da vida máxima.
+const BLOOD_GAIN: f32 = 0.04;
 const BLOCK_COST: f32 = 15.0;
 const STAMINA_PER_S: f32 = 35.0;
 const STAMINA_WAIT_S: f32 = 0.5;
@@ -33,6 +39,8 @@ const HEAVY_TIME: f32 = 1.6;
 const ATTACK_ADVANCE: f32 = 4.5;
 /// Quanto o golpe pesado da rapieira atravessa.
 const RAPIER_CHARGE: f32 = 56.0;
+/// E o da lança, que já alcança longe.
+const LANCE_CHARGE: f32 = 22.0;
 /// Depois de aparar ou contra-atacar no vazio, a guarda baixa por um instante.
 const GUARD_REST_S: f32 = 0.2;
 const TRANSITION_S: f32 = 0.4;
@@ -159,6 +167,7 @@ impl AttackState {
         };
         let advance = match (mv, sword.kind) {
             (Move::Heavy, SwordKind::Rapier) => [Vec2::ZERO, dir * RAPIER_CHARGE],
+            (Move::Heavy, SwordKind::Lance) => [Vec2::ZERO, dir * LANCE_CHARGE],
             (Move::Technique(id), _) => [Vec2::ZERO, dir * id.dash()],
             (Move::Branch(branch), _) => branch.advance(dir),
             _ => [dir * ATTACK_ADVANCE, Vec2::ZERO],
@@ -274,6 +283,11 @@ impl AttackState {
             && !self.hit.is_empty()
     }
 
+    /// Se o golpe leva o jogador por cima do que estiver no caminho.
+    pub(crate) fn dashes(&self) -> bool {
+        self.phase() == Phase::Active && self.advance[1] != Vec2::ZERO
+    }
+
     /// Verdadeiro no primeiro passo do corte.
     pub(crate) fn just_opened(&self) -> bool {
         self.t == self.marks().0 + 1
@@ -292,7 +306,23 @@ impl AttackState {
             Move::Counter => PostureHit::Points(sword.posture * 2.0),
             Move::Technique(id) => id.posture(sword),
             Move::Transition if self.kind == SwordKind::Greatsword => PostureHit::Break,
+            Move::Transition if self.kind == SwordKind::Lance => {
+                PostureHit::Points(sword.posture * 2.0)
+            }
             _ => PostureHit::Points(sword.posture),
+        }
+    }
+
+    /// Se este golpe é uma estocada, e não um corte.
+    pub fn stabs(&self) -> bool {
+        match (self.mv, self.kind) {
+            (Move::Technique(_) | Move::Finisher | Move::Counter, _) => false,
+            (Move::Branch(branch), _) => {
+                matches!(branch, Branch::Triple | Branch::Skewer | Branch::Retreat)
+            }
+            (_, SwordKind::Rapier) => true,
+            (mv, SwordKind::Lance) => !matches!(mv, Move::Light(3) | Move::Transition),
+            _ => false,
         }
     }
 
@@ -318,7 +348,7 @@ impl AttackState {
                     cos: 0.5,
                 });
             }
-            Gift::None | Gift::Charge(_) => {}
+            Gift::None | Gift::Charge(_) | Gift::Blood => {}
         }
         Some(match (self.mv, self.kind) {
             (Move::Technique(id), _) => return id.shape(),
@@ -339,6 +369,13 @@ impl AttackState {
             (_, SwordKind::Greatsword) => Shape::Arc { reach, cos: 0.2 },
             (Move::Heavy, SwordKind::Rapier) => Shape::Thrust { reach: 20.0 },
             (_, SwordKind::Rapier) => Shape::Thrust { reach },
+            // O terceiro golpe da lança e a troca varrem em volta.
+            (Move::Light(3) | Move::Transition, SwordKind::Lance) => Shape::Arc {
+                reach: reach - 6.0,
+                cos: 0.0,
+            },
+            (Move::Heavy, SwordKind::Lance) => Shape::Thrust { reach: reach + 6.0 },
+            (_, SwordKind::Lance) => Shape::Thrust { reach },
         })
     }
 }
@@ -359,7 +396,7 @@ pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> Gu
     };
     let in_time = t <= ticks(sword.guard_s);
     match sword.kind {
-        SwordKind::Greatsword if player.spend(BLOCK_COST) => GuardResult::Blocked {
+        kind if kind.holds_guard() && player.spend(BLOCK_COST) => GuardResult::Blocked {
             taken: incoming * (1.0 - sword.block),
         },
         SwordKind::Rapier if in_time => GuardResult::Parried,
@@ -421,6 +458,14 @@ pub struct Player {
     /// Técnica fixada, se não for a da espada na mão.
     pub pinned: Option<TechniqueId>,
     pub(crate) memories: [SwordProgress; SwordId::ALL.len()],
+    pub workshop: crate::workshop::Workshop,
+    /// Quantas tem de cada arma, por raridade.
+    pub(crate) blades: [[u32; 7]; SwordId::ALL.len()],
+    pub bag: Bag,
+    /// O que os amuletos em uso somam.
+    pub bonus: Bonus,
+    /// O que escolheu de cada chefe vencido.
+    pub boons: Vec<Boon>,
     /// Passos desde o último acerto.
     pub since_hit: u32,
     /// Passos que faltam para o golpe afiado de uma esquiva perfeita perder o fio.
@@ -436,6 +481,11 @@ pub struct Player {
     heavy_was_down: bool,
     guard_was_down: bool,
     transition_wait: u32,
+    /// Aparou neste passo, e o conjunto da Forja ainda não respondeu.
+    pub(crate) sparked: bool,
+    /// O medidor de veneno, de 0 a 1, e se ele já encheu e está agindo.
+    pub venom: f32,
+    pub sick: bool,
 }
 
 impl Player {
@@ -465,6 +515,11 @@ impl Player {
             owned: sword.into_iter().collect(),
             pinned: None,
             memories: Default::default(),
+            workshop: Default::default(),
+            blades: Default::default(),
+            bag: Bag::default(),
+            bonus: Bonus::default(),
+            boons: Vec::new(),
             since_hit: u32::MAX,
             focus: 0,
             rewarded: false,
@@ -475,6 +530,9 @@ impl Player {
             heavy_was_down: false,
             guard_was_down: false,
             transition_wait: 0,
+            sparked: false,
+            venom: 0.0,
+            sick: false,
         }
     }
 
@@ -505,7 +563,7 @@ impl Player {
     }
 
     /// Guarda uma espada nova e a equipa se houver espaço.
-    pub(crate) fn receive_sword(&mut self, id: SwordId) {
+    pub(crate) fn take_in_hand(&mut self, id: SwordId) {
         self.owned.push(id);
         if let Some(slot) = [self.active, 1 - self.active]
             .into_iter()
@@ -521,6 +579,7 @@ impl Player {
         self.stamina = self.max_stamina;
         self.streak = 0;
         self.focus = 0;
+        self.clean_venom();
         self.soul = Soul::default();
     }
 
@@ -533,6 +592,14 @@ impl Player {
         self.push = Push::default();
         self.impacts = 0;
         self.safe = 0;
+    }
+
+    /// Aparece do outro lado de uma porta, olhando para dentro.
+    pub(crate) fn arrive(&mut self, at: Vec2, way: Vec2) {
+        self.pos = at;
+        self.face(way);
+        self.action = Action::Free;
+        self.push = Push::default();
     }
 
     pub fn alive(&self) -> bool {
@@ -674,7 +741,10 @@ impl Player {
         let recovering = matches!(&self.action, Action::Attack(a) if a.phase() == Phase::Recovery);
         let guarding = matches!(self.action, Action::Guard { .. });
 
-        if input.dodge && (free || recovering || guarding) && self.spend(DODGE_COST) {
+        if input.dodge
+            && (free || recovering || guarding)
+            && self.spend(DODGE_COST * (1.0 - self.bonus.light))
+        {
             self.face(stick);
             let dir = if stick == Vec2::ZERO {
                 self.facing.vec()
@@ -687,8 +757,8 @@ impl Player {
             return;
         }
         let Some(sword) = sword else { return };
-        // O bloqueio do montante vale enquanto segurado; as outras defesas, a cada toque.
-        let holds = sword.kind == SwordKind::Greatsword;
+        // O bloqueio do montante e o da lança valem enquanto segurado; as outras defesas, a cada toque.
+        let holds = sword.kind.holds_guard();
         let linking = matches!(&self.action, Action::Attack(a) if a.links());
         if linking && input.technique {
             // Continua o passo cortante, sem gastar outra carga.
@@ -781,6 +851,7 @@ impl Player {
             SwordId::Juramento if self.soul.oath > 0.0 => {
                 attack.gift = Gift::Oath(std::mem::take(&mut self.soul.oath));
             }
+            SwordId::UltimaGota if self.give_blood() => attack.gift = Gift::Blood,
             _ => {}
         }
         attack
@@ -910,7 +981,7 @@ impl Player {
             Action::Guard { t } => {
                 *t += 1;
                 let over = match sword {
-                    Some(s) if s.kind == SwordKind::Greatsword => !input.guard,
+                    Some(s) if s.kind.holds_guard() => !input.guard,
                     Some(s) => *t > ticks(s.guard_s) + ticks(GUARD_REST_S),
                     None => true,
                 };
@@ -980,12 +1051,14 @@ impl Player {
 
     /// Perde vida sem ser interrompido, atrás do bloqueio.
     pub(crate) fn chip(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
+        let amount = self.softened(amount);
         self.push = Push::new(dir, HURT_PUSH / 2.0);
         self.lose_hp(amount, events);
     }
 
     /// Leva um golpe sem parar o que está fazendo.
     pub(crate) fn endure(&mut self, amount: f32, events: &mut Vec<Event>) {
+        let amount = self.softened(amount);
         self.safe = ticks(HURT_SAFE_S);
         events.push(Event::Endured {
             amount: amount.round() as i32,
@@ -1002,6 +1075,36 @@ impl Player {
         }
     }
 
+    /// Gasta vida para fortalecer o pesado. Devolve `false`, sem gastar, se isso a acabaria.
+    fn give_blood(&mut self) -> bool {
+        let cost = self.max_hp * BLOOD_COST;
+        if self.hp <= cost {
+            return false;
+        }
+        self.hp -= cost;
+        self.soul.spill(cost, self.max_hp * BLOOD_GAIN);
+        true
+    }
+
+    /// Recupera vida, se ainda estiver de pé.
+    pub(crate) fn heal(&mut self, amount: f32, events: &mut Vec<Event>) {
+        if !self.alive() || amount <= 0.0 {
+            return;
+        }
+        let before = self.hp;
+        let amount = amount * (1.0 + self.bonus.mend);
+        self.hp = (self.hp + amount).min(self.max_hp);
+        let amount = (self.hp - before).round() as i32;
+        if amount > 0 {
+            events.push(Event::Healed { amount });
+        }
+    }
+
+    /// O que sobra de um golpe depois da Costela antiga.
+    fn softened(&self, amount: f32) -> f32 {
+        amount * (1.0 - self.bonus.shield)
+    }
+
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
         self.hp = (self.hp - amount).max(0.0);
         self.streak = 0;
@@ -1014,6 +1117,7 @@ impl Player {
 
     /// Recebe um golpe vindo da direção `dir`. Quem chama confere a invencibilidade.
     pub(crate) fn hurt(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
+        let amount = self.softened(amount);
         self.push = Push::new(dir, HURT_PUSH);
         self.safe = ticks(HURT_SAFE_S);
         self.action = Action::Hurt { t: 0 };

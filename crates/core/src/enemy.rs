@@ -1,10 +1,11 @@
+use crate::blood::Burst;
 use crate::combat::{PostureHit, Push};
 use crate::data::{EnemyDef, EnemyKind, SwordId, TrickDef};
 use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
 use crate::soul::MAX_ROSES;
-use crate::trick::{AGAIN_S, LANDING, LEAP_RANGE, TRICK_EVERY};
+use crate::trick::{AGAIN_S, FAN, LANDING, LEAP_RANGE, Shot, TRICK_EVERY};
 
 pub type EntityId = u32;
 
@@ -19,14 +20,67 @@ const LEASH: f32 = 3.5;
 const RETURN_S: f32 = 6.0;
 /// Distância em que os lobos rodeiam o jogador.
 const CIRCLE: f32 = 60.0;
+/// A Sanguessuga bebe com a vida abaixo desta parte, e recupera esta outra.
+const THIRSTY: f32 = 0.75;
+pub(crate) const DRINK_HEAL: f32 = 0.25;
 /// Pontos da Agulha: quantos cabem e quanto duram.
 pub const MAX_STITCHES: u8 = 6;
 const STITCH_S: f32 = 6.0;
 /// Pulsos de sangue de cada rosa, e de quantos em quantos passos.
 const PULSES_PER_ROSE: u32 = 4;
 const PULSE_EVERY: u32 = 20;
+/// O fogo do Fole corre em linha: distância, espera e atraso entre um círculo e outro.
+const FIRE_GAP: f32 = 21.0;
+const FIRE_WAIT: u32 = 16;
+const FIRE_EVERY: u32 = 7;
+pub(crate) const FIRES: u32 = 7;
+/// Espera e tamanho dos outros círculos.
+const BURST_WAIT: u32 = 50;
+const BURST_RADIUS: f32 = 17.0;
 /// Quanto tempo as raízes prendem.
 const ROOT_S: f32 = 2.0;
+
+/// O Sapo de Esporos estoura de novo depois de cair: espera, tamanho e parte do dano.
+const LAST_WAIT: u32 = 54;
+const LAST_RADIUS: f32 = 22.0;
+const LAST_POWER: f32 = 0.6;
+
+/// Doses de veneno da Presa: quantas cabem, quanto duram e de quantos em quantos passos doem.
+pub const MAX_DOSES: u8 = 5;
+/// O fogo da Forja: quanto dura e de quanto em quanto fere.
+pub const BURN_S: f32 = 2.5;
+const BURN_EVERY: u32 = 30;
+const DOSE_S: f32 = 5.0;
+const DOSE_EVERY: u32 = 30;
+/// Distância entre os anéis do corpo de uma serpente, e o tamanho do trecho que brilha.
+pub const COIL_GAP: f32 = 13.0;
+const WEAK_SIZE: f32 = 13.0;
+
+/// Onde um golpe pegou. Sem anel, foi na cabeça ou no corpo todo.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Touch {
+    pub at: Vec2,
+    pub coil: Option<usize>,
+}
+
+/// O raio de um anel: grosso no meio e fino na ponta do rabo.
+pub fn coil_size(n: usize, count: usize) -> f32 {
+    let left = (count - n) as f32 / count as f32;
+    let neck = 7.0 + (n as f32 * 0.6).min(2.5);
+    neck.min(2.5 + left * 17.0)
+}
+
+/// O corpo enrolado em volta da cabeça, de quem ainda dorme.
+fn coiled(head: Vec2, count: usize) -> Vec<Vec2> {
+    let (mut turn, mut far) = (std::f32::consts::FRAC_PI_2, 13.0);
+    let ring = |_| {
+        let at = head + vec2(turn.cos(), turn.sin() * 0.8) * far;
+        turn += COIL_GAP * 0.9 / far;
+        far += 1.35;
+        at
+    };
+    (0..count).map(ring).collect()
+}
 
 /// `left` conta os passos que faltam para o estado acabar.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,7 +127,9 @@ pub struct Enemy {
     /// Ataques já começados e se o atual é o especial.
     attacks: u32,
     pub(crate) special: bool,
-    /// Onde o salto cai, e quantos passos ele passa no ar.
+    /// Dentro de uma poça ou da água rasa, onde nada a alcança.
+    pub submerged: bool,
+    /// Onde o salto cai ou a poça que bebe, e quantos passos ele passa no ar.
     pub mark: Vec2,
     air: u32,
     pub(crate) push: Push,
@@ -89,6 +145,35 @@ pub struct Enemy {
     pub(crate) bleed: Option<Bleed>,
     /// Passos preso pelas raízes da Roseira.
     pub rooted: u32,
+    /// Se o que pinga é veneno, e não sangue.
+    pub(crate) poisoned: bool,
+    /// Chamado por outro inimigo. Não deixa nada ao cair.
+    pub(crate) brood: bool,
+    /// O covil de que é campeão.
+    pub den: Option<u8>,
+    /// Os anéis do corpo que segue a cabeça, do pescoço à ponta do rabo. Só Murasaki tem.
+    pub coils: Vec<Vec2>,
+    /// O anel que brilha no cerco, e os golpes que ele já levou.
+    pub weak: Option<usize>,
+    pub loosened: u8,
+    /// Doses de veneno da Presa, o dano de cada uma por pulso e quanto falta para passarem.
+    pub doses: u8,
+    dose: i32,
+    dose_left: u32,
+    /// De que arma é o veneno.
+    dosed_by: SwordId,
+    /// Passos em chamas, o dano de cada pulso e a arma que o acendeu.
+    pub burning: u32,
+    burn: (i32, SwordId),
+}
+
+/// Um círculo que um golpe marca no chão.
+pub(crate) struct Mark {
+    pub kind: Burst,
+    pub pos: Vec2,
+    pub radius: f32,
+    pub wait: u32,
+    pub power: f32,
 }
 
 /// O sangramento das rosas.
@@ -100,6 +185,18 @@ pub(crate) struct Bleed {
 }
 
 impl Enemy {
+    /// Vira o campeão de um covil.
+    pub(crate) fn crown(&mut self, def: &EnemyDef, den: u8) {
+        self.hp = def.hp;
+        self.posture = def.posture;
+        self.den = Some(den);
+    }
+
+    /// Chefes, guardas, guardiões e campeões: nada os arrasta nem prende.
+    pub fn elite(&self) -> bool {
+        self.kind.elite() || self.den.is_some()
+    }
+
     pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2) -> Self {
         Enemy {
             id,
@@ -115,6 +212,7 @@ impl Enemy {
             wait: 0,
             attacks: 0,
             special: false,
+            submerged: false,
             mark: pos,
             air: 0,
             push: Push::default(),
@@ -125,6 +223,18 @@ impl Enemy {
             stitch_left: 0,
             bleed: None,
             rooted: 0,
+            poisoned: false,
+            brood: false,
+            den: None,
+            coils: coiled(pos, def.coils),
+            weak: None,
+            loosened: 0,
+            doses: 0,
+            dose: 0,
+            dose_left: 0,
+            dosed_by: SwordId::Presa,
+            burning: 0,
+            burn: (0, SwordId::Juramento),
         }
     }
 
@@ -161,9 +271,9 @@ impl Enemy {
         }
     }
 
-    /// Quem está no ar não é atingido.
+    /// Quem está no ar ou dentro de uma poça não é atingido.
     pub fn airborne(&self) -> bool {
-        self.height().is_some()
+        self.submerged || self.height().is_some()
     }
 
     /// Salta para onde o jogador está agora. Devolve a duração do golpe, com a queda.
@@ -199,8 +309,103 @@ impl Enemy {
 
     /// O especial, se for a vez dele.
     fn next_trick(&self, def: &EnemyDef) -> Option<TrickDef> {
-        def.trick
-            .filter(|_| self.attacks % TRICK_EVERY == TRICK_EVERY - 1)
+        // A Sanguessuga só bebe quando há poça, em `drink`.
+        def.trick.filter(|_| {
+            self.attacks % TRICK_EVERY == TRICK_EVERY - 1 && self.kind != EnemyKind::Leech
+        })
+    }
+
+    /// Se está ferida e livre para beber.
+    pub(crate) fn thirsty(&self, def: &EnemyDef) -> bool {
+        self.kind == EnemyKind::Leech
+            && self.state == EnemyState::Chase
+            && self.hp <= def.hp * THIRSTY
+    }
+
+    /// Começa a beber a poça em `pool`.
+    pub(crate) fn drink(&mut self, def: &EnemyDef, pool: Vec2) {
+        self.attack(def, def.trick);
+        self.mark = pool;
+    }
+
+    /// Recupera vida e devolve quanto.
+    pub(crate) fn heal(&mut self, def: &EnemyDef, amount: f32) -> i32 {
+        let before = self.hp;
+        self.hp = (self.hp + amount).min(def.hp);
+        (self.hp - before).round() as i32
+    }
+
+    /// O que sai voando no começo deste golpe.
+    pub(crate) fn volley(&self, def: &EnemyDef) -> Vec<Shot> {
+        match (self.kind, self.special) {
+            (EnemyKind::Duelist, true) => vec![Shot::new(self.pos, self.dir, def.damage)],
+            (EnemyKind::Acolyte, _) | (EnemyKind::HighAcolyte, false) => {
+                let wide = self.special || self.kind == EnemyKind::HighAcolyte;
+                let fan: &[f32] = if wide { &[-FAN, 0.0, FAN] } else { &[0.0] };
+                let lance = |turn: &f32| Shot::lance(self.pos, self.dir.turned(*turn), def.damage);
+                fan.iter().map(lance).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Os círculos que este golpe marca no chão quando sai.
+    pub(crate) fn marks(&self, target: Option<Vec2>) -> Vec<Mark> {
+        let at = target.unwrap_or(self.pos);
+        let side = vec2(-self.dir.y, self.dir.x);
+        let mark = |kind, pos, wait| Mark {
+            kind,
+            pos,
+            radius: BURST_RADIUS,
+            wait,
+            power: 0.9,
+        };
+        let ring = |kind, count: u32, far: f32| {
+            (0..count).map(move |n| {
+                let turn = n as f32 / count as f32 * std::f32::consts::TAU;
+                mark(kind, at + vec2(turn.cos(), turn.sin()) * far, BURST_WAIT)
+            })
+        };
+        match (self.kind, self.special) {
+            (EnemyKind::Bellows, true) => fire_line(self.pos, self.dir).collect(),
+            (EnemyKind::HighAcolyte, true) => ring(Burst::Blood, 4, 38.0)
+                .chain([mark(Burst::Blood, at, BURST_WAIT)])
+                .collect(),
+            (EnemyKind::Apothecary, false) => vec![mark(Burst::Venom, at, BURST_WAIT)],
+            (EnemyKind::Apothecary, true) => [0.0, -40.0, 40.0]
+                .map(|far| mark(Burst::Venom, at + side * far, BURST_WAIT))
+                .into(),
+            // Um cerco de espinhos, que se fecha no meio logo depois.
+            (EnemyKind::Gardener, true) => ring(Burst::Blood, 6, 42.0)
+                .chain([mark(Burst::Blood, at, BURST_WAIT + 26)])
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// O que deixa armado no chão ao cair.
+    pub(crate) fn last_mark(&self) -> Option<Mark> {
+        (self.kind == EnemyKind::Toad).then_some(Mark {
+            kind: Burst::Venom,
+            pos: self.pos,
+            radius: LAST_RADIUS,
+            wait: LAST_WAIT,
+            power: LAST_POWER,
+        })
+    }
+
+    /// A Víbora parada na água rasa fica escondida, e dá o bote em quem chega perto. Devolve se
+    /// ela continua à espera.
+    fn lurk(&mut self, def: &EnemyDef, distance: f32, map: &Map, may_attack: bool) -> bool {
+        if self.kind != EnemyKind::Viper {
+            return false;
+        }
+        self.submerged = self.state == EnemyState::Idle && map.shallow_at(self.pos);
+        if self.submerged && distance <= def.range && may_attack {
+            self.submerged = false;
+            self.attack(def, None);
+        }
+        self.submerged
     }
 
     /// O especial em andamento.
@@ -228,15 +433,39 @@ impl Enemy {
         let trick = self.trick(def);
         match (trick, self.kind) {
             (Some(_), EnemyKind::Slime) => self.fly(def, map, left),
-            (Some(_), EnemyKind::Skeleton | EnemyKind::Duelist) => {}
+            (
+                Some(_),
+                EnemyKind::Skeleton
+                | EnemyKind::Duelist
+                | EnemyKind::Leech
+                | EnemyKind::Warden
+                | EnemyKind::Bellows
+                | EnemyKind::Matron
+                | EnemyKind::Gardener
+                | EnemyKind::Toad,
+            ) => {}
+            (_, kind) if kind.casts() => {}
+            (Some(trick), kind) if kind.thrusts() => {
+                self.advance(def, map, trick.reach / ticks(trick.strike_s) as f32);
+            }
             _ => self.advance(def, map, def.lunge / ticks(def.lunge_s) as f32),
         }
         let gap = target.map_or(f32::INFINITY, |t| (t - self.pos).length()) - margin;
         match (trick, self.kind) {
             (Some(trick), EnemyKind::Slime) => left <= LANDING && gap < trick.reach,
-            (Some(trick), EnemyKind::Skeleton) => gap < trick.reach,
-            // O crescente dele voa sozinho.
-            (Some(_), EnemyKind::Duelist) => false,
+            (Some(trick), EnemyKind::Skeleton | EnemyKind::Warden | EnemyKind::Toad) => {
+                gap < trick.reach
+            }
+            // O que eles lançam voa sozinho, e beber não fere.
+            (
+                Some(_),
+                EnemyKind::Duelist
+                | EnemyKind::Leech
+                | EnemyKind::Bellows
+                | EnemyKind::Matron
+                | EnemyKind::Gardener,
+            ) => false,
+            (_, kind) if kind.casts() => false,
             _ => gap < def.size + PLAYER_RADIUS,
         }
     }
@@ -260,6 +489,7 @@ impl Enemy {
 
     /// Sangra por mais `roses` rosas, com `damage` em cada pulso.
     pub(crate) fn cut_open(&mut self, roses: u8, damage: i32, sword: SwordId) {
+        self.poisoned = false;
         let more = u32::from(roses) * PULSES_PER_ROSE * PULSE_EVERY;
         let left = self.bleed.as_ref().map_or(0, |b| b.left) + more;
         let most = u32::from(MAX_ROSES) * PULSES_PER_ROSE * PULSE_EVERY;
@@ -270,10 +500,16 @@ impl Enemy {
         });
     }
 
-    /// Prende quem atacou a Roseira. Bragar é forte demais e só descansa.
+    /// Pinga veneno por um tempo curto.
+    pub(crate) fn poison(&mut self, damage: i32, sword: SwordId) {
+        self.cut_open(1, damage, sword);
+        self.poisoned = true;
+    }
+
+    /// Prende quem atacou a Roseira. Um chefe é forte demais e só descansa.
     pub(crate) fn root(&mut self, def: &EnemyDef) {
         self.stagger(def);
-        if self.kind != EnemyKind::Bragar && !self.stunned() {
+        if !self.elite() && !self.stunned() {
             self.rooted = ticks(ROOT_S);
             self.state = EnemyState::Recover { left: self.rooted };
         }
@@ -298,6 +534,72 @@ impl Enemy {
         pulse
     }
 
+    /// Junta doses de veneno, com `damage` de cada uma por pulso.
+    pub(crate) fn dose(&mut self, count: u8, damage: i32, sword: SwordId) {
+        self.doses = (self.doses + count).min(MAX_DOSES);
+        self.dose = damage.max(1);
+        self.dosed_by = sword;
+        self.dose_left = ticks(DOSE_S);
+    }
+
+    /// Tira todas as doses de uma vez e diz quantas eram.
+    pub(crate) fn drain_doses(&mut self) -> u8 {
+        std::mem::take(&mut self.doses)
+    }
+
+    /// Pega fogo, ou recomeça a queimar.
+    pub(crate) fn ignite(&mut self, damage: i32, sword: SwordId) {
+        // O pulso não recomeça a cada golpe, senão quem bate rápido nunca o veria.
+        let phase = self.burning % BURN_EVERY;
+        self.burning = ticks(BURN_S) + phase;
+        self.burn = (damage.max(1), sword);
+    }
+
+    /// O tempo do fogo. Devolve o pulso deste passo.
+    pub(crate) fn smoulder(&mut self) -> Option<(i32, SwordId)> {
+        if self.burning == 0 {
+            return None;
+        }
+        self.burning -= 1;
+        self.burning.is_multiple_of(BURN_EVERY).then_some(self.burn)
+    }
+
+    /// O tempo do veneno. Devolve o pulso deste passo.
+    pub(crate) fn simmer(&mut self) -> Option<(i32, SwordId)> {
+        self.dose_left = self.dose_left.saturating_sub(1);
+        if self.dose_left == 0 {
+            self.doses = 0;
+        }
+        let pulse = self.doses > 0 && self.dose_left.is_multiple_of(DOSE_EVERY);
+        pulse.then(|| (self.dose * i32::from(self.doses), self.dosed_by))
+    }
+
+    /// Onde um golpe o alcança: no trecho que brilha, na cabeça ou no anel mais próximo de `from`.
+    pub(crate) fn touched(
+        &self,
+        size: f32,
+        from: Vec2,
+        reaches: impl Fn(Vec2, f32) -> bool,
+    ) -> Option<Touch> {
+        let ring = |n: usize| Touch {
+            at: self.coils[n],
+            coil: Some(n),
+        };
+        if let Some(n) = self.weak.filter(|n| reaches(self.coils[*n], WEAK_SIZE)) {
+            return Some(ring(n));
+        }
+        if reaches(self.pos, size) {
+            return Some(Touch {
+                at: self.pos,
+                coil: None,
+            });
+        }
+        let count = self.coils.len();
+        let hit = (0..count).filter(|n| reaches(self.coils[*n], coil_size(*n, count)));
+        let far = |n: &usize| (self.coils[*n] - from).length();
+        hit.min_by(|a, b| far(a).total_cmp(&far(b))).map(ring)
+    }
+
     pub fn stunned(&self) -> bool {
         matches!(self.state, EnemyState::Stunned { .. })
     }
@@ -310,7 +612,7 @@ impl Enemy {
         self.posture -= match hit {
             PostureHit::Points(points) => points,
             PostureHit::Fraction(part) => def.posture * part,
-            PostureHit::Break if self.kind == EnemyKind::Bragar => def.posture * 0.4,
+            PostureHit::Break if self.elite() => def.posture * 0.4,
             PostureHit::Break => self.posture,
         };
         self.posture_wait = ticks(POSTURE_WAIT_S);
@@ -365,6 +667,9 @@ impl Enemy {
         let to_target = target.map(|t| t - self.pos);
         let distance = to_target.map_or(f32::INFINITY, Vec2::length);
         let aim = to_target.map(Vec2::normalized).filter(|d| *d != Vec2::ZERO);
+        if self.lurk(def, distance, map, may_attack) {
+            return false;
+        }
 
         if self.state == EnemyState::Idle
             && distance <= def.sight
@@ -434,7 +739,7 @@ impl Enemy {
                     EnemyState::Recover { left: left - 1 }
                 } else {
                     // Tempos diferentes, para a matilha não atacar em ritmo fixo.
-                    self.wait = if def.circles {
+                    self.wait = if def.circles || def.keeps > 0.0 {
                         30 + self.id * 37 % 50
                     } else {
                         0
@@ -448,7 +753,8 @@ impl Enemy {
             }
             EnemyState::Stunned { left } => self.state = EnemyState::Stunned { left: left - 1 },
         }
-        self.guarding = def.blocks_light && self.state == EnemyState::Chase;
+        let braced = def.shielded && matches!(self.state, EnemyState::Windup { .. });
+        self.guarding = def.blocks_light && (self.state == EnemyState::Chase || braced);
         touching
     }
 
@@ -462,8 +768,12 @@ impl Enemy {
             self.attack(def, trick);
             return;
         }
-        let ring = if def.circles { CIRCLE } else { def.range };
         let speed = def.speed / TICK_RATE;
+        let ring = match def.circles {
+            true => CIRCLE,
+            false if def.keeps > 0.0 => def.keeps,
+            false => def.range,
+        };
         if !ready && distance < ring + 12.0 {
             let side = if self.id.is_multiple_of(2) { 1.0 } else { -1.0 };
             let around = vec2(-self.dir.y, self.dir.x) * side;
@@ -479,7 +789,7 @@ impl Enemy {
         self.special = trick.is_some();
         self.strikes_left = match (trick, self.kind) {
             (None, _) => def.strikes,
-            (Some(_), EnemyKind::Wolf) => 2,
+            (Some(_), EnemyKind::Wolf | EnemyKind::Captain) => 2,
             (Some(_), _) => 1,
         };
         self.state = EnemyState::Windup {
@@ -492,7 +802,7 @@ impl Enemy {
         self.attack(def, def.trick);
     }
 
-    fn recover_posture(&mut self, def: &EnemyDef) {
+    pub(crate) fn recover_posture(&mut self, def: &EnemyDef) {
         if self.stunned() {
             return;
         }
@@ -502,4 +812,15 @@ impl Enemy {
             self.posture = def.posture;
         }
     }
+}
+
+/// Uma linha de fogo que corre pelo chão a partir de `from`.
+pub(crate) fn fire_line(from: Vec2, dir: Vec2) -> impl Iterator<Item = Mark> {
+    (1..=FIRES).map(move |n| Mark {
+        kind: Burst::Fire,
+        pos: from + dir * (n as f32 * FIRE_GAP),
+        radius: 13.0,
+        wait: FIRE_WAIT + n * FIRE_EVERY,
+        power: 0.8,
+    })
 }

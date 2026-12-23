@@ -12,12 +12,14 @@ use laminas_core::world::World;
 /// Uma partida já bem avançada.
 fn advanced() -> World {
     let mut w = game(ClassId::Knight, 3);
-    use_marker(&mut w, Marker::Chest(0));
+    w.flags.chests[0] = true;
+    w.player.owned.push(SwordId::QuebraMuro);
     w.player.gain_xp(1000);
     for stat in [Stat::Strength, Stat::Vigor, Stat::Vigor, Stat::Stamina] {
         assert!(w.player.spend_point(stat));
     }
-    use_marker(&mut w, Marker::Stone);
+    w.flags.stone = true;
+    w.player.owned.push(SwordId::EspinhoDaRainha);
     w.player.gain_sword_xp(SwordId::VentoRaso, 680);
     w.player.gain_sword_xp(SwordId::QuebraMuro, 75);
     assert!(w.player.equip(1, SwordId::EspinhoDaRainha));
@@ -31,7 +33,7 @@ fn advanced() -> World {
 }
 
 fn load(text: &str) -> Result<World, SaveError> {
-    from_text(text, data(), world_map())
+    from_text(text, data(), all_lands())
 }
 
 #[test]
@@ -72,7 +74,7 @@ fn everything_that_matters_survives_closing_the_game() {
 
 #[test]
 fn a_new_game_without_a_sword_can_be_saved() {
-    let w = World::new_game(data(), world_map(), ClassId::Ronin, 1);
+    let w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
     let mut again = load(&to_text(&w)).unwrap();
     assert_eq!(again.player.sword(), None);
     assert!(again.choose_starter(SwordId::Agulha));
@@ -85,7 +87,10 @@ fn problems_are_told_apart() {
     assert!(matches!(load(half), Err(SaveError::Unreadable(_))));
     assert!(matches!(load(""), Err(SaveError::Unreadable(_))));
 
-    let newer = text.replace("version: 1", "version: 99");
+    let newer = text.replace(
+        &format!("version: {}", laminas_core::save::SAVE_VERSION),
+        "version: 99",
+    );
     assert_ne!(newer, text);
     assert!(matches!(load(&newer), Err(SaveError::Version(99))));
 
@@ -99,7 +104,7 @@ fn impossible_values_are_refused_instead_of_breaking_the_game() {
     for (from, to) in [
         ("level: 5", "level: 0"),
         ("level: 5", "level: 4000000000"),
-        ("last_campfire: 1", "last_campfire: 9"),
+        ("last_campfire: 1", "last_campfire: 99"),
         ("vigor: 2", "vigor: 200"),
         ("Some(EspinhoDaRainha)", "Some(Juramento)"),
         ("Some(PassoCortante)", "Some(Tremor)"),

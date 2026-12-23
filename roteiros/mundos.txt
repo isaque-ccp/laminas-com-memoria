@@ -1,0 +1,119 @@
+# Os cinco mundos: a praça dos portais, cada chegada, os covis e o mapa de cada um.
+40
+menu confirma
+12
+menu confirma
+menu confirma
+30
+lugar 30 34
+10
+1 usa
+menu confirma
+menu confirma
+5
+lugar 36 17
+40
+foto 01-praca
+lugar 24 11
+40
+foto 02-portal-ruinas
+lugar 39 11
+40
+foto 03-portal-fechado
+1 usa
+4
+foto 04-aviso
+menu confirma
+menu mapa
+5
+foto 05-mapa-vila
+menu volta
+lugar 11 16
+10
+40 cima
+60
+foto 06-floresta
+tudo
+lugar 38 60
+5
+40
+foto 07-covil-trancado
+covil 0
+60
+foto 08-covil-aberto
+lugar 38 57
+10
+1 usa
+50
+foto 09-bau
+200
+foto 10-depois
+menu mapa
+5
+foto 11-mapa-floresta
+menu volta
+lugar 164 58
+30
+foto 12-campina
+vai vila
+vai ruinas
+60
+foto 13-ruinas
+lugar 26 58
+40
+foto 14-cemiterio
+lugar 120 55
+60
+foto 15-covil-ruinas
+lugar 125 20
+40
+foto 16-fortaleza
+menu mapa
+5
+foto 17-mapa-ruinas
+menu volta
+portal
+5
+menu confirma
+5
+menu confirma
+60
+menu confirma
+vai vila
+60
+lugar 39 11
+40
+foto 18-portal-carmesim
+vai carmesim
+60
+foto 19-carmesim
+lugar 114 11
+50
+foto 20-covil-carmesim
+lugar 79 20
+40
+foto 21-palacio
+menu mapa
+5
+foto 22-mapa-carmesim
+menu volta
+vai vila
+60
+lugar 52 17
+40
+foto 23-portal-pantano
+vai pantano
+60
+foto 24-pantano
+lugar 24 82
+50
+foto 25-covil-pantano
+lugar 109 42
+60
+foto 26-covil-escamas
+lugar 67 20
+40
+foto 27-ninho
+menu mapa
+5
+foto 28-mapa-pantano

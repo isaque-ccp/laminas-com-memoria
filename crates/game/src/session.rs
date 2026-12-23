@@ -1,15 +1,23 @@
 use std::collections::HashMap;
 
-use laminas_core::data::SwordId;
-use laminas_core::enemy::EntityId;
+use laminas_core::data::{EnemyKind, SwordId};
+use laminas_core::enemy::{EntityId, MAX_DOSES};
 use laminas_core::finish::WALL_RADIUS;
+use laminas_core::lands::Place;
 use laminas_core::math::Vec2;
+use laminas_core::workshop::Item;
+use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
 use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
-use laminas_core::world::{Echo, Event, World};
+use laminas_core::trial::Trial;
+use laminas_core::world::{Echo, Event, SPARKS_REACH, World};
+use macroquad::color::Color;
 
 use crate::audio::{Sfx, sound_for};
+use crate::aura::{PINK, VENOM, VIOLET};
 use crate::controls::Latch;
+use crate::farewell::{self, Farewell};
+use crate::hud::{self, LIFE};
 use crate::moves;
 use crate::texts::Texts;
 
@@ -22,8 +30,8 @@ const PERFECT_STOP: u32 = 7;
 const FLASH: u32 = 6;
 const SHAKE: u32 = 10;
 const TOAST: u32 = 170;
-/// Espera entre a queda de Bragar e a tela final.
-const VICTORY_WAIT: u32 = 150;
+/// Respiro entre o fim da queda de um chefe e a tela seguinte.
+const VICTORY_WAIT: u32 = 100;
 
 /// Um efeito que só existe na tela.
 pub struct Fx {
@@ -59,6 +67,21 @@ pub enum FxKind {
     },
     /// O anel de uma esquiva perfeita.
     Ring,
+    /// Sangue ou veneno que espirra em volta.
+    Splash {
+        radius: f32,
+        color: Color,
+    },
+    /// O buraco por onde Murasaki entra e sai.
+    Hole,
+    /// As brasas de quem usa o conjunto da Forja.
+    Embers {
+        radius: f32,
+    },
+    /// Vida que um inimigo recuperou.
+    Heal {
+        amount: i32,
+    },
     /// O corte que atravessa a tela em um golpe final.
     Finish,
 }
@@ -74,10 +97,24 @@ impl FxKind {
             FxKind::Burst { .. } => 16,
             FxKind::Rubble => 50,
             FxKind::Quake { .. } => 18,
-            FxKind::Ring => 22,
+            FxKind::Ring | FxKind::Splash { .. } | FxKind::Embers { .. } => 22,
+            FxKind::Heal { .. } => 40,
+            FxKind::Hole => 170,
             FxKind::Finish => 24,
         }
     }
+}
+
+/// Se este acontecimento é a queda de um chefe.
+fn fallen(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::BossDefeated | Event::AkaneDefeated | Event::MurasakiDefeated
+    )
+}
+
+fn splash(radius: f32, color: Color) -> FxKind {
+    FxKind::Splash { radius, color }
 }
 
 /// Uma conversa ou acontecimento que muda de tela.
@@ -85,8 +122,33 @@ impl FxKind {
 pub enum Moment {
     /// O ferreiro oferece a primeira espada.
     Offer,
+    Workshop,
+    Chest(laminas_core::loot::Treasure),
     Say(String),
     Victory,
+    /// Acordou na porta deste chefe.
+    Door(EnemyKind),
+}
+
+/// Quantos passos a tela leva para clarear depois de uma porta.
+pub const VEIL: u32 = 30;
+
+pub fn place_name(place: Place) -> &'static str {
+    match place {
+        Place::Village => "Vila do ferreiro",
+        Place::Forest => "Floresta",
+        Place::Ruins => "Ruínas",
+        Place::Crimson => "Jardim Carmesim",
+        Place::Swamp => "Pântano de Murasaki",
+        Place::Nest => "Ninho de Escamas",
+        Place::Forge => "Fortaleza da Forja",
+        Place::Palace => "Palácio Carmesim",
+    }
+}
+
+pub struct Reveal {
+    pub item:Item, pub rarity:Rarity, pub pos:Vec2, pub age:u32,
+    pub automatic:bool, pub collected:bool, pub new:bool,
 }
 
 /// Uma partida em andamento, com o que a tela precisa além das regras.
@@ -99,15 +161,29 @@ pub struct Session {
     pub clock: u32,
     /// Passos de tremor que faltam.
     pub shake: u32,
+    pub celestial: u32,
     /// Avisos no alto da tela, com a idade em passos.
     pub toasts: Vec<(String, u32)>,
+    pub reveals: Vec<Reveal>,
+    chimes: Vec<Rarity>,
+    chime_gap:u32,
     /// Para quem cuida de som, arquivos e telas. Quem lê esvazia.
     pub sounds: Vec<Sfx>,
     pub save_due: bool,
     pub moment: Option<Moment>,
+    /// Passos que faltam para a tela clarear depois de uma porta.
+    pub veil: u32,
+    /// O último chefe vencido aqui, caindo ou já caído.
+    pub farewell: Option<Farewell>,
+    /// A espada e os recados de um chefe, que esperam a queda dele acabar.
+    held: Vec<Event>,
     frozen: u32,
     talks: usize,
     victory_in: Option<u32>,
+    /// Passos de respiro depois da queda de um chefe, antes de oferecer os bônus dele.
+    boon_in: u32,
+    /// Se a tela já ensinou como se limpa o veneno.
+    taught: bool,
 }
 
 impl Session {
@@ -118,19 +194,90 @@ impl Session {
             flash: HashMap::new(),
             clock: 0,
             shake: 0,
+            celestial: 0,
             toasts: Vec::new(),
+            reveals:Vec::new(),chimes:Vec::new(),chime_gap:0,
             sounds: Vec::new(),
             save_due: false,
             moment: None,
+            veil: 0,
+            farewell: None,
+            held: Vec::new(),
             frozen: 0,
             talks: 0,
             victory_in: None,
+            boon_in: 0,
+            taught: false,
         }
+    }
+
+    /// O chefe que tem um bônus a oferecer agora.
+    pub fn offer(&self) -> Option<EnemyKind> {
+        let calm = self.victory_in.is_none()
+            && self.boon_in == 0
+            && self.world.player.alive()
+            && !self.falling();
+        self.world.owed_boon().filter(|_| calm)
+    }
+
+    /// Continua uma partida salva, entregando o que ela tiver a receber.
+    pub fn resume(world: World, texts: &Texts) -> Self {
+        let mut session = Session::new(world);
+        for event in session.world.claim_rewards() {
+            let sword = session.world.player.sword();
+            session.sounds.extend(sound_for(&event, sword));
+            session.react(event, texts);
+        }
+        // Quem já tem espada e ainda não saiu da vila acorda sabendo por onde se sai.
+        let world = &session.world;
+        if !world.player.owned.is_empty() && !Place::WORLDS.into_iter().any(|to| world.visited(to))
+        {
+            session.toast(texts.portals_here.clone());
+        }
+        session
+    }
+
+    /// Se um chefe está caindo agora.
+    fn falling(&self) -> bool {
+        self.farewell.as_ref().is_some_and(|f| !f.over())
+    }
+
+    /// Avança a queda do chefe. No fim, entrega o que estava esperando.
+    fn mourn(&mut self, texts: &Texts) {
+        let Some(farewell) = self.farewell.as_mut().filter(|f| !f.over()) else {
+            return;
+        };
+        farewell.age += 1;
+        if let Some((sfx, shakes)) = farewell.cue() {
+            self.sounds.push(sfx);
+            if shakes {
+                self.shake = SHAKE;
+            }
+        }
+        if farewell.over() {
+            self.release(texts);
+        }
+    }
+
+    fn release(&mut self, texts: &Texts) {
+        for event in std::mem::take(&mut self.held) {
+            self.hear(event, texts);
+        }
+    }
+
+    fn hear(&mut self, event: Event, texts: &Texts) {
+        let sword = self.world.player.sword();
+        if let Event::Dropped{rarity,..} = event {
+            if !self.chimes.contains(&rarity) {self.chimes.push(rarity);}
+        } else {
+            self.sounds.extend(sound_for(&event, sword));
+        }
+        self.react(event, texts);
     }
 
     pub fn toast(&mut self, text: impl Into<String>) {
         self.toasts.push((text.into(), 0));
-        if self.toasts.len() > 3 {
+        if self.toasts.len() > 5 {
             self.toasts.remove(0);
         }
     }
@@ -138,11 +285,15 @@ impl Session {
     /// Avança um passo. Enquanto a ação está congelada, os comandos ficam guardados.
     pub fn tick(&mut self, latch: &mut Latch, texts: &Texts) {
         self.clock += 1;
+        self.celestial = self.celestial.saturating_sub(1);
         self.shake = self.shake.saturating_sub(1);
+        self.veil = self.veil.saturating_sub(1);
         for (_, age) in &mut self.toasts {
             *age += 1;
         }
         self.toasts.retain(|(_, age)| *age < TOAST);
+        for r in &mut self.reveals {r.age+=1;}
+        self.reveals.retain(|r|r.age<142);
         if self.frozen > 0 {
             self.frozen -= 1;
             return;
@@ -156,11 +307,59 @@ impl Session {
             *left > 0
         });
 
-        for event in self.world.step(&latch.take()) {
-            let sword = self.world.player.sword();
-            self.sounds.extend(sound_for(&event, sword));
-            self.react(event, texts);
+        self.mourn(texts);
+        // O corpo do chefe some das regras no mesmo passo em que cai.
+        let boss = self.world.boss.as_ref().and_then(|boss| {
+            let body = self.world.enemies.iter().find(|e| e.kind == boss.kind)?;
+            Some(Farewell::new(body.clone(), boss))
+        });
+        let place = self.world.place;
+        let events = self.world.step(&latch.take());
+        let fell = events.iter().any(fallen);
+        if fell {
+            self.farewell = boss;
+            self.toasts.clear();
         }
+        for event in events {
+            let waits = fallen(&event)
+                || matches!(
+                    event,
+                    Event::SwordFound(_)
+                        | Event::Dropped { .. }
+                        | Event::Armed { .. }
+                        | Event::Looted(_)
+                        | Event::Treasure(_)
+                        | Event::Promoted(_)
+                        | Event::LevelUp(_)
+                );
+            if waits && self.falling() {
+                self.held.push(event);
+                // O prêmio já é de quem venceu, mesmo se o jogo fechar no meio da cena.
+                self.save_due = true;
+                continue;
+            }
+            if matches!(event, Event::Rematch) {
+                self.release(texts);
+                self.farewell = None;
+            }
+            self.hear(event, texts);
+        }
+        if fell && self.falling() {
+            // O golpe que derruba um chefe para tudo por um instante.
+            self.frozen = farewell::STOP;
+        }
+        if self.world.place != place {
+            self.release(texts);
+            self.farewell = None;
+        }
+        // Notas simultâneas são espaçadas, com o grau mais alto primeiro.
+        self.chime_gap=self.chime_gap.saturating_sub(1);
+        if self.chime_gap==0 && !self.chimes.is_empty() {
+            self.chimes.sort_unstable();
+            self.sounds.push(crate::audio::prize_sound(self.chimes.pop().unwrap()));
+            self.chime_gap=11;
+        }
+        self.boon_in = self.boon_in.saturating_sub(1);
         if let Some(left) = &mut self.victory_in {
             *left -= 1;
             if *left == 0 {
@@ -194,7 +393,34 @@ impl Session {
         });
     }
 
-    fn react(&mut self, event: Event, texts: &Texts) {
+    fn picked(&mut self,item:Item,rarity:Rarity,new:bool) {
+        self.save_due=true;
+        if let Some(r)=self.reveals.iter_mut().rev().find(|r|r.item==item && r.rarity==rarity && !r.collected) {
+            r.collected=true;
+            r.new=new;
+            r.age=r.age.min(45);
+        } else {
+            self.reveals.push(Reveal{item,rarity,pos:self.world.player.pos,age:0,automatic:false,collected:true,new});
+        }
+    }
+
+    pub fn smith_tip(&mut self, texts: &Texts) -> String {
+        let tip = texts.speech(0, self.talks).into();
+        self.talks += 1;
+        tip
+    }
+
+    pub fn celebrate(&mut self, rarity: laminas_core::loot::Rarity) {
+        use laminas_core::loot::Rarity;
+        if rarity >= Rarity::Mythic {
+            self.shake = self.shake.max(SHAKE);
+        }
+        if rarity == Rarity::Celestial {
+            self.celestial = 95;
+        }
+    }
+
+    pub fn react(&mut self, event: Event, texts: &Texts) {
         let player = self.world.player.pos;
         match event {
             Event::Hit {
@@ -249,6 +475,21 @@ impl Session {
                 self.frozen = HEAVY_STOP;
             }
             Event::ShotBroken { pos } => self.show(FxKind::Spark, pos),
+            Event::PoolBroken { pos } => self.show(splash(16.0, LIFE), pos),
+            Event::Emerged { pos, radius } => {
+                let hers = self.world.boss.as_ref();
+                let hers = hers.is_some_and(|b| b.kind == EnemyKind::Murasaki);
+                if hers {
+                    self.show(FxKind::Hole, pos);
+                    self.show(FxKind::Dust, pos);
+                }
+                self.show(splash(radius, if hers { VIOLET } else { LIFE }), pos);
+                self.shake = SHAKE;
+            }
+            Event::Drank { pos, amount } if amount > 0 => {
+                self.show(FxKind::Heal { amount }, pos);
+            }
+            Event::Healed { amount } => self.show(FxKind::Heal { amount }, player),
             Event::Echo {
                 id,
                 pos,
@@ -264,7 +505,9 @@ impl Session {
                     SwordId::LuaPartida => "Lua cheia!",
                     SwordId::EspinhoDaRainha => "Em flor!",
                     SwordId::Juramento => "Juramento!",
-                    SwordId::QuebraMuro | SwordId::Agulha => return,
+                    SwordId::UltimaGota => "Sangue!",
+                    SwordId::Presa => "Veneno!",
+                    _ => return,
                 };
                 self.show(FxKind::Word(word), player);
             }
@@ -294,7 +537,12 @@ impl Session {
                 self.show(FxKind::Spark, pos);
                 self.show(FxKind::Word("Defendeu"), pos);
             }
-            Event::Dodged => self.show(FxKind::Dust, player),
+            Event::Dodged => match self.world.player.sword() {
+                Some(SwordId::UltimaGota) => self.show(splash(9.0, LIFE), player),
+                // Estas não tocam o chão.
+                Some(SwordId::LuaPartida | SwordId::EspinhoDaRainha | SwordId::Presa) => {}
+                _ => self.show(FxKind::Dust, player),
+            },
             Event::Blocked => {
                 self.show(FxKind::Spark, player);
                 self.frozen = HIT_STOP;
@@ -334,23 +582,194 @@ impl Session {
             Event::Talk(0) if self.world.player.owned.is_empty() => {
                 self.moment = Some(Moment::Offer);
             }
+            Event::Talk(0) => self.moment = Some(Moment::Workshop),
             Event::Talk(who) => {
                 self.moment = Some(Moment::Say(texts.speech(who, self.talks).into()));
                 self.talks += 1;
             }
             Event::ChestClosed => self.moment = Some(Moment::Say(texts.chest_closed.clone())),
             Event::StoneRefused => self.moment = Some(Moment::Say(texts.stone_refused.clone())),
-            Event::ArenaLocked => {
-                self.toast("A saída se fechou");
-            }
-            Event::BossPhase(_) => {
-                self.toast("Bragar bate no chão com fúria");
-            }
-            Event::BossDefeated => {
-                self.victory_in = Some(VICTORY_WAIT);
+            Event::DenClosed => self.moment = Some(Moment::Say(texts.den_closed.clone())),
+            Event::DenOpened => {
+                self.toast("O campeão caiu. O baú do covil se abriu");
                 self.save_due = true;
             }
+            Event::DenLooted => {
+                self.toast(texts.den_looted.clone());
+                self.save_due = true;
+            }
+            Event::Entered(place) => {
+                self.reveals.clear();self.chimes.clear();
+                self.fx.clear();
+                self.flash.clear();
+                self.veil = VEIL;
+                self.toast(place_name(place));
+                self.save_due = true;
+            }
+            Event::Checkpoint => {
+                let boss = self.world.boss_ahead();
+                self.toast(match boss.map(|boss| self.world.data.enemy(boss).level) {
+                    Some(level) => format!("Porta do chefe: nível recomendado {level}"),
+                    None => "Checkpoint: a porta do chefe".into(),
+                });
+                self.save_due = true;
+            }
+            Event::AtTheDoor(boss) => self.moment = Some(Moment::Door(boss)),
+            Event::SealTouched(n) => {
+                let name = &self
+                    .world
+                    .data
+                    .enemy(EnemyKind::VASSALS[usize::from(n)])
+                    .name;
+                let text = texts.seal_closed.replace("GUARDA", name);
+                self.moment = Some(Moment::Say(text));
+            }
+            Event::SealBroken { kind } => {
+                let name = &self.world.data.enemy(kind).name;
+                self.toast(format!("{name} caiu. A grade se abriu"));
+                self.save_due = true;
+            }
+            Event::TrialWave(n) => {
+                let prize = self.world.trial.as_ref().map(|t| t.prize);
+                let waves = prize.map_or(0, |prize| Trial::waves(prize).len());
+                self.toast(format!("Provação da espada: onda {} de {waves}", n + 1));
+            }
+            Event::TrialLost => self.toast("Você se afastou. A espada continua lá"),
+            Event::Sparks { pos } => {
+                let radius = SPARKS_REACH;
+                self.show(FxKind::Embers { radius }, pos);
+            }
+            Event::PortalSealed(to) => {
+                let boss = to.warden().map(|boss| self.world.data.enemy(boss));
+                let text = texts.portal_sealed.replace("MUNDO", place_name(to));
+                let text = text.replace("CHEFE", boss.map_or("", |b| &b.name));
+                let from = to.levels().map_or(1, |(from, _)| from);
+                self.moment = Some(Moment::Say(text.replace("NIVEL", &from.to_string())));
+            }
+            Event::Read(n) => {
+                self.moment = Some(Moment::Say(texts.signs[usize::from(n)].clone()));
+            }
+            Event::Prayed(true) => {
+                self.toast("Santuário: você ganhou 1 ponto");
+                self.save_due = true;
+            }
+            Event::Prayed(false) => self.moment = Some(Moment::Say(texts.shrine_again.clone())),
+            Event::ArenaLocked => {
+                self.toast("A saída se fechou");
+                // Quem fechar o jogo no meio da luta não perde o que fez até ela.
+                self.save_due = true;
+            }
+            Event::BossPhase(phase) => {
+                let who = self.world.boss.as_ref().map(|b| b.kind);
+                self.toast(match (who, phase) {
+                    (Some(EnemyKind::Akane), 3) => "Começa a chuva carmesim",
+                    (Some(EnemyKind::Akane), _) => "O sangue de Akane vira lâmina",
+                    (Some(EnemyKind::Murasaki), 3) => "O verde sobe das paredes",
+                    (Some(EnemyKind::Murasaki), _) => "Murasaki troca de pele",
+                    _ => "Bragar bate no chão com fúria",
+                });
+            }
+            Event::Rematch => {
+                let name = match self.world.place {
+                    Place::Nest => EnemyKind::Murasaki,
+                    Place::Forge => EnemyKind::Bragar,
+                    _ => EnemyKind::Akane,
+                };
+                let name = &self.world.data.enemy(name).name;
+                self.toast(format!("{name} atende ao chamado"));
+            }
+            Event::Treasure(t) => {
+                self.save_due = true;
+                self.moment = Some(Moment::Chest(t));
+            }
+            Event::Promoted(rarity) => {
+                self.toast(format!(
+                    "Fortuna ativada! Grau {}",
+                    hud::rarity_name(rarity)
+                ));
+            }
+            Event::Dropped{item,rarity,pos,automatic}=>{
+                self.celebrate(rarity);
+                self.reveals.push(Reveal{item,rarity,pos,age:0,automatic,collected:false,new:false});
+            }
+            Event::Looted(charm) => self.picked(Item::Amulet(charm.kind),charm.rarity,false),
+            Event::Armed{blade,new}=> self.picked(Item::Weapon(blade.id),blade.rarity,new),
+            Event::BossDefeated => {
+                // A tela de vitória é só da primeira vez.
+                if self.world.tallies[0].wins <= 1 {
+                    self.victory_in = Some(VICTORY_WAIT);
+                } else {
+                    self.boon_in = VICTORY_WAIT;
+                    self.toast("Bragar caiu mais uma vez");
+                }
+                self.save_due = true;
+            }
+            // Ela é só mais um chefe: a partida continua.
+            Event::AkaneDefeated => {
+                self.boon_in = VICTORY_WAIT;
+                self.toast("Akane caiu. O Jardim se cala");
+                self.toast(texts.swamp_opened.clone());
+                self.save_due = true;
+            }
+            Event::MurasakiDefeated => {
+                self.boon_in = VICTORY_WAIT;
+                self.toast("Murasaki caiu. O verde começa a secar");
+                self.save_due = true;
+            }
+            Event::Ringed { pos } => {
+                // Acima das contas que mostram quantos acertos faltam.
+                self.show(
+                    FxKind::Word("Bata onde brilha!"),
+                    pos - laminas_core::math::vec2(0.0, 24.0),
+                );
+                self.shake = SHAKE;
+            }
+            Event::RingBroken { pos } => {
+                self.show(FxKind::Ring, pos);
+                self.show(FxKind::Word("Soltou!"), pos);
+                self.frozen = HEAVY_STOP;
+                self.shake = SHAKE;
+            }
+            Event::Crushed { pos } => {
+                self.show(splash(26.0, VIOLET), pos);
+                self.shake = SHAKE;
+            }
+            Event::Spat { pos } | Event::Breathed { pos } => {
+                self.show(splash(12.0, VENOM), pos);
+            }
+            Event::Burrowed { pos } => {
+                self.show(FxKind::Hole, pos);
+                self.show(FxKind::Dust, pos);
+            }
+            Event::Cracked { pos } | Event::Swelled { pos } => self.show(FxKind::Dust, pos),
+            Event::Surfaced { pos } => self.show(splash(14.0, VENOM), pos),
+            Event::Spores { pos } => {
+                self.show(splash(38.0, VENOM), pos);
+                self.shake = SHAKE;
+            }
+            Event::Shed { pos } => self.show(FxKind::Ring, pos),
+            Event::Poisoned => {
+                self.show(FxKind::Word("Envenenado!"), player);
+                // Só na primeira vez de cada partida aberta.
+                if !std::mem::replace(&mut self.taught, true) {
+                    self.toast("Corte uma flor de lótus para limpar o veneno");
+                }
+            }
+            Event::LotusCut { pos } => {
+                self.show(splash(16.0, PINK), pos);
+                self.show(FxKind::Word("Limpo!"), player);
+            }
+            Event::VenomBurst { pos, doses } => {
+                let radius = 12.0 + f32::from(doses) * 4.0;
+                self.show(splash(radius, VENOM), pos);
+                if doses == MAX_DOSES {
+                    self.shake = SHAKE;
+                }
+            }
             Event::Swung(_)
+            | Event::Lance { .. }
+            | Event::ThornsRose { .. }
+            | Event::Drank { .. }
             | Event::Transition { .. }
             | Event::Technique(_)
             | Event::Charged(_)
@@ -362,9 +781,10 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use laminas_core::data::{ClassId, EnemyKind, SwordId};
+    use laminas_core::data::ClassId;
     use laminas_core::enemy::EnemyState;
     use laminas_core::input::Input;
+    use laminas_core::map::Marker;
     use laminas_core::math::{Dir8, vec2};
     use laminas_core::player::Action;
 
@@ -434,6 +854,9 @@ mod tests {
 
     #[test]
     fn doors_and_new_phases_do_not_shake_the_screen() {
+        let (mut s, texts) = session();
+        s.react(Event::ArenaLocked, &texts);
+        assert!(s.save_due, "entrar na luta salva sozinho");
         for event in [Event::ArenaLocked, Event::BossPhase(2)] {
             let (mut s, texts) = session();
             s.react(event, &texts);
@@ -446,8 +869,17 @@ mod tests {
         for event in [
             Event::Rested,
             Event::LevelUp(2),
+            Event::Prayed(true),
             Event::SwordFound(SwordId::LuaPartida),
             Event::BossDefeated,
+            Event::AkaneDefeated,
+            Event::MurasakiDefeated,
+            Event::Checkpoint,
+            Event::SealBroken {
+                kind: EnemyKind::Warden,
+            },
+            Event::Entered(Place::Swamp),
+            Event::Entered(Place::Nest),
         ] {
             let (mut s, texts) = session();
             s.react(event.clone(), &texts);
@@ -467,10 +899,78 @@ mod tests {
     }
 
     #[test]
+    fn beating_akane_keeps_the_game_going() {
+        let (mut s, texts) = session();
+        s.react(Event::AkaneDefeated, &texts);
+        assert_eq!(s.toasts.len(), 2);
+        for _ in 0..VICTORY_WAIT * 2 {
+            s.tick(&mut Latch::default(), &texts);
+            assert_eq!(s.moment, None);
+        }
+    }
+
+    #[test]
+    fn beating_murasaki_offers_her_boons_and_never_ends_the_game() {
+        let (mut s, texts) = session();
+        s.world.flags.murasaki = true;
+        s.react(Event::MurasakiDefeated, &texts);
+        for _ in 0..VICTORY_WAIT * 2 {
+            s.tick(&mut Latch::default(), &texts);
+            assert_eq!(s.moment, None);
+        }
+        assert_eq!(s.offer(), Some(EnemyKind::Murasaki));
+    }
+
+    #[test]
+    fn the_lotus_is_taught_only_once() {
+        let (mut s, texts) = session();
+        for _ in 0..3 {
+            s.react(Event::Poisoned, &texts);
+        }
+        assert_eq!(s.toasts.len(), 1);
+    }
+
+    #[test]
+    fn the_boons_come_only_after_a_breath() {
+        let (mut s, texts) = session();
+        s.world.flags.akane = true;
+        s.react(Event::AkaneDefeated, &texts);
+        for _ in 0..VICTORY_WAIT {
+            assert_eq!(s.offer(), None);
+            s.tick(&mut Latch::default(), &texts);
+        }
+        assert_eq!(s.offer(), Some(EnemyKind::Akane));
+    }
+
+    #[test]
+    fn every_closed_gate_says_who_holds_it() {
+        let (mut s, texts) = session();
+        for (n, kind) in EnemyKind::VASSALS.into_iter().enumerate() {
+            s.react(Event::SealTouched(n as u8), &texts);
+            let Some(Moment::Say(text)) = s.moment.take() else {
+                panic!("sem texto")
+            };
+            assert!(text.contains(&s.world.data.enemy(kind).name), "{text}");
+        }
+        for (to, boss) in [(Place::Crimson, "Bragar"), (Place::Swamp, "Akane")] {
+            s.react(Event::PortalSealed(to), &texts);
+            let Some(Moment::Say(text)) = s.moment.take() else {
+                panic!("sem texto")
+            };
+            assert!(
+                text.contains(place_name(to)) && text.contains(boss),
+                "{text}"
+            );
+            assert!(!text.contains("NIVEL") && !text.contains("CHEFE"), "{text}");
+        }
+    }
+
+    #[test]
     fn the_smith_offers_a_sword_only_to_who_has_none() {
         let (mut s, texts) = session();
         s.react(Event::Talk(0), &texts);
-        assert!(matches!(s.moment, Some(Moment::Say(_))));
+        assert_eq!(s.moment, Some(Moment::Workshop));
+        assert!(!s.smith_tip(&texts).is_empty());
         s.world.player.owned.clear();
         s.react(Event::Talk(0), &texts);
         assert_eq!(s.moment, Some(Moment::Offer));
@@ -487,5 +987,101 @@ mod tests {
         let heights: Vec<f32> = words.map(|f| f.pos.y).collect();
         assert_eq!(heights.len(), 2);
         assert!((heights[0] - heights[1]).abs() >= 11.0);
+    }
+
+    /// Uma luta que acabou de começar, com o chefe já na arena.
+    fn facing(castle: Place, kind: EnemyKind) -> (Session, Texts) {
+        let root = crate::root();
+        let (data, lands) = (
+            crate::load_data(&root).unwrap(),
+            crate::load_lands(&root).unwrap(),
+        );
+        let mut world = World::new_game(data, lands, ClassId::Knight, 1);
+        world.choose_starter(SwordId::VentoRaso);
+        world.flags.vassals = [true; EnemyKind::VASSALS.len()];
+        world.travel(castle, &mut Vec::new());
+        let boss = world.enemies.iter().find(|e| e.kind == kind).unwrap();
+        world.player.pos = boss.pos + vec2(0.0, 40.0);
+        let mut s = Session::new(world);
+        let texts = crate::load_texts(&root).unwrap();
+        s.tick(&mut Latch::default(), &texts);
+        assert_eq!(s.world.boss.as_ref().unwrap().kind, kind);
+        s.world.enemies.retain(|e| e.kind == kind);
+        (s, texts)
+    }
+
+    fn defeat(s: &mut Session, texts: &Texts) {
+        s.save_due = false;
+        s.world.enemies[0].hp = 0.0;
+        s.tick(&mut Latch::default(), texts);
+    }
+
+    const BOSSES: [(Place, EnemyKind); 3] = [
+        (Place::Forge, EnemyKind::Bragar),
+        (Place::Palace, EnemyKind::Akane),
+        (Place::Nest, EnemyKind::Murasaki),
+    ];
+
+    #[test]
+    fn every_boss_falls_in_a_scene_before_the_prize_is_told() {
+        for (castle, kind) in BOSSES {
+            let (mut s, texts) = facing(castle, kind);
+            defeat(&mut s, &texts);
+            // O prêmio já vale e já pede para salvar, mas a tela espera.
+            let realm = castle.realm();
+            let mut mine = s.world.player.owned.iter().copied();
+            let sword = mine.find(|id| id.realm() == realm).unwrap();
+            assert!(s.save_due && s.world.player.rarity(sword) >= laminas_core::loot::Rarity::Rare);
+            let farewell = s.farewell.as_ref().unwrap();
+            assert_eq!((farewell.kind, farewell.age), (kind, 0));
+            let life = farewell.life();
+            assert!((180..=300).contains(&life), "de 3 a 5 segundos");
+            for _ in 0..life + farewell::STOP - 1 {
+                s.tick(&mut Latch::default(), &texts);
+                assert!(s.toasts.is_empty(), "{kind:?}: {:?}", s.toasts);
+                assert_eq!(s.offer(), None);
+            }
+            s.tick(&mut Latch::default(), &texts);
+            assert!(s.farewell.as_ref().unwrap().over());
+            assert!(matches!(s.moment.take(),Some(Moment::Chest(t)) if t.boss==kind));
+            assert!(s.reveals.iter().any(|r|r.item==Item::Weapon(sword) && r.collected && r.rarity>=Rarity::Rare));
+            for _ in 0..VICTORY_WAIT {
+                s.tick(&mut Latch::default(), &texts);
+            }
+            if kind == EnemyKind::Bragar {
+                assert_eq!(s.moment, Some(Moment::Victory));
+            }
+            assert_eq!(s.offer(), Some(kind));
+        }
+    }
+
+    #[test]
+    fn each_boss_falls_with_its_own_sounds() {
+        let scenes = BOSSES.map(|(castle, kind)| {
+            let (mut s, texts) = facing(castle, kind);
+            defeat(&mut s, &texts);
+            let mut farewell = s.farewell.take().unwrap();
+            let mut heard = Vec::new();
+            while !farewell.over() {
+                farewell.age += 1;
+                heard.extend(farewell.cue().map(|(sfx, _)| (farewell.age, sfx)));
+            }
+            assert!(heard.len() >= 4);
+            heard
+        });
+        assert!(scenes[0] != scenes[1] && scenes[1] != scenes[2] && scenes[0] != scenes[2]);
+    }
+
+    #[test]
+    fn leaving_in_the_middle_of_a_fall_still_tells_the_prize() {
+        let (mut s, texts) = facing(Place::Palace, EnemyKind::Akane);
+        defeat(&mut s, &texts);
+        s.world.player.pos = s.world.map.first(Marker::Exit(Place::Crimson)).unwrap();
+        for _ in 0..farewell::STOP + 2 {
+            s.tick(&mut Latch::default(), &texts);
+        }
+        assert_eq!(s.world.place, Place::Crimson);
+        assert!(s.farewell.is_none() && s.held.is_empty());
+        assert!(!s.toasts.is_empty());
     }
 }

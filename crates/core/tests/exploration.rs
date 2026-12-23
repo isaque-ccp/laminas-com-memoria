@@ -2,9 +2,12 @@ mod common;
 
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
-use laminas_core::enemy::EnemyState;
+use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::lands::{Place, Realm};
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
+use laminas_core::progress::Stat;
+use laminas_core::save::{from_text, to_text};
 use laminas_core::world::{Event, World};
 
 fn common_enemies(w: &World) -> usize {
@@ -16,7 +19,11 @@ fn common_enemies(w: &World) -> usize {
 }
 
 fn defeat(w: &mut World, kind: EnemyKind) -> Vec<Event> {
-    let e = w.enemies.iter_mut().find(|e| e.kind == kind).unwrap();
+    if w.enemies.iter().all(|e| e.kind != kind) {
+        go_to(w, Marker::Spawn(kind));
+    }
+    let foe = |e: &&mut Enemy| e.kind == kind && e.den.is_none();
+    let e = w.enemies.iter_mut().find(foe).unwrap();
     e.hp = 0.5;
     e.state = EnemyState::Recover { left: 1000 };
     w.player.pos = e.pos - vec2(14.0, 0.0);
@@ -26,7 +33,7 @@ fn defeat(w: &mut World, kind: EnemyKind) -> Vec<Event> {
 
 #[test]
 fn the_starter_choice_happens_once_and_fills_the_chests() {
-    let mut w = World::new_game(data(), world_map(), ClassId::Ronin, 1);
+    let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
     assert_eq!(w.player.sword(), None);
     assert!(use_marker(&mut w, Marker::Chest(0)).contains(&Event::ChestClosed));
     assert!(
@@ -37,8 +44,11 @@ fn the_starter_choice_happens_once_and_fills_the_chests() {
     assert!(!w.choose_starter(SwordId::Agulha));
     assert_eq!(w.player.owned, [SwordId::QuebraMuro]);
 
-    assert!(use_marker(&mut w, Marker::Chest(0)).contains(&Event::SwordFound(SwordId::VentoRaso)));
-    assert!(use_marker(&mut w, Marker::Chest(1)).contains(&Event::SwordFound(SwordId::Agulha)));
+    for (chest, sword) in [(0, SwordId::VentoRaso), (1, SwordId::Agulha)] {
+        let events = use_marker(&mut w, Marker::Chest(chest));
+        assert!(events.contains(&Event::TrialWave(0)));
+        assert!(beat_trial(&mut w).contains(&Event::SwordFound(sword)));
+    }
     assert_eq!(
         w.player.equipped,
         [Some(SwordId::QuebraMuro), Some(SwordId::VentoRaso)]
@@ -54,9 +64,10 @@ fn the_stone_only_gives_the_sword_at_level_five() {
     assert!(use_marker(&mut w, Marker::Stone).contains(&Event::StoneRefused));
     assert!(!w.flags.stone);
     w.player.level = 5;
-    assert!(
-        use_marker(&mut w, Marker::Stone).contains(&Event::SwordFound(SwordId::EspinhoDaRainha))
-    );
+    assert!(use_marker(&mut w, Marker::Stone).contains(&Event::TrialWave(0)));
+    assert!(!w.flags.stone, "primeiro a provação");
+    let events = beat_trial(&mut w);
+    assert!(events.contains(&Event::SwordFound(SwordId::EspinhoDaRainha)));
     assert!(w.flags.stone);
 }
 
@@ -65,29 +76,49 @@ fn the_duelist_gives_a_sword_and_never_returns() {
     let mut w = game(ClassId::Ronin, 1);
     let events = defeat(&mut w, EnemyKind::Duelist);
     assert!(events.contains(&Event::SwordFound(SwordId::LuaPartida)));
-    use_marker(&mut w, Marker::Campfire(0));
-    assert!(!w.enemies.iter().any(|e| e.kind == EnemyKind::Duelist));
+    use_marker(&mut w, Marker::Campfire(2));
+    assert!(
+        !w.enemies
+            .iter()
+            .any(|e| e.kind == EnemyKind::Duelist && e.den.is_none())
+    );
 }
 
 #[test]
-fn all_six_swords_fit_in_one_game() {
-    let mut w = game(ClassId::Ronin, 1);
-    use_marker(&mut w, Marker::Chest(0));
-    use_marker(&mut w, Marker::Chest(1));
+fn the_quest_swords_and_one_of_each_realm_fit_in_one_game() {
+    let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
+    w.choose_starter(SwordId::VentoRaso);
+    for n in 0..2 {
+        use_marker(&mut w, Marker::Chest(n));
+        beat_trial(&mut w);
+    }
     defeat(&mut w, EnemyKind::Duelist);
     w.player.level = 5;
     use_marker(&mut w, Marker::Stone);
+    beat_trial(&mut w);
     w.player.hp = 1000.0;
+    cross(&mut w, Place::Forge);
     defeat(&mut w, EnemyKind::Bragar);
-    for id in SwordId::ALL {
-        assert!(w.player.owned.contains(&id), "{id:?}");
-    }
-    assert_eq!(w.player.owned.len(), 6);
+    cross(&mut w, Place::Palace);
+    defeat(&mut w, EnemyKind::Akane);
+    cross(&mut w, Place::Nest);
+    defeat(&mut w, EnemyKind::Murasaki);
+    let from = |realm: Option<Realm>| {
+        let mine = w.player.owned.iter().filter(|id| id.realm() == realm);
+        mine.count()
+    };
+    assert_eq!(from(None), 5);
+    assert!(
+        Realm::ALL
+            .into_iter()
+            .all(|realm| (1..=4).contains(&from(Some(realm))))
+    );
 }
 
 #[test]
 fn resting_heals_resets_ronin_and_brings_common_enemies_back() {
     let mut w = game(ClassId::Ronin, 1);
+    cross(&mut w, Place::Forest);
     let all = common_enemies(&w);
     defeat(&mut w, EnemyKind::Wolf);
     assert_eq!(common_enemies(&w), all - 1);
@@ -184,10 +215,11 @@ fn a_skeleton_blocks_light_hits_but_not_heavy_ones() {
 #[test]
 fn whoever_loses_the_player_goes_home_and_heals() {
     let mut w = game(ClassId::Ronin, 1);
+    cross(&mut w, Place::Forest);
     let i = w
         .enemies
         .iter()
-        .position(|e| e.kind == EnemyKind::Slime)
+        .position(|e| e.kind == EnemyKind::Slime && e.den.is_none())
         .unwrap();
     let home = w.enemies[i].pos;
     w.player.pos = home + vec2(30.0, 0.0);
@@ -225,4 +257,43 @@ fn villagers_and_the_smith_talk() {
     assert!(use_marker(&mut w, Marker::Smith).contains(&Event::Talk(0)));
     assert!(use_marker(&mut w, Marker::Villager(0)).contains(&Event::Talk(1)));
     assert!(use_marker(&mut w, Marker::Villager(1)).contains(&Event::Talk(2)));
+}
+
+#[test]
+fn a_sign_can_be_read_again_and_again() {
+    let mut w = game(ClassId::Ronin, 1);
+    for n in 0..Marker::SIGNS as u8 {
+        for _ in 0..2 {
+            assert!(use_marker(&mut w, Marker::Sign(n)).contains(&Event::Read(n)));
+        }
+    }
+}
+
+#[test]
+fn a_shrine_gives_one_point_and_only_once() {
+    let mut w = game(ClassId::Ronin, 1);
+    let before = w.player.points;
+    assert!(use_marker(&mut w, Marker::Shrine(1)).contains(&Event::Prayed(true)));
+    assert!(use_marker(&mut w, Marker::Shrine(1)).contains(&Event::Prayed(false)));
+    assert_eq!(w.player.points, before + 1);
+
+    // O ponto e a prece sobrevivem ao jogo salvo, gastos ou não.
+    let mut back = from_text(&to_text(&w), data(), all_lands()).unwrap();
+    assert_eq!(back.player.points, before + 1);
+    assert!(use_marker(&mut back, Marker::Shrine(1)).contains(&Event::Prayed(false)));
+    assert!(back.player.spend_point(Stat::Vigor));
+    assert!(from_text(&to_text(&back), data(), all_lands()).is_ok());
+}
+
+#[test]
+fn a_save_from_before_the_shrines_still_opens() {
+    let w = game(ClassId::Ronin, 1);
+    let text = to_text(&w);
+    let start = text.find("shrines").expect("campo novo no jogo salvo");
+    let end = start + text[start..].find(')').unwrap() + 1;
+    let rest = text[end..].trim_start_matches(',');
+    let old = format!("{}{rest}", &text[..start]);
+    assert!(!old.contains("shrines"));
+    let back = from_text(&old, data(), all_lands()).unwrap();
+    assert_eq!(back.flags.shrines, [false; Marker::SHRINES]);
 }

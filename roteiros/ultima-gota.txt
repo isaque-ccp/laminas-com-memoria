@@ -1,0 +1,82 @@
+# A espada de Akane: gotas, Maré Rubra, golpe final e inventário.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+lugar 32 41
+tudo
+2 direita
+espada 7
+alvo 20 0
+1 pesado
+9
+foto 01-pesado
+4
+foto 02-pesado
+30
+foto 03-gotas
+1 leve
+9
+foto 04-leve-cura
+25
+1 leve
+25
+foto 05-uma-gota
+400
+ferido 40
+espada 7
+lugar 32 41
+2 direita
+alvo 50 0
+alvo 60 22
+alvo 60 -20
+1 tecnica
+13
+foto 06-mare
+9
+foto 07-mare-acerta
+14
+foto 08-mare-longe
+60
+espada 7
+lugar 32 41
+2 baixo
+1 tecnica
+16
+foto 09-mare-para-baixo
+60
+espada 7
+lugar 32 41
+2 direita
+quebrado 26 0
+1 pesado
+18
+foto 10-golpe-final
+60
+menu inventario
+menu cima
+menu cima
+menu cima
+menu cima
+foto 11-inventario
+menu baixo
+foto 12-atributos
+menu volta
+# O mesmo golpe no chão do Jardim
+vai carmesim
+lugar 60 36
+espada 7
+2 direita
+1 pesado
+11
+foto 13-no-jardim
+30
+espada 7
+1 tecnica
+18
+foto 14-mare-no-jardim
+medir 3

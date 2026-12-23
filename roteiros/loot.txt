@@ -1,0 +1,61 @@
+# Amuletos no chão, a segunda página do inventário e as áreas de caça.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+portal
+5
+menu confirma
+5
+menu confirma
+40
+vai floresta
+lugar 164 59
+40
+foto 01-campina-entrada
+lugar 178 53
+20
+foto 02-campina-slimes
+lugar 192 47
+20
+foto 03-campina-lobos
+medir 4
+vai vila
+vai carmesim
+lugar 62 40
+20
+foto 04-bosque-ponte
+lugar 69 46
+20
+foto 05-bosque-fogueira
+lugar 60 52
+20
+foto 06-bosque-lago
+lugar 110 55
+20
+foto 07-bosque-fundo
+medir 4
+lugar 69 46
+cai
+10
+foto 08-cai
+12
+foto 09-chao
+amuletos
+200
+menu inventario
+foto 10-espadas
+menu inventario
+foto 11-amuleto
+menu baixo
+menu baixo
+foto 12-coracao
+menu baixo
+menu baixo
+menu confirma
+foto 13-frasco

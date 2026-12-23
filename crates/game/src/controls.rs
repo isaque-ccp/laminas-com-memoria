@@ -45,11 +45,15 @@ pub fn read_input() -> Input {
     }
 }
 
-/// Lê os comandos de menu do teclado. Durante o jogo, só inventário e pausa.
+/// Lê os comandos de menu do teclado. Durante o jogo, só inventário, mapa e pausa.
 pub fn read_menu(playing: bool) -> Vec<MenuAction> {
     use MenuAction::*;
-    let game: &[(MenuAction, &[KeyCode])] =
-        &[(Inventory, &[KeyCode::Tab]), (Pause, &[KeyCode::Escape])];
+    let game: &[(MenuAction, &[KeyCode])] = &[
+        (Inventory, &[KeyCode::Tab]),
+        (Pause, &[KeyCode::Escape]),
+        (Gear, &[KeyCode::I]),
+        (Map, &[KeyCode::M]),
+    ];
     let menu: &[(MenuAction, &[KeyCode])] = &[
         (Up, &[KeyCode::W, KeyCode::Up]),
         (Down, &[KeyCode::S, KeyCode::Down]),
@@ -61,6 +65,9 @@ pub fn read_menu(playing: bool) -> Vec<MenuAction> {
         ),
         (Back, &[KeyCode::Escape, KeyCode::Backspace]),
         (Inventory, &[KeyCode::Tab]),
+        (Map, &[KeyCode::M]),
+        (Erase, &[KeyCode::X, KeyCode::Delete]),
+        (Filter,&[KeyCode::F]),(Previous,&[KeyCode::Q]),(Next,&[KeyCode::R]),
     ];
     let table = if playing { game } else { menu };
     let pressed = |(_, keys): &&(MenuAction, &[KeyCode])| keys.iter().any(|k| is_key_pressed(*k));
@@ -116,6 +123,7 @@ fn menu_button(button: Button, playing: bool) -> Option<MenuAction> {
     Some(match button {
         Button::Select => MenuAction::Inventory,
         Button::Start => MenuAction::Pause,
+        Button::LeftTrigger2 => MenuAction::Map,
         _ if playing => return None,
         Button::DPadUp => MenuAction::Up,
         Button::DPadDown => MenuAction::Down,
@@ -123,6 +131,10 @@ fn menu_button(button: Button, playing: bool) -> Option<MenuAction> {
         Button::DPadRight => MenuAction::Right,
         Button::South => MenuAction::Confirm,
         Button::East => MenuAction::Back,
+        Button::North => MenuAction::Erase,
+        Button::West=>MenuAction::Filter,
+        Button::LeftTrigger=>MenuAction::Previous,
+        Button::RightTrigger=>MenuAction::Next,
         _ => return None,
     })
 }

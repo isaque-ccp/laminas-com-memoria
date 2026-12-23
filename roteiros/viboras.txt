@@ -1,0 +1,37 @@
+# Os dois inimigos do pântano: a Víbora na água rasa e o Sapo de Esporos.
+menu confirma
+menu confirma
+menu confirma
+tudo
+5
+espada 4
+vai pantano
+lugar 59 28
+60
+foto 01-escondida
+lugar 61 28
+6
+foto 02-surge
+32
+foto 03-bote
+lugar 49 50
+60
+foto 04-agua-rasa
+menu mapa
+5
+foto 05-mapa
+menu volta
+lugar 14 47
+90
+especial sapo 34 0
+40
+foto 06-incha
+22
+foto 07-estoura
+20
+foto 08-poca
+especial vibora 70 20
+25
+foto 09-estocada
+20
+foto 10-estocada-golpe

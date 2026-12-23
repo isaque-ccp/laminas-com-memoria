@@ -107,7 +107,7 @@ fn the_greatsword_transition_breaks_common_enemies_and_wears_the_boss() {
     until_hit(&mut w);
     w.enemies[0].posture = 250.0;
     tap(&mut w, SWAP, 20);
-    assert_eq!(w.enemies[0].posture, 150.0);
+    assert_eq!(w.enemies[0].posture, 142.0);
 }
 
 #[test]

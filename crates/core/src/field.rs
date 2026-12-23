@@ -1,13 +1,16 @@
 //! O que as técnicas deixam no mundo: cortes que voam, o muro, o fio e quem é arrastado.
 
 use crate::combat::{Push, Shape};
-use crate::data::{EnemyKind, SwordId};
+use crate::data::SwordId;
 use crate::enemy::{EnemyState, EntityId};
 use crate::math::{Vec2, ticks};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
-use crate::strike::{Blow, strike, wound};
-use crate::technique::{TechniqueId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED};
-use crate::world::{Echo, Event, World};
+use crate::strike::{Blow, strike, strike_at, wound};
+use crate::technique::{
+    SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, TIDE_DEPTH, TIDE_DRINK, TIDE_HALF,
+    TIDE_MOST, TIDE_RANGE, TIDE_SPEED, TechniqueId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
+};
+use crate::world::{DOSE_POWER, Echo, Event, World};
 
 /// Passos que o Crescente tem para achar a mão de quem o lançou.
 const RETURN_STEPS: f32 = 240.0;
@@ -19,6 +22,11 @@ const SHARD_RADIUS: f32 = 5.0;
 const SHARD_POWER: f32 = 0.8;
 const RETURNED_SPEED: f32 = 4.5;
 const RETURNED_RANGE: f32 = 220.0;
+
+/// Até onde a Presa viva enxerga, quanto vira por passo e quantos passos entre uma mordida e outra.
+const SERPENT_SIGHT: f32 = 170.0;
+const SERPENT_TURN: f32 = 0.17;
+const SERPENT_REST: u32 = 16;
 
 /// Duração do muro e distância dele até quem o ergueu.
 pub const RAMPART_S: f32 = 6.0;
@@ -50,6 +58,10 @@ pub enum WaveKind {
     Shard,
     /// O crescente do duelista, devolvido.
     Returned,
+    /// A Maré Rubra, larga e que cura.
+    Tide,
+    /// A Presa viva, que procura quem morder.
+    Serpent,
 }
 
 /// Algo que voa e corta por onde passa.
@@ -62,17 +74,54 @@ pub struct Wave {
     left: f32,
     hit: Vec<EntityId>,
     blow: Blow,
+    /// Vida que a Maré Rubra já devolveu.
+    drunk: f32,
+    /// Mordidas que a Presa viva já deu, e passos até a próxima.
+    bites: u8,
+    rest: u32,
 }
 
 impl Wave {
     pub(crate) fn returned(pos: Vec2, blow: Blow) -> Self {
+        Wave::new(pos, WaveKind::Returned, RETURNED_RANGE, blow)
+    }
+
+    /// Algo que voa `range` pixels para onde o golpe aponta.
+    fn new(pos: Vec2, kind: WaveKind, range: f32, blow: Blow) -> Self {
         Wave {
             pos,
             dir: blow.dir,
-            kind: WaveKind::Returned,
-            left: RETURNED_RANGE,
+            kind,
+            left: range,
             hit: Vec::new(),
             blow,
+            drunk: 0.0,
+            bites: 0,
+            rest: 0,
+        }
+    }
+
+    /// Se toca um corpo de raio `size` em `at`.
+    fn touches(&self, at: Vec2, size: f32) -> bool {
+        let to = at - self.pos;
+        let radius = match self.kind {
+            WaveKind::Tide => {
+                let ahead = to.dot(self.dir);
+                let aside = (to - self.dir * ahead).length();
+                return ahead.abs() <= TIDE_DEPTH + size && aside <= TIDE_HALF + size;
+            }
+            WaveKind::Shard => SHARD_RADIUS,
+            WaveKind::Serpent => SERPENT_RADIUS,
+            WaveKind::Crescent { .. } | WaveKind::Returned => WAVE_RADIUS,
+        };
+        to.length() <= radius + size
+    }
+
+    /// Se passa por cima de uma poça de raio `radius` em `at`.
+    pub(crate) fn washes(&self, at: Vec2, radius: f32) -> bool {
+        match self.kind {
+            WaveKind::Tide => self.touches(at, radius),
+            _ => (self.pos - at).length() < radius,
         }
     }
 }
@@ -96,14 +145,24 @@ impl World {
     /// O que um golpe solta no primeiro passo do corte. O que voa se afia só quando acerta.
     pub(crate) fn unleash(&mut self, mv: Move, blow: &Blow, events: &mut Vec<Event>) {
         match mv {
-            Move::Technique(TechniqueId::Crescente) => self.waves.push(Wave {
-                pos: self.player.pos,
-                dir: blow.dir,
-                kind: WaveKind::Crescent { back: false },
-                left: WAVE_RANGE,
-                hit: Vec::new(),
-                blow: blow.clone(),
-            }),
+            Move::Technique(TechniqueId::Crescente) => self.waves.push(Wave::new(
+                self.player.pos,
+                WaveKind::Crescent { back: false },
+                WAVE_RANGE,
+                blow.clone(),
+            )),
+            Move::Technique(TechniqueId::MareRubra) => self.waves.push(Wave::new(
+                self.player.pos,
+                WaveKind::Tide,
+                TIDE_RANGE,
+                blow.clone(),
+            )),
+            Move::Technique(TechniqueId::SerpenteViva) => self.waves.push(Wave::new(
+                self.player.pos,
+                WaveKind::Serpent,
+                SERPENT_RANGE,
+                blow.clone(),
+            )),
             Move::Technique(TechniqueId::Tremor) => {
                 self.shatter(blow.dir, events);
                 self.raise_rampart(blow, events);
@@ -117,14 +176,29 @@ impl World {
 
     pub(crate) fn waves_fly(&mut self, events: &mut Vec<Event>) {
         let hand = self.player.pos;
-        let mut landed = Vec::new();
+        let (mut landed, mut drunk) = (Vec::new(), 0.0);
         let player = self.player.clone();
         for wave in &mut self.waves {
-            let (speed, radius) = match wave.kind {
-                WaveKind::Crescent { .. } => (WAVE_SPEED, WAVE_RADIUS),
-                WaveKind::Shard => (SHARD_SPEED, SHARD_RADIUS),
-                WaveKind::Returned => (RETURNED_SPEED, WAVE_RADIUS),
+            let speed = match wave.kind {
+                WaveKind::Crescent { .. } => WAVE_SPEED,
+                WaveKind::Shard => SHARD_SPEED,
+                WaveKind::Returned => RETURNED_SPEED,
+                WaveKind::Tide => TIDE_SPEED,
+                WaveKind::Serpent => SERPENT_SPEED,
             };
+            if wave.kind == WaveKind::Serpent {
+                wave.rest = wave.rest.saturating_sub(1);
+                let seen = self.enemies.iter().filter(|e| e.hp > 0.0 && !e.airborne());
+                let seen = seen.map(|e| e.pos - wave.pos);
+                let prey = seen.min_by(|a, b| a.length().total_cmp(&b.length()));
+                // Depois de morder ela segue reto um pouco, para dar a volta.
+                let prey = prey.filter(|to| wave.rest == 0 && to.length() < SERPENT_SIGHT);
+                if let Some(to) = prey {
+                    let gap = (wave.dir.x * to.y - wave.dir.y * to.x).atan2(wave.dir.dot(to));
+                    wave.dir = wave.dir.turned(gap.clamp(-SERPENT_TURN, SERPENT_TURN));
+                    wave.blow.dir = wave.dir;
+                }
+            }
             if wave.kind == (WaveKind::Crescent { back: true }) {
                 wave.dir = (hand - wave.pos).normalized();
                 wave.blow.dir = wave.dir;
@@ -150,8 +224,13 @@ impl World {
                         wave.left = 0.0;
                     }
                 }
-                WaveKind::Shard | WaveKind::Returned => {
+                WaveKind::Shard | WaveKind::Returned | WaveKind::Tide | WaveKind::Serpent => {
                     if self.map.solid_at(next) {
+                        if wave.kind == WaveKind::Serpent {
+                            // Dá a volta em vez de se quebrar na parede.
+                            (wave.dir, wave.rest) = (wave.dir * -1.0, 0);
+                            continue;
+                        }
                         wave.left = 0.0;
                         continue;
                     }
@@ -159,18 +238,41 @@ impl World {
                 }
             }
             for enemy in &mut self.enemies {
-                let def = self.data.enemy(enemy.kind);
-                let near = (enemy.pos - wave.pos).length() <= radius + def.size;
-                if near && !enemy.airborne() && !wave.hit.contains(&enemy.id) {
-                    wave.hit.push(enemy.id);
-                    if let Some(amount) = strike(enemy, def, &wave.blow.sharpened(&player), events)
-                    {
+                let def = self.data.foe(enemy);
+                // A maré é larga, mas não atravessa paredes pelas pontas.
+                let touch = enemy.touched(def.size, wave.pos, |at, size| {
+                    wave.touches(at, size)
+                        && (wave.kind != WaveKind::Tide || self.map.clear(wave.pos, at))
+                });
+                let free = !enemy.airborne() && !wave.hit.contains(&enemy.id) && wave.rest == 0;
+                if let Some(touch) = touch.filter(|_| free && wave.left > 0.0) {
+                    let blow = wave.blow.sharpened(&player);
+                    if wave.kind == WaveKind::Serpent {
+                        (wave.bites, wave.rest) = (wave.bites + 1, SERPENT_REST);
+                        if wave.bites == SERPENT_BITES {
+                            wave.left = 0.0;
+                        }
+                    } else {
+                        wave.hit.push(enemy.id);
+                    }
+                    if let Some(amount) = strike_at(enemy, def, (touch, &blow), events) {
+                        if wave.kind == WaveKind::Serpent {
+                            let pulse = blow.offshoot(DOSE_POWER, 0.0, 0.0, blow.dir).amount();
+                            enemy.dose(1, pulse, wave.blow.sword);
+                        }
                         landed.push(((enemy.id, amount), wave.blow.sword));
+                        if wave.kind == WaveKind::Tide {
+                            let room = player.max_hp * TIDE_MOST - wave.drunk;
+                            let life = (amount as f32 * TIDE_DRINK).min(room);
+                            wave.drunk += life;
+                            drunk += life;
+                        }
                     }
                 }
             }
         }
         self.waves.retain(|w| w.left > 0.0);
+        self.player.heal(drunk, events);
         for (hit, sword) in landed {
             self.player.landed_hit(true);
             self.pull_thread(&[hit], sword, events);
@@ -204,14 +306,9 @@ impl World {
         for n in 0..SHARDS {
             let from = rampart.blocks[n as usize * rampart.blocks.len() / SHARDS as usize];
             let dir = dir.turned(f32::from(n - SHARDS / 2) * SHARD_SPREAD);
-            self.waves.push(Wave {
-                pos: from,
-                dir,
-                kind: WaveKind::Shard,
-                left: SHARD_RANGE,
-                hit: Vec::new(),
-                blow: rampart.blow.offshoot(SHARD_POWER, 12.0, 10.0, dir),
-            });
+            let blow = rampart.blow.offshoot(SHARD_POWER, 12.0, 10.0, dir);
+            self.waves
+                .push(Wave::new(from, WaveKind::Shard, SHARD_RANGE, blow));
         }
         let pos = rampart.blocks[rampart.blocks.len() / 2];
         events.push(Event::RampartBroken { pos });
@@ -240,7 +337,7 @@ impl World {
         }
     }
 
-    /// O muro segura quem anda. Bragar o derruba ao atacar, e fica aberto.
+    /// O muro segura quem anda. Um chefe o derruba ao atacar, e fica aberto.
     pub(crate) fn hold_rampart(&mut self, events: &mut Vec<Event>) {
         let Some(rampart) = &mut self.rampart else {
             return;
@@ -252,15 +349,13 @@ impl World {
                 if matches!(enemy.state, EnemyState::Return { .. }) || enemy.airborne() {
                     continue;
                 }
-                let def = self.data.enemy(enemy.kind);
+                let def = self.data.foe(enemy);
                 let gap = enemy.pos - *at;
                 let inside = BLOCK_RADIUS + def.size - gap.length();
                 if inside <= 0.0 {
                     continue;
                 }
-                if enemy.kind == EnemyKind::Bragar
-                    && matches!(enemy.state, EnemyState::Strike { .. })
-                {
+                if enemy.kind.boss() && matches!(enemy.state, EnemyState::Strike { .. }) {
                     enemy.stagger(def);
                     fell = Some(*at);
                 }
@@ -365,7 +460,7 @@ impl World {
             let stitches = std::mem::take(&mut enemy.stitches);
             let power = BURST_POWER * f32::from(stitches);
             let pull = blow.offshoot(power, 0.0, BURST_PULL, toward.normalized());
-            let def = self.data.enemy(enemy.kind);
+            let def = self.data.foe(enemy);
             events.push(Event::Burst {
                 pos: enemy.pos,
                 stitches,
@@ -398,11 +493,11 @@ impl World {
         };
         let mut smashed = Vec::new();
         for enemy in &mut self.enemies {
-            let held = attack.hit.contains(&enemy.id) && enemy.kind != EnemyKind::Bragar;
+            let held = attack.hit.contains(&enemy.id) && !enemy.elite();
             if !held {
                 continue;
             }
-            let def = self.data.enemy(enemy.kind);
+            let def = self.data.foe(enemy);
             let goal = self.player.pos + dir * (PLAYER_RADIUS + def.size + 2.0);
             enemy.rooted = 0;
             enemy.shift(def, &self.map, goal - enemy.pos);
@@ -427,7 +522,7 @@ impl World {
         let mut landed = Vec::new();
         for enemy in &mut self.enemies {
             if smashed.contains(&enemy.id) {
-                let def = self.data.enemy(enemy.kind);
+                let def = self.data.foe(enemy);
                 events.push(Event::Smashed { pos: enemy.pos });
                 if let Some(amount) = strike(enemy, def, &blow, events) {
                     landed.push((enemy.id, amount));

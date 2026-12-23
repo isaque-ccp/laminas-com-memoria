@@ -2,14 +2,13 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use laminas_core::data::GameData;
-use laminas_core::map::Map;
+use laminas_core::lands::Lands;
 use laminas_core::save::from_text;
 use laminas_core::world::World;
 use serde::{Deserialize, Serialize};
 
-const FILE: &str = "save.ron";
-const TEMPORARY: &str = "save.ron.tmp";
-const BACKUP: &str = "save.danificado.ron";
+/// Quantos jogos podem ficar guardados ao mesmo tempo.
+pub const SAVES: usize = 3;
 const SETTINGS: &str = "ajustes.ron";
 
 pub enum LoadOutcome {
@@ -28,34 +27,52 @@ pub fn folder() -> PathBuf {
     home.join("Library/Application Support/laminas-com-memoria")
 }
 
-/// Grava em um arquivo temporário e só então troca o antigo, para nunca perder os dois.
-pub fn store(dir: &Path, text: &str) -> io::Result<()> {
-    replace(dir, FILE, TEMPORARY, text)
+/// O começo do nome dos arquivos de cada save. O primeiro mantém o nome de quando só havia um.
+fn stem(slot: usize) -> String {
+    match slot {
+        0 => "save".into(),
+        n => format!("save-{}", n + 1),
+    }
 }
 
-fn replace(dir: &Path, name: &str, temporary: &str, text: &str) -> io::Result<()> {
+fn file(slot: usize) -> String {
+    format!("{}.ron", stem(slot))
+}
+
+/// Tira o save da lista. O arquivo muda de nome em vez de sumir, para dar para voltar atrás.
+pub fn erase(dir: &Path, slot: usize) -> io::Result<()> {
+    let kept = format!("{}.apagado.ron", stem(slot));
+    fs::rename(dir.join(file(slot)), dir.join(kept))
+}
+
+/// Grava em um arquivo temporário e só então troca o antigo, para nunca perder os dois.
+pub fn store(dir: &Path, slot: usize, text: &str) -> io::Result<()> {
+    replace(dir, &file(slot), text)
+}
+
+fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
     fs::create_dir_all(dir)?;
-    let temporary = dir.join(temporary);
+    let temporary = dir.join(format!("{name}.tmp"));
     let mut file = fs::File::create(&temporary)?;
     io::Write::write_all(&mut file, text.as_bytes())?;
     file.sync_all()?;
     fs::rename(temporary, dir.join(name))
 }
 
-pub fn load(dir: &Path, data: &GameData, map: &Map) -> LoadOutcome {
-    let path = dir.join(FILE);
+pub fn load(dir: &Path, slot: usize, data: &GameData, lands: &Lands) -> LoadOutcome {
+    let path = dir.join(file(slot));
     let why = match fs::read(&path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return LoadOutcome::None,
         Err(e) => e.to_string(),
         Ok(bytes) => match String::from_utf8(bytes) {
             Err(_) => "não é um texto".into(),
-            Ok(text) => match from_text(&text, data.clone(), map.clone()) {
+            Ok(text) => match from_text(&text, data.clone(), lands.clone()) {
                 Ok(world) => return LoadOutcome::Loaded(Box::new(world)),
                 Err(problem) => problem.to_string(),
             },
         },
     };
-    let backup = free_backup(dir);
+    let backup = free_backup(dir, slot);
     let copied = fs::copy(&path, &backup).is_ok();
     LoadOutcome::Damaged {
         backup: copied.then_some(backup),
@@ -64,9 +81,10 @@ pub fn load(dir: &Path, data: &GameData, map: &Map) -> LoadOutcome {
 }
 
 /// Um nome de cópia que ainda não existe, para uma cópia nunca apagar outra.
-fn free_backup(dir: &Path) -> PathBuf {
-    let numbered = (2..).map(|n| dir.join(format!("save.danificado-{n}.ron")));
-    std::iter::once(dir.join(BACKUP))
+fn free_backup(dir: &Path, slot: usize) -> PathBuf {
+    let stem = stem(slot);
+    let numbered = (2..).map(|n| dir.join(format!("{stem}.danificado-{n}.ron")));
+    std::iter::once(dir.join(format!("{stem}.danificado.ron")))
         .chain(numbered)
         .find(|path| !path.exists())
         .expect("sempre há um número livre")
@@ -78,6 +96,9 @@ pub struct Settings {
     /// De 0 a 10.
     pub volume: u8,
     pub shake: bool,
+    /// O último save aberto, que "Continuar" abre.
+    #[serde(default)]
+    pub slot: usize,
 }
 
 impl Default for Settings {
@@ -85,6 +106,7 @@ impl Default for Settings {
         Settings {
             volume: 7,
             shake: true,
+            slot: 0,
         }
     }
 }
@@ -96,13 +118,14 @@ impl Settings {
         let read: Settings = ron::from_str(&text).unwrap_or_default();
         Settings {
             volume: read.volume.min(10),
+            slot: read.slot.min(SAVES - 1),
             ..read
         }
     }
 
     pub fn store(&self, dir: &Path) -> io::Result<()> {
         let text = ron::to_string(self).map_err(io::Error::other)?;
-        replace(dir, SETTINGS, "ajustes.ron.tmp", &text)
+        replace(dir, SETTINGS, &text)
     }
 }
 
@@ -129,43 +152,43 @@ mod tests {
         }
     }
 
-    fn game() -> (GameData, Map, String) {
+    fn game() -> (GameData, Lands, String) {
         let root = crate::root();
-        let (data, map) = (
+        let (data, lands) = (
             crate::load_data(&root).unwrap(),
-            crate::load_map(&root).unwrap(),
+            crate::load_lands(&root).unwrap(),
         );
-        let mut world = World::new_game(data.clone(), map.clone(), ClassId::Knight, 1);
+        let mut world = World::new_game(data.clone(), lands.clone(), ClassId::Knight, 1);
         world.choose_starter(SwordId::Agulha);
         let text = to_text(&world);
-        (data, map, text)
+        (data, lands, text)
     }
 
     #[test]
     fn what_is_stored_can_be_loaded() {
         let dir = Folder::new("guardar");
-        let (data, map, text) = game();
-        assert!(matches!(load(&dir.0, &data, &map), LoadOutcome::None));
-        store(&dir.0, &text).unwrap();
-        store(&dir.0, &text).unwrap();
-        let LoadOutcome::Loaded(world) = load(&dir.0, &data, &map) else {
+        let (data, lands, text) = game();
+        assert!(matches!(load(&dir.0, 0, &data, &lands), LoadOutcome::None));
+        store(&dir.0, 0, &text).unwrap();
+        store(&dir.0, 0, &text).unwrap();
+        let LoadOutcome::Loaded(world) = load(&dir.0, 0, &data, &lands) else {
             panic!("deveria abrir")
         };
         assert_eq!(world.player.sword(), Some(SwordId::Agulha));
-        assert!(!dir.0.join(TEMPORARY).exists());
+        assert!(!dir.0.join("save.ron.tmp").exists());
     }
 
     #[test]
     fn a_damaged_file_is_copied_and_never_overwrites_another_copy() {
         let dir = Folder::new("danificado");
-        let (data, map, text) = game();
+        let (data, lands, text) = game();
         for (broken, copy) in [
             (&text.as_bytes()[..40], "save.danificado.ron"),
             (&[0xff, 0xfe, 0x00][..], "save.danificado-2.ron"),
         ] {
             fs::create_dir_all(&dir.0).unwrap();
-            fs::write(dir.0.join(FILE), broken).unwrap();
-            let LoadOutcome::Damaged { backup, .. } = load(&dir.0, &data, &map) else {
+            fs::write(dir.0.join("save.ron"), broken).unwrap();
+            let LoadOutcome::Damaged { backup, .. } = load(&dir.0, 0, &data, &lands) else {
                 panic!("deveria avisar")
             };
             assert_eq!(backup, Some(dir.0.join(copy)));
@@ -176,11 +199,14 @@ mod tests {
     #[test]
     fn if_writing_fails_the_previous_game_stays_whole() {
         let dir = Folder::new("falha");
-        store(&dir.0, "antigo").unwrap();
+        store(&dir.0, 0, "antigo").unwrap();
         // Uma pasta no lugar do temporário faz a gravação falhar.
-        fs::create_dir(dir.0.join(TEMPORARY)).unwrap();
-        assert!(store(&dir.0, "novo").is_err());
-        assert_eq!(fs::read_to_string(dir.0.join(FILE)).unwrap(), "antigo");
+        fs::create_dir(dir.0.join("save.ron.tmp")).unwrap();
+        assert!(store(&dir.0, 0, "novo").is_err());
+        assert_eq!(
+            fs::read_to_string(dir.0.join("save.ron")).unwrap(),
+            "antigo"
+        );
     }
 
     #[test]
@@ -190,6 +216,7 @@ mod tests {
         let quiet = Settings {
             volume: 0,
             shake: false,
+            slot: 2,
         };
         quiet.store(&dir.0).unwrap();
         assert_eq!(Settings::load(&dir.0), quiet);
@@ -197,5 +224,20 @@ mod tests {
         assert_eq!(Settings::load(&dir.0).volume, 10);
         fs::write(dir.0.join(SETTINGS), "???").unwrap();
         assert_eq!(Settings::load(&dir.0), Settings::default());
+    }
+
+    #[test]
+    fn each_save_has_its_own_file_and_erasing_keeps_a_copy() {
+        let dir = Folder::new("tres");
+        let (data, lands, text) = game();
+        let loads = |slot| matches!(load(&dir.0, slot, &data, &lands), LoadOutcome::Loaded(_));
+        store(&dir.0, 0, &text).unwrap();
+        store(&dir.0, 2, &text).unwrap();
+        assert_eq!([0, 1, 2].map(loads), [true, false, true]);
+        erase(&dir.0, 0).unwrap();
+        assert_eq!([0, 1, 2].map(loads), [false, false, true]);
+        let kept = fs::read_to_string(dir.0.join("save.apagado.ron")).unwrap();
+        assert_eq!(kept, text);
+        assert!(erase(&dir.0, 1).is_err(), "não há o que apagar");
     }
 }

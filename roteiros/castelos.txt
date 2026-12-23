@@ -1,0 +1,66 @@
+# Os três castelos, os guardas, os bônus e a escolha na porta do chefe.
+menu confirma
+menu confirma
+menu confirma
+tudo
+5
+espada 2
+vai ruinas
+lugar 125 20
+60
+foto 01-fortaleza
+vai fortaleza
+30
+foto 02-entrada
+lugar 26 60
+60
+foto 03-capangas
+lugar 17 47
+70
+foto 04-vigia
+guardas
+lugar 17 24
+60
+lugar 17 16
+60
+foto 05-bragar
+morre
+200
+foto 06-escolha
+menu baixo
+menu confirma
+60
+foto 07-saiu
+portal
+5
+foto 08-bonus
+menu confirma
+5
+menu confirma
+40
+vai vila
+vai carmesim
+lugar 79 20
+60
+foto 09-palacio
+vai palacio
+30
+foto 10-claustro
+vencida
+100
+foto 11-bonus-akane
+menu confirma
+vai pantano
+30
+vai ninho
+40
+foto 12-ninho
+menu inventario
+menu inventario
+5
+foto 13-conjuntos
+menu volta
+menu mapa
+5
+foto 14-mapa
+menu volta

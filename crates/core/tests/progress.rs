@@ -11,12 +11,19 @@ fn close(a: f32, b: f32) -> bool {
 }
 
 #[test]
-fn each_level_costs_more_until_the_tenth() {
+fn each_level_costs_more_until_the_fortieth() {
     assert_eq!(
-        [1, 2, 3, 9].map(xp_for_next),
-        [Some(50), Some(141), Some(260), Some(1350)]
+        [1, 2, 3, 9, 19, 39].map(xp_for_next),
+        [
+            Some(50),
+            Some(141),
+            Some(260),
+            Some(1350),
+            Some(4141),
+            Some(12178)
+        ]
     );
-    assert_eq!(xp_for_next(10), None);
+    assert_eq!(xp_for_next(40), None);
 }
 
 #[test]
@@ -34,10 +41,10 @@ fn a_big_prize_can_raise_two_levels() {
 }
 
 #[test]
-fn level_ten_is_the_last() {
+fn level_forty_is_the_last() {
     let mut p = arena(SwordId::VentoRaso).player;
-    assert_eq!(p.gain_xp(1_000_000), 9);
-    assert_eq!((p.level, p.xp), (10, 0));
+    assert_eq!(p.gain_xp(1_000_000), 39);
+    assert_eq!((p.level, p.xp), (40, 0));
 }
 
 #[test]
@@ -70,7 +77,7 @@ fn defeating_an_enemy_gives_experience() {
     dummy_of(&mut w, EnemyKind::Skeleton, vec2(16.0, 0.0));
     w.enemies[0].hp = 1.0;
     let events = tap(&mut w, LIGHT, 20);
-    assert_eq!((w.player.level, w.player.xp), (2, 5));
+    assert_eq!((w.player.level, w.player.xp), (2, 20));
     assert!(events.contains(&Event::LevelUp(2)));
 }
 

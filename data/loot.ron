@@ -1,0 +1,47 @@
+// O que os inimigos deixam ao cair.
+// `powers`: a força do amuleto em cada grau, do comum ao celestial. Três iguais viram um do próximo.
+// `charm`: chance de deixar um amuleto. Dentro dela, `rare` e `legendary` incluem também épicos e míticos/celestiais, respectivamente.
+// `likes`: metade dos amuletos deste inimigo é deste tipo. A outra metade é do reino onde ele caiu.
+// `blade`: chance de deixar uma arma do reino e, dentro dela, a de ser rara e a de ser lendária. Fora
+// dos reinos, só caem cópias das espadas que o jogador já tem. Um chefe sempre deixa uma, no mínimo rara.
+// `exclusive`: chance de a arma do chefe ser a exclusiva dele. Na vitória de número `patience` sem ela,
+// ela vem com certeza.
+// `orb`: chance de deixar uma gota de vida, que cura `orb_heal` da vida máxima.
+(
+    orb_heal: 0.10,
+    exclusive: 0.25,
+    patience: 5,
+    charms: [
+        (kind: Fang, name: "Presa rubra", powers: (0.05, 0.07, 0.10, 0.14, 0.18, 0.22, 0.26)),
+        (kind: Shell, name: "Costela antiga", powers: (0.05, 0.07, 0.10, 0.13, 0.16, 0.19, 0.22)),
+        (kind: Heart, name: "Coração de musgo", powers: (12, 18, 26, 35, 45, 56, 68)),
+        (kind: Wind, name: "Pena do vento", powers: (10, 15, 20, 27, 35, 44, 54)),
+        (kind: Thirst, name: "Frasco de sangue", powers: (2, 3, 5, 7, 9, 11, 14)),
+        (kind: Luck, name: "Moeda da sorte", powers: (0.20, 0.30, 0.40, 0.55, 0.70, 0.85, 1.00)),
+        (kind: Ember, name: "Brasa eterna", powers: (0.10, 0.14, 0.18, 0.24, 0.30, 0.37, 0.45)),
+        (kind: Tear, name: "Lágrima carmesim", powers: (0.12, 0.17, 0.22, 0.28, 0.35, 0.43, 0.52)),
+        (kind: Scale, name: "Escama roxa", powers: (0.08, 0.11, 0.14, 0.18, 0.22, 0.26, 0.30)),
+    ],
+    drops: [
+        (kind: Slime, likes: Heart, charm: 0.12, rare: 0.10, legendary: 0.01, orb: 0.18, blade: (0.10, 0.12, 0.01)),
+        (kind: Wolf, likes: Wind, charm: 0.14, rare: 0.12, legendary: 0.01, orb: 0.18, blade: (0.11, 0.14, 0.01)),
+        (kind: Skeleton, likes: Shell, charm: 0.20, rare: 0.16, legendary: 0.02, orb: 0.25, blade: (0.12, 0.18, 0.02)),
+        (kind: Duelist, likes: Fang, charm: 1.00, rare: 0.80, legendary: 0.20, orb: 1.00, blade: (0.40, 0.5, 0.07)),
+        (kind: Bragar, likes: Shell, charm: 1.00, rare: 0.70, legendary: 0.30, orb: 0.00, blade: (1.00, 0.8, 0.2)),
+        (kind: Leech, likes: Thirst, charm: 0.22, rare: 0.20, legendary: 0.03, orb: 0.25, blade: (0.13, 0.16, 0.02)),
+        (kind: Acolyte, likes: Fang, charm: 0.26, rare: 0.22, legendary: 0.04, orb: 0.25, blade: (0.14, 0.18, 0.02)),
+        (kind: Akane, likes: Luck, charm: 1.00, rare: 0.60, legendary: 0.40, orb: 0.00, blade: (1.00, 0.75, 0.25)),
+        (kind: Guard, likes: Ember, charm: 0.24, rare: 0.20, legendary: 0.02, orb: 0.28, blade: (0.13, 0.16, 0.02)),
+        (kind: Scaled, likes: Scale, charm: 0.28, rare: 0.26, legendary: 0.05, orb: 0.28, blade: (0.15, 0.2, 0.03)),
+        (kind: Warden, likes: Shell, charm: 1.00, rare: 1.00, legendary: 0.00, orb: 1.00, blade: (1.00, 0.45, 0.05)),
+        (kind: Bellows, likes: Ember, charm: 1.00, rare: 1.00, legendary: 0.00, orb: 1.00, blade: (1.00, 0.5, 0.06)),
+        (kind: Matron, likes: Thirst, charm: 1.00, rare: 1.00, legendary: 0.00, orb: 1.00, blade: (1.00, 0.45, 0.05)),
+        (kind: HighAcolyte, likes: Tear, charm: 1.00, rare: 0.90, legendary: 0.10, orb: 1.00, blade: (1.00, 0.5, 0.06)),
+        (kind: Apothecary, likes: Scale, charm: 1.00, rare: 0.80, legendary: 0.20, orb: 1.00, blade: (1.00, 0.45, 0.06)),
+        (kind: Captain, likes: Heart, charm: 1.00, rare: 0.70, legendary: 0.30, orb: 1.00, blade: (1.00, 0.5, 0.08)),
+        (kind: Gardener, likes: Scale, charm: 1.00, rare: 0.90, legendary: 0.10, orb: 1.00, blade: (0.45, 0.5, 0.07)),
+        (kind: Viper, likes: Scale, charm: 0.24, rare: 0.22, legendary: 0.04, orb: 0.25, blade: (0.13, 0.18, 0.02)),
+        (kind: Toad, likes: Heart, charm: 0.26, rare: 0.22, legendary: 0.04, orb: 0.28, blade: (0.14, 0.18, 0.02)),
+        (kind: Murasaki, likes: Scale, charm: 1.00, rare: 0.00, legendary: 1.00, orb: 0.00, blade: (1.00, 0.7, 0.3)),
+    ],
+)

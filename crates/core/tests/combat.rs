@@ -8,10 +8,13 @@ use laminas_core::world::{Event, World};
 
 fn arena() -> World {
     let data = GameData::parse(
-        include_str!("../../../data/swords.ron"),
+        include_str!("common/swords.ron"),
         include_str!("../../../data/classes.ron"),
         include_str!("../../../data/enemies.ron"),
         include_str!("../../../data/boss.ron"),
+        include_str!("../../../data/akane.ron"),
+        include_str!("../../../data/murasaki.ron"),
+        include_str!("../../../data/loot.ron"),
     )
     .unwrap();
     let mut w = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);

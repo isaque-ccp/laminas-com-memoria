@@ -1,3 +1,8 @@
+use laminas_core::data::{EnemyKind, SwordId};
+use laminas_core::loot::CharmKind;
+
+use crate::storage;
+
 /// Um comando nos menus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuAction {
@@ -9,44 +14,113 @@ pub enum MenuAction {
     Back,
     Inventory,
     Pause,
+    Map,
+    Filter, Previous, Next, Gear,
+    /// Apagar um save ou reciclar peças.
+    Erase,
 }
 
 /// O que as telas precisam saber para escolher a próxima.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MenuCtx {
+    /// Se existe algum save.
     pub has_save: bool,
+    /// Se o save sob o cursor tem um jogo.
+    pub filled: bool,
     pub cursor: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Title,
-    ConfirmNewGame,
+    /// Os três saves, lado a lado.
+    Saves,
+    ConfirmErase,
     ClassSelect,
     Playing,
     /// O ferreiro oferece as três espadas iniciais.
     Starter,
+    Backpack, ConfirmPieces,
     Inventory,
+    /// A segunda página do inventário.
+    Charms,
+    Workshop,
+    Recycle,
+    Chest(laminas_core::loot::Treasure, u32),
+    Map,
     Paused,
     Dialog(String),
     Victory,
+    /// Os três bônus de um chefe vencido. Só fecha com uma escolha.
+    Boon(EnemyKind),
+    /// De volta à porta do chefe: tentar de novo ou sair do castelo.
+    Door(EnemyKind),
     Quit,
 }
 
 pub const CONTINUE: &str = "Continuar";
 pub const NEW_GAME: &str = "Novo jogo";
+pub const SAVES: &str = "Saves";
 pub const LEAVE: &str = "Sair";
 pub const VOLUME: &str = "Volume";
 pub const SHAKE: &str = "Tremor da tela";
 pub const SAVE_AND_LEAVE: &str = "Salvar e sair";
 pub const PAUSE_ITEMS: [&str; 4] = [CONTINUE, VOLUME, SHAKE, SAVE_AND_LEAVE];
-pub const CONFIRM_ITEMS: [&str; 2] = ["Voltar", "Apagar e começar outro"];
-/// Seis espadas e três atributos.
-pub const INVENTORY_ROWS: usize = 9;
+pub const DOOR_ITEMS: [&str; 2] = ["Enfrentar de novo", "Sair do castelo"];
+pub const CONFIRM_ITEMS: [&str; 2] = ["Voltar", "Apagar"];
+/// As armas no inventário: as da vila e das missões, e uma fila para cada reino, com a do chefe no fim.
+pub const RACK: [SwordId; SwordId::ALL.len()] = [
+    SwordId::VentoRaso,
+    SwordId::QuebraMuro,
+    SwordId::Agulha,
+    SwordId::LuaPartida,
+    SwordId::EspinhoDaRainha,
+    SwordId::FioDaForja,
+    SwordId::Aticador,
+    SwordId::LancaDoPortao,
+    SwordId::Juramento,
+    SwordId::Podadeira,
+    SwordId::FerraoRubro,
+    SwordId::HasteCarmesim,
+    SwordId::UltimaGota,
+    SwordId::LinguaBifida,
+    SwordId::Mandibula,
+    SwordId::CaudaLonga,
+    SwordId::Presa,
+];
+/// Onde cada fila começa e quantas casas ela tem. As três últimas são os atributos.
+pub const SHELVES: [(usize, usize); 7] =
+    [(0, 5), (5, 4), (9, 4), (13, 4), (17, 1), (18, 1), (19, 1)];
+/// As armas e os três atributos.
+pub const INVENTORY_ROWS: usize = RACK.len() + 3;
+
+/// A fila e a casa do cursor no inventário.
+pub fn shelf_of(cursor: usize) -> (usize, usize) {
+    let row = SHELVES.iter().rposition(|(from, _)| *from <= cursor);
+    let row = row.unwrap_or(0);
+    (row, cursor - SHELVES[row].0)
+}
+
+/// Para onde o cursor do inventário vai com uma seta, ou `None` se o comando não é uma.
+pub fn stroll(cursor: usize, action: MenuAction) -> Option<usize> {
+    let (row, col) = shelf_of(cursor);
+    let (from, count) = SHELVES[row];
+    let jump = |row: usize| {
+        let (from, count) = SHELVES[row % SHELVES.len()];
+        from + col.min(count - 1)
+    };
+    Some(match action {
+        MenuAction::Up => jump(row + SHELVES.len() - 1),
+        MenuAction::Down => jump(row + 1),
+        MenuAction::Left => from + (col + count - 1) % count,
+        MenuAction::Right => from + (col + 1) % count,
+        _ => return None,
+    })
+}
 
 pub fn title_items(has_save: bool) -> &'static [&'static str] {
     if has_save {
-        &[CONTINUE, NEW_GAME, LEAVE]
+        &[CONTINUE, SAVES, LEAVE]
     } else {
         &[NEW_GAME, LEAVE]
     }
@@ -62,11 +136,18 @@ impl Screen {
     pub fn rows(&self, has_save: bool) -> usize {
         match self {
             Screen::Title => title_items(has_save).len(),
-            Screen::ConfirmNewGame => CONFIRM_ITEMS.len(),
-            Screen::ClassSelect | Screen::Starter => 3,
+            Screen::Saves => storage::SAVES,
+            Screen::ConfirmErase => CONFIRM_ITEMS.len(),
+            Screen::ClassSelect | Screen::Starter | Screen::Boon(_) => 3,
+            Screen::Door(_) => DOOR_ITEMS.len(),
+            Screen::Backpack=>1, Screen::ConfirmPieces=>2,
             Screen::Inventory => INVENTORY_ROWS,
+            Screen::Charms => CharmKind::ALL.len(),
+            Screen::Workshop => 5,
+            Screen::Recycle => 2,
+            Screen::Chest(..) => 1,
             Screen::Paused => PAUSE_ITEMS.len(),
-            Screen::Playing | Screen::Dialog(_) | Screen::Victory | Screen::Quit => 1,
+            Screen::Playing | Screen::Map | Screen::Dialog(_) | Screen::Victory | Screen::Quit => 1,
         }
     }
 }
@@ -77,23 +158,41 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
     match (screen, action) {
         (Screen::Title, Confirm) => match title_items(ctx.has_save)[ctx.cursor] {
             CONTINUE => Screen::Playing,
-            NEW_GAME if ctx.has_save => Screen::ConfirmNewGame,
+            SAVES => Screen::Saves,
             NEW_GAME => Screen::ClassSelect,
             _ => Screen::Quit,
         },
-        (Screen::ConfirmNewGame, Confirm) if ctx.cursor == 1 => Screen::ClassSelect,
-        (Screen::ConfirmNewGame, Confirm | Back) | (Screen::ClassSelect, Back) => Screen::Title,
+        (Screen::Saves, Confirm) if ctx.filled => Screen::Playing,
+        (Screen::Saves, Confirm) => Screen::ClassSelect,
+        (Screen::Saves, Erase) if ctx.filled => Screen::ConfirmErase,
+        (Screen::ConfirmErase, Confirm | Back) => Screen::Saves,
+        (Screen::ClassSelect, Back) if ctx.has_save => Screen::Saves,
+        (Screen::Saves | Screen::ClassSelect, Back) => Screen::Title,
         (Screen::ClassSelect, Confirm) => Screen::Playing,
-        (Screen::Playing, Inventory) => Screen::Inventory,
+        (Screen::Playing, Inventory) => Screen::Backpack,
+        (Screen::Playing, Gear) | (Screen::Backpack, Map) => Screen::Inventory,
+        (Screen::Backpack, Inventory) => Screen::Charms,
+        (Screen::Backpack, Back|Pause) => Screen::Playing,
+        (Screen::ConfirmPieces, Confirm|Back|Pause) => Screen::Backpack,
         (Screen::Playing, Pause) => Screen::Paused,
+        (Screen::Playing, Map) => Screen::Map,
+        (Screen::Inventory, Inventory) => Screen::Charms,
+        (Screen::Charms, Map) => Screen::Workshop,
+        (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
+        (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
+        (Screen::Chest(..), Confirm | Back) => Screen::Playing,
         (Screen::Paused, Confirm) => match PAUSE_ITEMS[ctx.cursor] {
             CONTINUE => Screen::Playing,
             SAVE_AND_LEAVE => Screen::Title,
             _ => Screen::Paused,
         },
         (Screen::Paused, Back | Pause)
-        | (Screen::Inventory, Back | Inventory | Pause)
+        | (Screen::Inventory, Back | Pause)
+        | (Screen::Map, Back | Map | Pause | Confirm)
+        | (Screen::Charms, Back | Inventory | Pause)
         | (Screen::Starter, Confirm | Back)
+        | (Screen::Boon(_), Confirm)
+        | (Screen::Door(_), Confirm | Back)
         | (Screen::Dialog(_) | Screen::Victory, Confirm | Back) => Screen::Playing,
         _ => screen.clone(),
     }
@@ -104,7 +203,32 @@ mod tests {
     use super::*;
 
     fn at(cursor: usize, has_save: bool) -> MenuCtx {
-        MenuCtx { has_save, cursor }
+        MenuCtx {
+            has_save,
+            filled: has_save,
+            cursor,
+        }
+    }
+
+    #[test]
+    fn the_arrows_reach_every_weapon_and_every_stat() {
+        for id in SwordId::ALL {
+            assert_eq!(RACK.iter().filter(|r| **r == id).count(), 1, "{id:?}");
+        }
+        let mut seen = vec![0];
+        let mut n = 0;
+        while n < seen.len() {
+            use MenuAction::*;
+            for action in [Up, Down, Left, Right] {
+                let to = stroll(seen[n], action).unwrap();
+                if !seen.contains(&to) {
+                    seen.push(to);
+                }
+            }
+            n += 1;
+        }
+        assert_eq!(seen.len(), INVENTORY_ROWS);
+        assert_eq!(stroll(0, MenuAction::Confirm), None);
     }
 
     #[test]
@@ -118,13 +242,22 @@ mod tests {
     }
 
     #[test]
-    fn a_new_game_over_a_saved_one_asks_first() {
-        let asked = next(&Screen::Title, MenuAction::Confirm, &at(1, true));
-        assert_eq!(asked, Screen::ConfirmNewGame);
-        let answer = |cursor| next(&asked, MenuAction::Confirm, &at(cursor, true));
-        assert_eq!(answer(0), Screen::Title, "a primeira opção não apaga nada");
-        assert_eq!(answer(1), Screen::ClassSelect);
-        assert_eq!(next(&asked, MenuAction::Back, &at(1, true)), Screen::Title);
+    fn an_empty_save_starts_a_game_and_a_full_one_opens_it() {
+        let screen = next(&Screen::Title, MenuAction::Confirm, &at(1, true));
+        assert_eq!(screen, Screen::Saves);
+        let empty = MenuCtx {
+            filled: false,
+            ..at(1, true)
+        };
+        let full = at(0, true);
+        let go = |action, ctx| next(&Screen::Saves, action, ctx);
+        assert_eq!(go(MenuAction::Confirm, &full), Screen::Playing);
+        assert_eq!(go(MenuAction::Confirm, &empty), Screen::ClassSelect);
+        assert_eq!(go(MenuAction::Erase, &empty), Screen::Saves);
+        assert_eq!(go(MenuAction::Erase, &full), Screen::ConfirmErase);
+        assert_eq!(go(MenuAction::Back, &empty), Screen::Title);
+        let back = next(&Screen::ClassSelect, MenuAction::Back, &empty);
+        assert_eq!(back, Screen::Saves);
     }
 
     #[test]
@@ -133,9 +266,13 @@ mod tests {
         for screen in [
             Screen::Paused,
             Screen::Inventory,
+            Screen::Charms,
+            Screen::Map,
             Screen::Starter,
             Screen::Dialog("oi".into()),
             Screen::Victory,
+            Screen::Boon(EnemyKind::Bragar),
+            Screen::Door(EnemyKind::Akane),
             Screen::Title,
         ] {
             assert!(!screen.runs_world(), "{screen:?}");
@@ -143,13 +280,35 @@ mod tests {
     }
 
     #[test]
+    fn the_same_key_walks_through_both_inventory_pages() {
+        let mut screen = Screen::Playing;
+        for page in [Screen::Backpack, Screen::Charms, Screen::Playing] {
+            screen = next(&screen, MenuAction::Inventory, &at(0, true));
+            assert_eq!(screen, page);
+        }
+    }
+
+    #[test]
+    fn a_boon_has_to_be_chosen() {
+        let screen = Screen::Boon(EnemyKind::Bragar);
+        for action in [MenuAction::Back, MenuAction::Pause] {
+            assert_eq!(next(&screen, action, &at(0, true)), screen);
+        }
+        let after = next(&screen, MenuAction::Confirm, &at(2, true));
+        assert_eq!(after, Screen::Playing);
+    }
+
+    #[test]
     fn every_screen_over_the_game_can_be_closed() {
         for screen in [
             Screen::Paused,
             Screen::Inventory,
+            Screen::Charms,
+            Screen::Map,
             Screen::Starter,
             Screen::Dialog("oi".into()),
             Screen::Victory,
+            Screen::Door(EnemyKind::Bragar),
         ] {
             let after = next(&screen, MenuAction::Back, &at(0, true));
             assert_eq!(after, Screen::Playing, "{screen:?}");

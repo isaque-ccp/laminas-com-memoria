@@ -1,0 +1,40 @@
+# A luta contra Murasaki. Rode com --treino murasaki.
+30
+foto 01-chegada
+golpe bote
+50
+foto 02-bote-aviso
+22
+foto 03-bote
+golpe descansa
+80
+golpe cuspe
+70
+foto 04-cuspe
+26
+foto 05-globos
+60 direita
+foto 06-pocas
+golpe cerco
+40
+foto 07-cerco-correndo
+66
+foto 08-cerco-fechado
+150
+golpe rabada
+30
+foto 09-rabada
+26
+foto 10-rabada-golpe
+golpe buraco
+45
+foto 11-entra
+60
+foto 12-racha
+30
+foto 13-sai
+golpe pele
+50
+foto 14-troca-de-pele
+60
+foto 15-pele-velha

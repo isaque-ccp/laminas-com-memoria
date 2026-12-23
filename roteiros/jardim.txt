@@ -1,0 +1,53 @@
+# O portal fechado, o portal aberto e o Jardim Carmesim.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+lugar 39 20
+40
+foto 01-caminho
+lugar 39 12
+20
+foto 02-portal-fechado
+24 cima
+1 usa
+foto 03-fala
+menu confirma
+portal
+5
+menu confirma
+5
+menu confirma
+40
+foto 04-portal-aberto
+vai carmesim
+lugar 12 34
+40
+foto 05-entrada
+lugar 58 34
+5
+1 usa
+60
+foto 06-fogueira
+lugar 62 40
+40
+foto 07-lago
+lugar 54 24
+40
+foto 08-oeste
+lugar 79 20
+40
+foto 09-clareira
+lugar 69 45
+60
+foto 10-bosque
+alvo 24 0
+especial esqueleto -30 4
+26
+foto 11-aviso
+medir 6

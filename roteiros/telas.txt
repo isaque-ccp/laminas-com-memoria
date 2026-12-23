@@ -10,8 +10,8 @@ foto 03-abertura
 menu confirma
 30
 foto 04-vila
-# Ferreiro (51, 103) e primeira espada.
-lugar 51 104
+# Ferreiro (29, 33) e primeira espada.
+lugar 30 34
 10
 foto 05-ferreiro
 1 usa
@@ -26,30 +26,33 @@ menu baixo
 foto 08-pausa
 menu volta
 # Moradores, floresta, baús, ponte e cemitério.
-lugar 43 107
+lugar 22 37
 5
 foto 09-moradora
 1 usa
 foto 10-dica
 menu confirma
-lugar 21 79
+vai floresta
+lugar 20 38
 5
 foto 11-bau
 1 usa
 40
 foto 12-espada-encontrada
-lugar 79 44
+lugar 74 30
 5
 foto 13-ponte
-lugar 77 68
+lugar 76 25
 5
 1 usa
 30
 foto 14-fogueira
-lugar 27 56
+vai vila
+vai ruinas
+lugar 26 58
 60
 foto 15-cemiterio
-lugar 35 14
+lugar 35 15
 5
 foto 16-pedra
 tudo
@@ -65,10 +68,12 @@ foto 18-atributos
 menu volta
 5
 foto 19-tudo
-lugar 85 36
+lugar 84 37
 5
 foto 20-ruinas
-lugar 125 15
+guardas
+vai fortaleza
+lugar 17 14
 40
 foto 21-bragar
 80

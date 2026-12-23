@@ -1,18 +1,23 @@
-//! Uma partida inteira, do ferreiro até Bragar, jogada por um robô no mapa de verdade.
+//! Uma partida inteira, jogada por um robô nos mapas de verdade: a Floresta, as Ruínas, o Jardim e
+//! o Pântano, com os três castelos nesta ordem.
 
 mod common;
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 
 use common::*;
-use laminas_core::data::{ClassId, EnemyKind, SwordId};
-use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::boss::{Boss, BossMove};
+use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
+use laminas_core::enemy::{Enemy, EnemyState, EntityId};
 use laminas_core::input::Input;
+use laminas_core::lands::Place;
 use laminas_core::map::{Map, Marker, TILE, tile_of};
 use laminas_core::math::{Vec2, vec2};
 use laminas_core::player::Action;
-use laminas_core::progress::Stat;
+use laminas_core::progress::{MAX_LEVEL, Stat};
 use laminas_core::save::{from_text, to_text};
+use laminas_core::trick::Shot;
 use laminas_core::world::{Event, World};
 
 /// Direção do próximo bloco no caminho mais curto até `to`, ou `None` se já chegou.
@@ -41,30 +46,44 @@ fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Vec2> {
 }
 
 fn walk(w: &World, to: Vec2) -> Input {
+    type Key = (Place, u64, (i32, i32), (i32, i32));
+    thread_local! {
+        static LAST: Cell<Option<(Key, Option<Vec2>)>> = const { Cell::new(None) };
+    }
+    // O caminho só muda quando alguém troca de bloco ou uma grade se mexe.
+    let from = w.player.pos;
+    let key = (w.place, w.steps / 20, tile_of(from), tile_of(to));
+    let kept = LAST.get().filter(|(k, _)| *k == key).map(|(_, next)| next);
+    let next = kept.unwrap_or_else(|| route(&w.map, from, to).map(|way| from + way));
+    LAST.set(Some((key, next)));
     Input {
-        mv: route(&w.map, w.player.pos, to)
-            .unwrap_or(Vec2::ZERO)
-            .normalized(),
+        mv: next.map_or(Vec2::ZERO, |next| next - from).normalized(),
         ..NONE
     }
 }
 
-/// Quem mais incomoda agora: o inimigo acordado mais próximo.
-fn threat(w: &World) -> Option<&Enemy> {
+/// Quem mais incomoda agora: o inimigo à vista mais próximo, menos o que o robô desistiu de alcançar.
+fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
     let from = w.player.pos;
     w.enemies
         .iter()
         .filter(|e| !matches!(e.state, EnemyState::Idle | EnemyState::Return { .. }))
+        .filter(|e| Some(e.id) != shunned)
         .filter(|e| (e.pos - from).length() < 90.0 && w.map.clear(from, e.pos))
         .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))
 }
 
-/// Sai da frente dos avisos e bate nas aberturas. Quem está distraído ignora um terço dos avisos.
+/// Quem está distraído ignora um terço dos avisos.
+fn looks_away(w: &World, distracted: bool) -> bool {
+    distracted && (w.steps / 90).is_multiple_of(3)
+}
+
+/// Sai da frente dos avisos e bate nas aberturas.
 fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
     let to = foe.pos - w.player.pos;
     let aside = vec2(to.y, -to.x).normalized();
     let ready = matches!(w.player.action, Action::Free | Action::Attack(_));
-    let boss = foe.kind == EnemyKind::Bragar;
+    let boss = foe.kind.boss();
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
@@ -75,8 +94,28 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
         foe.state,
         EnemyState::Recover { .. } | EnemyState::Stunned { .. }
     );
-    let missed = distracted && foe.attacking() && (w.steps / 90).is_multiple_of(3);
+    let drinks = |b: &Boss| b.kind == foe.kind && b.move_ == BossMove::Drink;
+    let drinking = w.boss.as_ref().is_some_and(drinks);
+    let missed = foe.attacking() && looks_away(w, distracted);
+    if !looks_away(w, distracted) && ready && !w.player.recently_hurt() {
+        let near = |s: &Shot| (s.pos - w.player.pos).length() < 30.0;
+        if w.shots.iter().any(near) {
+            return Input {
+                mv: aside,
+                dodge: true,
+                ..NONE
+            };
+        }
+    }
     match foe.state {
+        _ if foe.submerged && to.length() < 48.0 => Input {
+            mv: to.normalized() * -1.0,
+            ..NONE
+        },
+        _ if foe.submerged => NONE,
+        // Enquanto ela bebe está aberta, e bater nela é o que quebra a postura.
+        _ if drinking && to.length() < 28.0 => hit,
+        _ if drinking => walk(w, foe.pos),
         _ if missed && to.length() < 28.0 => hit,
         _ if missed => walk(w, foe.pos),
         EnemyState::Windup { left } if left <= 2 && ready => Input {
@@ -109,37 +148,96 @@ struct Journey {
     log: Vec<String>,
 }
 
-/// O próximo lugar a visitar, na ordem em que um jogador curioso iria.
-fn goal(w: &World, boss_level: u32) -> Option<Marker> {
-    if w.player.owned.is_empty() {
-        Some(Marker::Smith)
-    } else if !w.flags.chests[0] {
-        Some(Marker::Chest(0))
-    } else if !w.flags.chests[1] {
-        Some(Marker::Chest(1))
-    } else if w.last_campfire == 0 {
-        Some(Marker::Campfire(1))
-    } else if w.player.level >= 4 && !w.flags.duelist {
-        Some(Marker::Spawn(EnemyKind::Duelist))
-    } else if w.player.level >= 5 && !w.flags.stone {
-        Some(Marker::Stone)
-    } else if w.player.level >= boss_level && w.last_campfire != 2 {
-        Some(Marker::Campfire(2))
-    } else if w.player.level >= boss_level {
-        Some(Marker::Arena)
-    } else {
-        None
+/// Põe na mão a arma que mais machuca por segundo, como faria quem lê o inventário. Fica com as
+/// curtas, que é como o robô sabe lutar.
+fn arm(w: &mut World) {
+    let force = |id: SwordId| {
+        let sword = w.data.sword(id);
+        sword.base / sword.light_s * w.player.edge(id)
+    };
+    let short = |id: &SwordId| w.data.sword(*id).kind != SwordKind::Greatsword;
+    let mine = w.player.owned.iter().copied().filter(short);
+    let best = mine.max_by(|a, b| force(*a).total_cmp(&force(*b)));
+    if let Some(id) = best {
+        w.player.equip(0, id);
     }
 }
 
+/// O próximo lugar a visitar, na ordem em que um jogador curioso iria. `lost` é quantas vezes já
+/// perdeu para o chefe de agora.
+fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
+    use Place::*;
+    let ready = |level: u32| w.player.level >= (level + lost / 2).min(MAX_LEVEL);
+    let vassal = |place: Place, pair: [usize; 2], boss: Option<Marker>| {
+        let left = pair.into_iter().find(|n| !w.flags.vassals[*n]);
+        let next = left.map(|n| Marker::Spawn(EnemyKind::VASSALS[n]));
+        next.or(boss).map(|marker| (place, marker))
+    };
+    // Quem ainda não tem nível treina no mundo feito para ele.
+    let train = |places: [Place; 2], fire: u8| {
+        let away = !places.contains(&w.place);
+        away.then_some((places[0], Marker::Campfire(fire)))
+    };
+    if w.player.owned.is_empty() {
+        Some((Village, Marker::Smith))
+    } else if !w.flags.bragar {
+        if ready(3) && !w.flags.chests[0] {
+            Some((Forest, Marker::Chest(0)))
+        } else if ready(4) && !w.flags.chests[1] {
+            Some((Forest, Marker::Chest(1)))
+        } else if ready(5) && !w.flags.duelist {
+            Some((Ruins, Marker::Spawn(EnemyKind::Duelist)))
+        } else if ready(6) && !w.flags.stone {
+            Some((Ruins, Marker::Stone))
+        } else if ready(10) {
+            vassal(Forge, [0, 1], Some(Marker::Arena))
+        } else if w.player.level < 5 {
+            train([Forest, Forest], 1)
+        } else {
+            train([Ruins, Forge], 2)
+        }
+    } else if !w.flags.akane {
+        if ready(20) {
+            vassal(Palace, [2, 3], Some(Marker::Clearing))
+        } else {
+            train([Crimson, Palace], 3)
+        }
+    } else if ready(30) {
+        vassal(Nest, [4, 5], Some(Marker::Throne))
+    } else {
+        train([Swamp, Nest], 6)
+    }
+}
+
+/// O destino neste mapa: o próprio lugar ou a porta que leva para mais perto dele.
+fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
+    if place == w.place {
+        return w.map.first(marker);
+    }
+    let next = match w.place {
+        here if here == place.outside() => place,
+        here if here.castle() => here.outside(),
+        Place::Village if place.castle() => place.outside(),
+        _ => Place::Village,
+    };
+    let doors = w.map.find(Marker::Exit(next));
+    doors.get(doors.len() / 2).copied()
+}
+
 fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journey {
-    let mut w = World::new_game(data(), world_map(), class, seed);
+    let mut w = World::new_game(data(), all_lands(), class, seed);
     let mut journey = Journey::default();
-    let mut resting = false;
-    for step in 0..90 * 60 * 60 {
+    let (mut resting, mut lost) = (false, 0);
+    // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos
+    // sem sair dele, esquece esse inimigo por vinte.
+    let (mut stood, mut since) = (Vec2::ZERO, 0);
+    let (mut shunned, mut shuns_until) = (None, 0);
+    // Quem está caçando, para não ir e voltar entre dois à mesma distância.
+    let mut prey: Option<EntityId> = None;
+    for step in 0..130 * 60 * 60 {
         // No meio do caminho, sai e volta pelo jogo salvo.
         if step == 8 * 60 * 60 {
-            w = from_text(&to_text(&w), data(), world_map()).unwrap();
+            w = from_text(&to_text(&w), data(), all_lands()).unwrap();
         }
         while w.player.points > 0 {
             let stat = if w.player.points.is_multiple_of(2) {
@@ -149,28 +247,88 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             };
             w.player.spend_point(stat);
         }
+        if (w.player.pos - stood).length() > 72.0 || w.arena_locked {
+            (stood, since) = (w.player.pos, step);
+        } else if step - since > 600 {
+            shunned = threat(&w, None).map(|e| e.id).or(prey);
+            (since, shuns_until, prey) = (step, step + 1200, None);
+        }
+        // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
+        if step >= shuns_until || w.trial.is_some() {
+            shunned = None;
+        }
         let weak = w.player.hp < w.player.max_hp * 0.4;
         resting = (resting || weak) && w.player.hp < w.player.max_hp;
-        let input = if let Some(foe) = threat(&w) {
+        let serpent = w.boss.as_ref().filter(|b| b.kind == EnemyKind::Murasaki);
+        let serpent = serpent.filter(|_| !looks_away(&w, distracted) && w.player.alive());
+        let serpent = serpent.and_then(|boss| {
+            let mut foes = w.enemies.iter();
+            let her = foes.find(|e| e.kind == EnemyKind::Murasaki)?;
+            Some(read_serpent(&w, her, boss))
+        });
+        let input = if let Some(input) = serpent {
+            input
+        } else if let Some(input) = leave_circles(&w).filter(|_| !looks_away(&w, distracted)) {
+            input
+        } else if let Some(foe) = threat(&w, shunned) {
             fight(&w, foe, distracted)
         } else {
             let place = if resting && !w.arena_locked {
                 let from = w.player.pos;
-                let fires = (0..3).map(|n| w.map.first(Marker::Campfire(n)).unwrap());
+                let fires = (0..12).filter_map(|n| w.map.first(Marker::Campfire(n)));
+                let fires = fires.filter(|at| w.map.reachable(from, *at + vec2(0.0, TILE)));
                 fires.min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()))
             } else {
-                goal(&w, 7).and_then(|m| w.map.first(m))
+                // Durante uma provação, só importa quem veio com ela.
+                goal(&w, lost)
+                    .filter(|_| w.trial.is_none())
+                    .and_then(|(place, m)| toward(&w, place, m))
             };
             // Sem destino, procura o inimigo mais próximo para treinar.
             let hunted = || {
                 let from = w.player.pos;
-                let foes = w.enemies.iter().filter(|e| e.kind != EnemyKind::Bragar);
-                foes.map(|e| e.pos)
-                    .min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()))
+                let away = |e: &Enemy| {
+                    let trial = w.trial.as_ref();
+                    trial.is_some_and(|t| (e.pos - t.at).length() > 150.0)
+                };
+                let foes = w
+                    .enemies
+                    .iter()
+                    .filter(|e| !e.elite() || e.kind == EnemyKind::Gardener);
+                let foes = foes.filter(|e| !away(e));
+                let foes: Vec<_> = foes.filter(|e| Some(e.id) != shunned).collect();
+                let far = |e: &&&Enemy| (e.pos - from).length();
+                let same = foes.iter().find(|e| Some(e.id) == prey);
+                // Só caça quem ainda ensina. Quando esses acabam, descansar os traz de volta.
+                let best = match (w.flags.bragar, w.flags.akane) {
+                    (_, true) => EnemyKind::Viper,
+                    (true, _) => EnemyKind::Leech,
+                    _ if w.place == Place::Forest => EnemyKind::Wolf,
+                    _ => EnemyKind::Skeleton,
+                };
+                let teaches = |e: &&&Enemy| {
+                    let level = w.data.enemy(e.kind).level;
+                    level + 7 >= w.player.level || level >= w.data.enemy(best).level
+                };
+                let near = || {
+                    let mut near: Vec<_> = foes.iter().filter(teaches).collect();
+                    near.sort_by(|a, b| far(a).total_cmp(&far(b)));
+                    near.into_iter().find(|e| w.map.reachable(from, e.pos))
+                };
+                let chosen = same.or_else(near)?;
+                prey = Some(chosen.id);
+                Some(chosen.pos)
             };
             match place.or_else(hunted) {
-                Some(to) if (to - w.player.pos).length() < 20.0 => INTERACT,
+                Some(to)
+                    if place.is_some()
+                        && w.nearby().is_some()
+                        && (to - w.player.pos).length() < 20.0 =>
+                {
+                    INTERACT
+                }
                 Some(to) => walk(&w, to),
+                None if w.trial.is_some() => NONE,
                 // Todos caíram: descansar faz os monstros voltarem.
                 None => {
                     resting = true;
@@ -180,15 +338,36 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             }
         };
         for event in w.step(&input) {
+            if matches!(event, Event::BossDefeated | Event::AkaneDefeated) {
+                lost = 0;
+            }
             let what = match event {
                 Event::Talk(0) if w.player.owned.is_empty() => {
                     w.choose_starter(starter);
                     "ferreiro".to_string()
                 }
-                Event::SwordFound(id) => format!("{id:?}"),
+                Event::SwordFound(id) => {
+                    arm(&mut w);
+                    format!("{id:?}")
+                }
+                Event::Armed { blade, .. } => {
+                    while w.player.forge_sword(blade.id).is_some() {}
+                    arm(&mut w);
+                    format!("{:?} {:?}", blade.id, blade.rarity)
+                }
                 Event::LevelUp(n) => format!("nível {n}"),
-                Event::Died => "morte".into(),
+                Event::Died => {
+                    lost += u32::from(w.place.castle());
+                    "morte".into()
+                }
+                Event::TrialWave(n) => format!("onda {n}"),
+                Event::TrialLost => "desistiu".into(),
+                Event::SealBroken { kind } => format!("venceu {kind:?}"),
+                Event::Entered(place) => format!("entrou em {place:?}"),
                 Event::ArenaLocked => "entrou na arena".into(),
+                Event::BossDefeated => "venceu Bragar".into(),
+                Event::AkaneDefeated => "venceu Akane".into(),
+                Event::MurasakiDefeated => "venceu Murasaki".into(),
                 Event::SwordLevel { id, level: 5 } => format!("dominou {id:?}"),
                 _ => continue,
             };
@@ -196,10 +375,23 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
                 .log
                 .push(format!("{:.1} {what}", step as f32 / 3600.0));
         }
-        if w.flags.bragar {
+        if w.flags.murasaki {
             journey.minutes = step as f32 / 3600.0;
             break;
         }
+    }
+    if journey.minutes == 0.0 {
+        let foes = w
+            .enemies
+            .iter()
+            .filter(|e| (e.pos - w.player.pos).length() < 300.0);
+        let foes: Vec<_> = foes
+            .map(|e| (e.kind, e.pos - w.player.pos, e.state))
+            .collect();
+        journey.log.push(format!(
+            "parado em {:?} {:?} {:?}: {foes:?}",
+            w.place, w.player.pos, w.trial
+        ));
     }
     journey.deaths = w.deaths;
     journey.level = w.player.level;
@@ -226,6 +418,7 @@ fn every_class_can_finish_the_whole_game() {
         let journey = run.join().unwrap();
         println!("{class:?}, distraído {distracted}: {journey:?}");
         assert!(journey.minutes > 0.0, "{class:?} não terminou");
-        assert_eq!(journey.swords, 6, "{class:?}");
+        assert!(journey.swords >= 11, "{class:?}: {}", journey.swords);
+        assert!(journey.level >= 30, "{class:?}: nível {}", journey.level);
     }
 }

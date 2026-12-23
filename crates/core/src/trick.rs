@@ -24,15 +24,28 @@ const SLOW_EVERY: u32 = 3;
 
 const SHOT_SPEED: f32 = 2.6;
 const SHOT_RANGE: f32 = 170.0;
+const LANCE_SPEED: f32 = 2.9;
+const LANCE_RANGE: f32 = 210.0;
+/// Quanto as lanças do leque se afastam, em radianos.
+pub(crate) const FAN: f32 = 0.32;
 pub const SHOT_RADIUS: f32 = 8.0;
 /// Parte do dano do duelista que o crescente dele leva.
 const SHOT_POWER: f32 = 0.9;
 
-/// O crescente do duelista em pleno voo.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShotKind {
+    /// O crescente do duelista.
+    Crescent,
+    /// A lança de sangue do Acólito e de Akane.
+    Lance,
+}
+
+/// Algo que voa até o jogador.
 #[derive(Clone, Debug)]
 pub struct Shot {
     pub pos: Vec2,
     pub dir: Vec2,
+    pub kind: ShotKind,
     pub(crate) damage: f32,
     /// Pixels que ainda faltam voar.
     left: f32,
@@ -45,9 +58,28 @@ impl Shot {
         Shot {
             pos,
             dir,
+            kind: ShotKind::Crescent,
             damage: damage * SHOT_POWER,
             left: SHOT_RANGE,
             dodged: false,
+        }
+    }
+
+    pub(crate) fn lance(pos: Vec2, dir: Vec2, damage: f32) -> Self {
+        Shot {
+            pos,
+            dir,
+            kind: ShotKind::Lance,
+            damage,
+            left: LANCE_RANGE,
+            dodged: false,
+        }
+    }
+
+    fn speed(&self) -> f32 {
+        match self.kind {
+            ShotKind::Crescent => SHOT_SPEED,
+            ShotKind::Lance => LANCE_SPEED,
         }
     }
 }
@@ -75,6 +107,7 @@ impl World {
             events.push(Event::PerfectDodge {
                 pos: self.player.pos,
             });
+            self.player.heal(self.player.bonus.veil, events);
         }
     }
 
@@ -83,8 +116,9 @@ impl World {
         let blocks = self.rampart.as_ref().map_or(&[][..], |r| &r.blocks);
         let (mut escaped, mut returned) = (false, Vec::new());
         for shot in &mut self.shots {
-            shot.pos += shot.dir * SHOT_SPEED;
-            shot.left -= SHOT_SPEED;
+            let speed = shot.speed();
+            shot.pos += shot.dir * speed;
+            shot.left -= speed;
             let walled = blocks
                 .iter()
                 .any(|at| (*at - shot.pos).length() < BLOCK_RADIUS + SHOT_RADIUS);

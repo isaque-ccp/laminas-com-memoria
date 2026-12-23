@@ -4,7 +4,7 @@ menu baixo
 menu baixo
 menu confirma
 menu confirma
-lugar 51 104
+lugar 30 34
 2
 1 usa
 menu confirma
@@ -23,13 +23,16 @@ foto 05-memoria
 menu baixo
 foto 06-memoria
 menu volta
-lugar 60 24
+vai ruinas
+lugar 60 36
 40
 foto 07-ruinas
-lugar 125 22
+guardas
+vai fortaleza
+lugar 17 25
 30
 foto 08-portao
-lugar 125 15
+lugar 17 14
 45
 foto 09-bragar
 20 direita

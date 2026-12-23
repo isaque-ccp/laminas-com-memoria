@@ -1,0 +1,123 @@
+# A esquiva de cada espada, no meio do caminho, em dois lados.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+menu volta
+espada 1
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 1-a
+5
+foto 1-b
+5
+foto 1-c
+40
+1 baixo esquerda esquiva
+10
+foto 1-d
+40
+espada 2
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 2-a
+5
+foto 2-b
+5
+foto 2-c
+40
+1 baixo esquerda esquiva
+10
+foto 2-d
+40
+espada 3
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 3-a
+5
+foto 3-b
+5
+foto 3-c
+40
+1 baixo esquerda esquiva
+10
+foto 3-d
+40
+espada 4
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 4-a
+5
+foto 4-b
+5
+foto 4-c
+40
+1 baixo esquerda esquiva
+10
+foto 4-d
+40
+espada 5
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 5-a
+5
+foto 5-b
+5
+foto 5-c
+40
+1 baixo esquerda esquiva
+10
+foto 5-d
+40
+espada 6
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 6-a
+5
+foto 6-b
+5
+foto 6-c
+40
+1 baixo esquerda esquiva
+10
+foto 6-d
+40
+espada 7
+lugar 30 40
+30
+2 direita
+1 direita esquiva
+5
+foto 7-a
+5
+foto 7-b
+5
+foto 7-c
+40
+1 baixo esquerda esquiva
+10
+foto 7-d
+40

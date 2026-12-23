@@ -184,7 +184,7 @@ fn a_returned_crescent_never_hurts_the_player() {
 
 #[test]
 fn bragar_leaps_only_in_the_second_phase_and_shakes_the_ground() {
-    let mut w = game(ClassId::Ronin, 5);
+    let mut w = inside(laminas_core::lands::Place::Forge, ClassId::Ronin, 5);
     w.player.pos = w.map.first(laminas_core::map::Marker::Arena).unwrap() + vec2(0.0, 60.0);
     w.step(&NONE);
     assert!(w.boss.is_some());
@@ -196,11 +196,13 @@ fn bragar_leaps_only_in_the_second_phase_and_shakes_the_ground() {
         let phase = usize::from(step >= 4000);
         let n = w.enemies.iter().position(|e| e.kind == EnemyKind::Bragar);
         let n = n.unwrap();
-        w.enemies[n].hp = [850.0, 300.0][phase];
+        w.enemies[n].hp = [1900.0, 300.0][phase];
         let flying = w.enemies[n].airborne();
         assert!(!flying || w.boss.as_ref().unwrap().move_ == BossMove::Leap);
         for event in w.step(&NONE) {
-            landed[phase] += usize::from(matches!(event, Event::Landed { .. }));
+            // O anel de brasas também levanta poeira, só que menor.
+            let leap = matches!(event, Event::Landed { radius, .. } if radius > 30.0);
+            landed[phase] += usize::from(leap);
         }
     }
     assert_eq!(landed[0], 0);

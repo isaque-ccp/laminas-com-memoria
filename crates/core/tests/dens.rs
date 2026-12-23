@@ -1,0 +1,150 @@
+//! Os covis: o campeão, o baú que ele guarda e a volta dos dois.
+
+mod common;
+
+use common::*;
+use laminas_core::data::{CHAMPION_SIZE, ClassId, EnemyKind, SwordId};
+use laminas_core::dens::Den;
+use laminas_core::lands::{Place, Realm};
+use laminas_core::loot::{CharmKind, Prize};
+use laminas_core::map::Marker;
+use laminas_core::math::vec2;
+use laminas_core::world::{Event, World};
+
+/// Uma partida que acabou de entrar neste mundo.
+fn arrived(place: Place) -> World {
+    inside(place, ClassId::Ronin, 5)
+}
+
+/// Derruba o campeão de um covil.
+fn defeat(w: &mut World, den: u8) -> Vec<Event> {
+    let foe = w.enemies.iter_mut().find(|e| e.den == Some(den));
+    foe.unwrap().hp = 0.0;
+    w.step(&NONE)
+}
+
+#[test]
+fn every_world_has_three_dens_with_one_champion_each() {
+    for place in Place::WORLDS {
+        let w = arrived(place);
+        for den in 0..Marker::DENS as u8 {
+            let at = w.map.first(Marker::Den(den)).unwrap();
+            let mut champions = w.enemies.iter().filter(|e| e.den == Some(den));
+            let champion = champions
+                .next()
+                .unwrap_or_else(|| panic!("{place:?} {den}"));
+            assert!((champion.pos - at).length() < 11.0 * 16.0);
+            assert!(champions.next().is_none());
+            assert_eq!(w.den(den), Den::Guarded);
+            let road = w.map.first(Marker::Exit(Place::Village)).unwrap();
+            assert!(
+                (road - at).length() > 200.0,
+                "{place:?} {den} ao lado do portal"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_champion_is_a_stronger_version_of_an_enemy_of_that_world() {
+    for place in Place::WORLDS {
+        let w = arrived(place);
+        let (_, top) = place.levels().unwrap();
+        for champion in w.enemies.iter().filter(|e| e.den.is_some()) {
+            let (own, common) = (w.data.foe(champion), w.data.enemy(champion.kind));
+            assert_eq!(champion.hp, own.hp);
+            assert!(own.hp > common.hp * 1.3, "{}", own.name);
+            assert!(own.damage > common.damage && own.xp > common.xp);
+            assert!(
+                own.level >= common.level && own.level <= top + 1,
+                "{}",
+                own.name
+            );
+            assert_ne!(own.name, common.name);
+        }
+    }
+    const { assert!(CHAMPION_SIZE > 1.0) };
+}
+
+#[test]
+fn the_chest_only_opens_after_the_champion_falls_and_only_once() {
+    let mut w = arrived(Place::Forest);
+    assert_eq!(use_marker(&mut w, Marker::Den(0)), [Event::DenClosed]);
+    assert!(defeat(&mut w, 0).contains(&Event::DenOpened));
+    assert_eq!((w.den(0), w.den(1)), (Den::Open, Den::Guarded));
+    w.drops.clear();
+    assert!(use_marker(&mut w, Marker::Den(0)).contains(&Event::DenLooted));
+    assert_eq!(w.den(0), Den::Looted);
+    let again = use_marker(&mut w, Marker::Den(0));
+    assert!(!again.contains(&Event::DenLooted) && !again.contains(&Event::DenClosed));
+}
+
+#[test]
+fn resting_or_coming_back_fills_the_den_again() {
+    let mut w = arrived(Place::Forest);
+    defeat(&mut w, 0);
+    use_marker(&mut w, Marker::Den(0));
+    use_marker(&mut w, Marker::Campfire(1));
+    assert_eq!(w.den(0), Den::Guarded);
+    assert!(w.enemies.iter().any(|e| e.den == Some(0)));
+}
+
+/// O que caiu de um baú de covil aberto agora.
+fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
+    defeat(w, den);
+    w.drops.clear();
+    w.player.pos = w.map.first(Marker::Den(den)).unwrap() + vec2(0.0, 16.0);
+    let events = w.step(&INTERACT);
+    let mut blade = armed(&events).first().map(|b| b.id);
+    let mut charm = events.iter().find_map(|e| match e {
+        Event::Looted(charm) => Some(charm.kind),
+        _ => None,
+    });
+    for drop in &w.drops {
+        match drop.prize {
+            Prize::Blade(b) => blade = Some(b.id),
+            Prize::Charm(c) => charm = Some(c.kind),
+            Prize::Orb => {}
+        }
+    }
+    (
+        blade.expect("falta a arma"),
+        charm.expect("falta o amuleto"),
+    )
+}
+
+#[test]
+fn each_chest_gives_a_weapon_and_a_charm_of_its_realm() {
+    for (place, realm) in [
+        (Place::Ruins, Realm::Forge),
+        (Place::Crimson, Realm::Blood),
+        (Place::Swamp, Realm::Venom),
+    ] {
+        for den in 0..3 {
+            let mut w = arrived(place);
+            let (blade, charm) = prizes(&mut w, den);
+            assert_eq!(blade.realm(), Some(realm), "{place:?}");
+            assert!(!blade.exclusive(), "a arma do chefe só cai dele: {blade:?}");
+            assert!(CharmKind::of(realm).any(|kind| kind == charm), "{charm:?}");
+        }
+    }
+    // Na Floresta, a arma é cópia de uma que o jogador já tem: as outras são de missões.
+    let (blade, _) = prizes(&mut arrived(Place::Forest), 1);
+    assert_eq!(blade, SwordId::VentoRaso);
+}
+
+#[test]
+fn the_duelist_of_a_den_is_not_the_one_of_the_quest() {
+    let mut w = arrived(Place::Ruins);
+    let den = w
+        .enemies
+        .iter()
+        .find(|e| e.kind == EnemyKind::Duelist && e.den.is_some());
+    let den = den.unwrap().den.unwrap();
+    let events = defeat(&mut w, den);
+    assert!(events.contains(&Event::DenOpened));
+    assert!(!w.flags.duelist && !w.player.owned.contains(&SwordId::LuaPartida));
+    use_marker(&mut w, Marker::Campfire(2));
+    let duelists = w.enemies.iter().filter(|e| e.kind == EnemyKind::Duelist);
+    assert_eq!(duelists.count(), 2);
+}

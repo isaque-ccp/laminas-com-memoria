@@ -1,0 +1,12 @@
+# A lua de Akane. Rode com --treino.
+200
+40 cima
+golpe lua
+30
+foto 01-aviso
+22
+foto 02-primeira-roda
+30
+foto 03-segunda-roda
+30
+foto 04-terceira-roda

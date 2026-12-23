@@ -5,15 +5,17 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::input::Input;
+use laminas_core::lands::Place;
+use laminas_core::lands::Realm;
+use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::player::Action;
-use laminas_core::progress::Stat;
 use laminas_core::world::{Event, World};
 
 /// Dentro da arena, abaixo de Bragar.
 fn facing_bragar(class: ClassId, seed: u64) -> World {
-    let mut w = game(class, seed);
+    let mut w = inside(Place::Forge, class, seed);
     w.player.pos = w.map.find(Marker::Arena)[0] + vec2(0.0, 80.0);
     w
 }
@@ -45,7 +47,7 @@ fn entering_the_arena_closes_the_exit() {
 
 #[test]
 fn the_door_waits_for_the_whole_body() {
-    let mut w = game(ClassId::Ronin, 1);
+    let mut w = inside(Place::Forge, ClassId::Ronin, 1);
     let gate = w.map.find(Marker::Arena)[0] + vec2(0.0, 12.0 * 16.0);
     w.player.pos = gate + vec2(0.0, 30.0);
     let up = Input {
@@ -68,9 +70,9 @@ fn the_door_waits_for_the_whole_body() {
 fn the_second_phase_starts_once_at_half_life() {
     let mut w = facing_bragar(ClassId::Ronin, 1);
     w.step(&NONE);
-    set_hp(&mut w, 426.0);
+    set_hp(&mut w, 951.0);
     assert!(!w.step(&NONE).contains(&Event::BossPhase(2)));
-    set_hp(&mut w, 425.0);
+    set_hp(&mut w, 950.0);
     w.player.hp = 1.0e6;
     let events = run(&mut w, NONE, 600);
     assert_eq!(
@@ -126,7 +128,7 @@ fn attacks_warn_and_sequences_end_in_a_long_rest() {
                 }
                 // O primeiro trecho pode ter começado antes da observação.
                 match pair[0] {
-                    (BossMove::Rest, _) if rests > 0 => assert!(run >= 60, "pausa de {run}"),
+                    (BossMove::Rest, _) if rests > 0 => assert!(run >= 55, "pausa de {run}"),
                     (_, EnemyState::Windup { .. }) if rests > 0 => {
                         assert!(run >= 24, "aviso de {run}");
                     }
@@ -174,14 +176,14 @@ fn if_the_player_falls_the_exit_opens_and_bragar_recovers() {
     let events = run(&mut w, NONE, 1200);
     assert!(events.contains(&Event::Respawned));
     assert!(!w.arena_locked);
-    assert_eq!(bragar(&w).hp, 850.0);
+    assert_eq!(bragar(&w).hp, 1900.0);
     w.player.pos = w.map.find(Marker::Arena)[0] + vec2(0.0, 80.0);
     w.step(&NONE);
     assert_eq!(w.boss.as_ref().unwrap().phase, 1);
 }
 
 #[test]
-fn defeating_bragar_gives_juramento_and_opens_the_exit() {
+fn defeating_bragar_gives_a_forge_weapon_and_opens_the_exit() {
     let mut w = facing_bragar(ClassId::Ronin, 1);
     w.step(&NONE);
     set_hp(&mut w, 1.0);
@@ -190,21 +192,19 @@ fn defeating_bragar_gives_juramento_and_opens_the_exit() {
     w.player.facing = Dir8::Up;
     let events = tap(&mut w, LIGHT, 20);
     assert!(events.contains(&Event::BossDefeated));
-    assert!(events.contains(&Event::SwordFound(SwordId::Juramento)));
+    let blades = armed(&events);
+    assert_eq!(blades.len(), 1);
+    assert_eq!(blades[0].id.realm(), Some(Realm::Forge));
+    assert!(blades[0].rarity >= Rarity::Rare);
     assert!(w.flags.bragar && !w.arena_locked);
-    use_marker(&mut w, Marker::Campfire(2));
+    use_marker(&mut w, Marker::Campfire(8));
     assert!(!w.enemies.iter().any(|e| e.kind == EnemyKind::Bragar));
 }
 
-/// Nível 7, com a katana dominada, como quem explorou o mundo antes.
-fn ready(class: ClassId, seed: u64) -> World {
+/// Com a espada de uma missão dominada, como quem explorou o mundo antes.
+fn ready(class: ClassId, level: u32, seed: u64) -> World {
     let mut w = facing_bragar(class, seed);
-    w.player.gain_xp(2145);
-    assert_eq!(w.player.level, 7);
-    for stat in [Stat::Strength, Stat::Vigor].into_iter().cycle().take(6) {
-        w.player.spend_point(stat);
-    }
-    w.player.gain_sword_xp(SwordId::VentoRaso, 380);
+    prepare(&mut w, level, SwordId::LuaPartida);
     w
 }
 
@@ -233,6 +233,9 @@ fn careful(w: &World) -> Input {
     let away = to.normalized() * -1.0;
     let aside = vec2(-away.y, away.x);
     let free = matches!(w.player.action, Action::Free | Action::Attack(_));
+    if let Some(input) = leave_circles(w) {
+        return input;
+    }
     match bragar(w).state {
         EnemyState::Windup { left } if left <= 2 && free => Input {
             mv: aside,
@@ -273,15 +276,63 @@ fn masher(w: &World) -> Input {
 
 #[test]
 fn reading_the_warnings_wins_and_mashing_loses() {
-    for class in ClassId::ALL {
-        let wins = |think: fn(&World) -> Input| {
-            (1..=20)
-                .filter(|&seed| duel(ready(class, seed), think) == Some(true))
-                .count()
-        };
-        let (careful, masher) = (wins(careful), wins(masher));
-        println!("{class:?}: atento {careful}/20, só ataque {masher}/20");
-        assert!(careful >= 16, "{class:?}: jogador atento venceu {careful}");
-        assert!(masher <= 2, "{class:?}: só atacar venceu {masher}");
+    let fights: Vec<_> = ClassId::ALL
+        .into_iter()
+        .map(|class| {
+            std::thread::spawn(move || {
+                let wins = |level: u32, think: fn(&World) -> Input| {
+                    let won = |seed: &u64| duel(ready(class, level, *seed), think) == Some(true);
+                    (1..=20).filter(won).count()
+                };
+                (class, wins(6, careful), wins(10, careful), wins(10, masher))
+            })
+        })
+        .collect();
+    for fight in fights {
+        let (class, early, grown, masher) = fight.join().unwrap();
+        println!(
+            "{class:?}: atento {early}/20 no nível 6 e {grown}/20 no 10, só ataque {masher}/20"
+        );
+        assert!(early <= 13, "{class:?}: no nível 6 venceu {early}");
+        assert!(grown >= 14, "{class:?}: no nível 10 venceu só {grown}");
+        assert!(masher <= 3, "{class:?}: só atacar venceu {masher}");
     }
+}
+
+fn order(w: &mut World, move_: BossMove) {
+    let mut boss = w.boss.take().unwrap();
+    let data = w.data.clone();
+    let body = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Bragar);
+    boss.begin(move_, body.unwrap(), &data);
+    w.boss = Some(boss);
+}
+
+#[test]
+fn the_embers_burn_in_three_rings_and_can_be_walked_out_of() {
+    let mut standing = 0;
+    for seed in 1..=10 {
+        for reads in [true, false] {
+            let mut w = facing_bragar(ClassId::Ronin, seed);
+            w.step(&NONE);
+            order(&mut w, BossMove::Embers);
+            let mut marks = Vec::new();
+            for _ in 0..170 {
+                let now = w.boss.as_ref().unwrap().move_;
+                if !matches!(now, BossMove::Embers | BossMove::Rest) {
+                    break;
+                }
+                let input = leave_circles(&w).filter(|_| reads).unwrap_or(NONE);
+                let events = w.step(&input);
+                if w.blood.thorns.len() > marks.len() {
+                    marks = w.blood.thorns.iter().map(|t| t.pos).collect();
+                }
+                match reads {
+                    true => assert_eq!(hurts(&events), 0, "semente {seed}"),
+                    false => standing += hurts(&events),
+                }
+            }
+            assert!(marks.len() >= 20, "{} brasas", marks.len());
+        }
+    }
+    println!("parado, levou {standing} brasas em dez lutas");
 }

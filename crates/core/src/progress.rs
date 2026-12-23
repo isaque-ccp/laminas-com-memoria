@@ -2,7 +2,7 @@ use crate::data::{ClassId, SwordId};
 use crate::player::Player;
 use crate::technique::TechniqueId;
 
-pub const MAX_LEVEL: u32 = 10;
+pub const MAX_LEVEL: u32 = 40;
 pub const MAX_SWORD_LEVEL: u32 = 5;
 /// Custo de cada nível da espada, a partir do primeiro.
 const SWORD_COSTS: [u32; 4] = [60, 120, 200, 300];
@@ -16,6 +16,18 @@ pub const MAX_IMPACTS: u8 = 3;
 /// Experiência para sair do nível, ou `None` no último.
 pub fn xp_for_next(level: u32) -> Option<u32> {
     (level < MAX_LEVEL).then(|| (50.0 * (level as f32).powf(1.5)).round() as u32)
+}
+
+/// Quantos níveis acima de um inimigo o jogador ainda aprende tudo, e quanto perde em cada um depois.
+const LESSON_GAP: u32 = 5;
+const LESSON_LOSS: f32 = 0.12;
+const LEAST_LESSON: f32 = 0.10;
+
+/// Quanto um inimigo do nível `foe` ensina a quem está no nível `mine`.
+pub fn lesson(xp: u32, foe: u32, mine: u32) -> u32 {
+    let above = mine.saturating_sub(foe + LESSON_GAP);
+    let part = (1.0 - LESSON_LOSS * above as f32).max(LEAST_LESSON);
+    (xp as f32 * part).round() as u32
 }
 
 /// Experiência para a espada sair do nível, ou `None` se já está dominada.
@@ -122,9 +134,15 @@ impl Player {
         self.memory(id).level == MAX_SWORD_LEVEL
     }
 
+    /// Se domina alguma das espadas que têm esta técnica.
+    pub fn learned(&self, technique: TechniqueId) -> bool {
+        let mut swords = SwordId::ALL.into_iter();
+        swords.any(|id| TechniqueId::of(id) == technique && self.mastered(id))
+    }
+
     /// Fixa uma técnica já aprendida, ou volta a usar a da espada na mão com `None`.
     pub fn pin_technique(&mut self, technique: Option<TechniqueId>) -> bool {
-        if technique.is_some_and(|t| !self.mastered(t.sword())) {
+        if technique.is_some_and(|t| !self.learned(t)) {
             return false;
         }
         self.pinned = technique;

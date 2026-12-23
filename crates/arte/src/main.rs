@@ -1,15 +1,24 @@
 //! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
+mod bog;
+mod castles;
+mod crimson;
+mod farewell;
 mod figure;
 mod foes;
 mod font;
 mod gleam;
 mod ink;
 mod land;
+mod logo;
+mod loot;
+mod pins;
 mod scenes;
+mod serpent;
 mod souls;
 mod sounds;
 mod sprites;
+mod venom;
 
 use std::path::Path;
 use std::process::ExitCode;

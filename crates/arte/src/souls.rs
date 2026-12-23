@@ -170,6 +170,18 @@ fn drop_icon() -> Sheet {
     s.outlined(BLOOD.0[0])
 }
 
+/// Uma gota grande, com brilho: o que a Última Gota ainda tem a devolver.
+fn blood_icon() -> Sheet {
+    let mut s = Sheet::new(32, 32);
+    let mut p = Part::of(&s);
+    p.poly(&[(16.0, 4.0), (22.6, 16.0), (9.4, 16.0)], BLOOD, 2);
+    p.ball((16.0, 19.0), (7.4, 7.4), BLOOD);
+    p.inside();
+    p.disc((13.2, 17.0), (1.8, 2.8), BLOOD, 4);
+    s.lay(&p);
+    s.outlined(INK)
+}
+
 fn shard_icon() -> Sheet {
     let mut s = Sheet::new(32, 32);
     let mut p = Part::of(&s);
@@ -233,8 +245,29 @@ fn alarm_icon() -> Sheet {
     s.outlined(VIOLET.0[0]).outlined(INK)
 }
 
+/// Uma presa curva com uma gota verde na ponta: uma dose do veneno.
+fn fang_icon() -> Sheet {
+    const GREEN: Ramp = Ramp([0x1f5a3a, 0x3f9a50, 0x8fe85a, 0xd2ff8a, 0xffffff]);
+    let mut s = Sheet::new(32, 32);
+    let mut p = Part::of(&s);
+    p.trail(
+        &[(12.0, 6.0), (17.0, 9.0), (19.0, 14.0), (17.5, 19.0)],
+        4.4,
+        1.0,
+        BONE,
+    );
+    s.lay(&p);
+    let mut p = Part::of(&s);
+    p.poly(&[(17.0, 17.0), (20.5, 23.0), (13.5, 23.0)], GREEN, 2);
+    p.ball((17.0, 24.0), (4.0, 3.8), GREEN);
+    s.lay(&p);
+    s.dot(15, 23, 0xffffff);
+    s.outlined(INK)
+}
+
 /// Ícones de 32×32: quatro luas, e depois cheio e vazio de rosa, vento, pedra e agulha; escudo do
-/// juramento, gota, estilhaço, pétala e o aviso dos ataques especiais.
+/// juramento, gota, estilhaço, pétala e o aviso dos ataques especiais. No fim, a gota grande e a
+/// presa, cheias e vazias.
 pub fn souls() -> Sheet {
     let mut frames: Vec<Sheet> = (0..4).map(moon).collect();
     for full in [rose_icon(), wind_icon(), block_icon(), needle_icon()] {
@@ -243,6 +276,10 @@ pub fn souls() -> Sheet {
     }
     frames.extend([oath_icon(), drop_icon(), shard_icon(), petal_icon()]);
     frames.push(alarm_icon());
+    for full in [blood_icon(), fang_icon()] {
+        let empty = dimmed(&full);
+        frames.extend([full, empty]);
+    }
     Sheet::grid(&frames, frames.len())
 }
 
@@ -371,6 +408,8 @@ pub fn works() -> Sheet {
     Sheet::grid(&frames, frames.len())
 }
 
+const GREEN: Ramp = Ramp([0x1f5a3a, 0x3f9a50, 0x8fe85a, 0xd2ff8a, 0xffffff]);
+
 /// Põe no rastro do corte a marca de cada espada. `along` anda pela curva, de 0 a 1.
 pub fn adorn(s: &mut Sheet, sword: usize, step: usize, (from, to): (f32, f32), wide: f32) {
     let place = |along: f32, r: f32| {
@@ -442,8 +481,8 @@ pub fn adorn(s: &mut Sheet, sword: usize, step: usize, (from, to): (f32, f32), w
                 s.lay_soft(&p);
             }
         }
-        // Juramento: línguas de fogo atrás do corte.
-        5 => {
+        // Juramento e as armas da Forja: línguas de fogo atrás do corte.
+        5 | 8..=10 => {
             for k in 0..14 {
                 let along = 0.06 + k as f32 / 14.0 * 0.9;
                 let long = (5.0 + chance(k, 60 + step as i32) * 9.0) * life;
@@ -458,6 +497,32 @@ pub fn adorn(s: &mut Sheet, sword: usize, step: usize, (from, to): (f32, f32), w
                 }
             }
         }
+        // Última Gota e as do Sangue: gotas que escapam da lâmina e escorrem para trás.
+        6 | 11..=13 => {
+            for k in 0..10 {
+                let along = 0.08 + chance(k, 80) * 0.86;
+                let r = 46.0 - wide - chance(k, 81 + step as i32) * 9.0;
+                let size = (1.2 + chance(k, 82) * 1.8) * (0.5 + life * 0.5);
+                let mut p = Part::of(s);
+                let (tail, head) = (place(along - 0.07, r - 1.0), place(along, r));
+                p.limb(tail, size * 0.3, head, size, BLOOD);
+                s.lay(&p);
+                s.dot(head.0 as i32, head.1 as i32, 0xffd6d8);
+            }
+        }
+        // As do Veneno: bolhas que sobem do corte.
+        14..=16 => {
+            for k in 0..9 {
+                let along = 0.10 + chance(k, 90) * 0.84;
+                let r = 45.0 - wide * 0.7 - chance(k, 91 + step as i32) * 12.0;
+                let size = (1.4 + chance(k, 92) * 1.8) * (0.4 + life * 0.6);
+                let mut p = Part::of(s);
+                let at = place(along, r);
+                p.ball(at, (size, size), GREEN);
+                s.lay(&p);
+                s.dot(at.0 as i32, at.1 as i32 - 1, 0xffffff);
+            }
+        }
         _ => {}
     }
 }
@@ -465,6 +530,33 @@ pub fn adorn(s: &mut Sheet, sword: usize, step: usize, (from, to): (f32, f32), w
 /// O mesmo para as estocadas: linha de costura na Agulha e pétalas na Espinho.
 pub fn adorn_thrust(s: &mut Sheet, sword: usize, from: f32, to: f32) {
     match sword {
+        // Forja: faíscas que correm na frente da ponta.
+        5 | 8..=10 => {
+            for k in 0..12 {
+                let x = from + (to - from) * (k as f32 + chance(k, 8)) / 12.0;
+                let y = 48.0 + (chance(k, 9) - 0.5) * 28.0;
+                for d in 0..(2 + k % 4) {
+                    let rgb = if d < 2 { 0xffe27a } else { 0xff7a2e };
+                    s.dot(x as i32 - d, y as i32, rgb);
+                }
+            }
+        }
+        // Veneno e Sangue: gotas que escorrem da ponta.
+        6 | 7 | 11..=16 => {
+            let ramp = if sword == 6 || sword < 14 && sword != 7 {
+                BLOOD
+            } else {
+                GREEN
+            };
+            for k in 0..8 {
+                let x = from + (to - from) * (k as f32 + chance(k, 5)) / 8.0;
+                let y = 48.0 + (chance(k, 6) - 0.5) * 30.0;
+                let size = 1.2 + chance(k, 7) * 1.8;
+                let mut p = Part::of(s);
+                p.limb((x - 5.0, y), size * 0.3, (x, y), size, ramp);
+                s.lay(&p);
+            }
+        }
         2 => {
             for i in 0..((to - from) * 3.0) as i32 {
                 let x = from + i as f32 / 3.0;

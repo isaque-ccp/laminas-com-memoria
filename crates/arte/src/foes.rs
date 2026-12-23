@@ -381,20 +381,20 @@ pub fn wolf() -> Sheet {
 }
 
 #[derive(Clone, Copy)]
-struct Stance {
-    down: f32,
-    lean: f32,
-    feet: [Point; 2],
+pub struct Stance {
+    pub down: f32,
+    pub lean: f32,
+    pub feet: [Point; 2],
     /// Mão da arma, ângulo da lâmina e a outra mão.
-    hand: Point,
-    angle: f32,
-    other: Point,
-    shield: bool,
-    wind: f32,
+    pub hand: Point,
+    pub angle: f32,
+    pub other: Point,
+    pub shield: bool,
+    pub wind: f32,
 }
 
 /// 4 parado, 4 andando, guarda, preparo, golpe e atordoado.
-fn warrior_stances() -> Vec<Stance> {
+pub fn warrior_stances() -> Vec<Stance> {
     let rest = Stance {
         down: 0.0,
         lean: 0.0,
@@ -768,18 +768,27 @@ pub fn duelist() -> Sheet {
     Sheet::grid(&frames, frames.len())
 }
 
-const BIG: usize = 192;
+pub(crate) const BIG: usize = 192;
 
 #[derive(Clone, Copy)]
-struct Lord {
-    down: f32,
-    lean: f32,
-    feet: [Point; 2],
-    hands: [Point; 2],
-    angle: f32,
-    wind: f32,
-    mouth: bool,
-    dazed: bool,
+pub(crate) struct Lord {
+    pub down: f32,
+    pub lean: f32,
+    pub feet: [Point; 2],
+    pub hands: [Point; 2],
+    pub angle: f32,
+    pub wind: f32,
+    pub mouth: bool,
+    pub dazed: bool,
+    pub shows: Shows,
+}
+
+/// O que entra no desenho de Bragar. Na queda, o corpo queima e a espada fica.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Shows {
+    All,
+    Body,
+    Sword,
 }
 
 /// Mestre Bragar: general de armadura vermelha, elmo de lua dourada e a espada Juramento.
@@ -794,6 +803,7 @@ pub fn bragar() -> Sheet {
         wind: 0.0,
         mouth: false,
         dazed: false,
+        shows: Shows::All,
     };
     let mut poses = Vec::new();
     for i in 0..4 {
@@ -888,7 +898,7 @@ pub fn bragar() -> Sheet {
     Sheet::grid(&frames, 5)
 }
 
-fn lord(s: &Lord) -> Sheet {
+pub(crate) fn lord(s: &Lord) -> Sheet {
     const C: f32 = BIG as f32 / 2.0;
     const FLOOR: f32 = 146.0;
     let part = || Part::new(BIG, BIG);
@@ -1105,6 +1115,16 @@ fn lord(s: &Lord) -> Sheet {
         );
         out.lay(&p);
     };
+    if s.shows == Shows::Sword {
+        let mut alone = Sheet::new(BIG, BIG);
+        sword(&mut alone);
+        return alone.outlined(INK);
+    }
+    let sword = |out: &mut Sheet| {
+        if s.shows == Shows::All {
+            sword(out);
+        }
+    };
     let raised = s.hands[0].1 < 80.0;
     if raised {
         sword(&mut out);
@@ -1315,8 +1335,200 @@ pub fn swords() -> Sheet {
         katana(48.0, NAVY, WISP, STEEL),
         rapier(PINK, LEAF, CLOTH),
         great(RED, AUTUMN, STEEL, GOLD),
+        katana(
+            41.0,
+            NAVY,
+            Ramp([0x4a0a1e, 0x8c1434, 0xcc2a4a, 0xff8d9c, 0xfff0ee]),
+            GOLD,
+        ),
+        crate::serpent::sword(),
+        // Forja: aço que ainda está quente.
+        katana(45.0, IRON, HOT, STEEL),
+        rapier(IRON, LEATHER, HOT),
+        lance(LEATHER, STEEL, HOT, Head::Gate),
+        // Sangue: lâminas de jardim.
+        hooked(NAVY, GARNET, GOLD),
+        rapier(GARNET, NAVY, PINK),
+        lance(NAVY, GARNET, GOLD, Head::Crescent),
+        // Veneno: osso, escama e roxo.
+        forked(MOSS, VIOLET, BRASS),
+        jaw(MOSS, FANG, VIOLET),
+        lance(VIOLET, FANG, MOSS, Head::Tail),
     ];
     Sheet::grid(&frames, 1)
+}
+
+const HOT: Ramp = Ramp([0x5a1a14, 0xb03a1c, 0xf0782a, 0xffc257, 0xfff3c4]);
+const GARNET: Ramp = Ramp([0x4a0a1e, 0x8c1434, 0xcc2a4a, 0xff8d9c, 0xfff0ee]);
+const MOSS: Ramp = Ramp([0x17402f, 0x2c7040, 0x5cb04a, 0xa6e868, 0xe6ffc0]);
+const VIOLET: Ramp = Ramp([0x2a1450, 0x55309a, 0x8a5cd6, 0xbfa0f6, 0xf0e6ff]);
+const FANG: Ramp = Ramp([0x6a5a48, 0xa8977a, 0xdccfae, 0xf4ecd2, 0xffffff]);
+const BRASS: Ramp = Ramp([0x5a3a14, 0x9a6a20, 0xd8a03a, 0xf6d272, 0xfff6c8]);
+
+/// A ponta de cada lança.
+enum Head {
+    /// Folha larga com travessa, como a de um portão.
+    Gate,
+    /// Lua deitada, afiada por dentro.
+    Crescent,
+    /// Um ferrão curvo com farpas.
+    Tail,
+}
+
+/// A haste passa dos dois lados da mão, então ela alcança mais do que qualquer espada.
+fn lance(shaft: Ramp, blade: Ramp, trim: Ramp, head: Head) -> Sheet {
+    let (mut out, mut p) = long();
+    p.limb((2.0, 16.0), 1.5, (57.0, 16.0), 1.5, shaft);
+    p.inside();
+    for x in [10, 13, 16, 19, 22] {
+        p.line((x as f32, 14.5), (x as f32 + 1.5, 17.5), trim, 3);
+    }
+    out.lay(&p);
+    let (_, mut p) = long();
+    match head {
+        Head::Gate => {
+            let leaf = [
+                (54.0, 14.0),
+                (60.0, 9.5),
+                (77.0, 16.0),
+                (60.0, 22.5),
+                (54.0, 18.0),
+            ];
+            p.poly(&leaf, blade, 2);
+            p.inside();
+            p.line((56.0, 16.0), (74.0, 16.0), trim, 3);
+            p.line((60.0, 10.5), (75.0, 15.5), blade, 4);
+        }
+        Head::Crescent => {
+            let moon = [
+                (56.0, 14.0),
+                (57.0, 6.0),
+                (64.0, 3.5),
+                (62.0, 9.0),
+                (64.0, 13.0),
+                (77.0, 16.0),
+                (64.0, 19.0),
+                (62.0, 23.0),
+                (64.0, 28.5),
+                (57.0, 26.0),
+                (56.0, 18.0),
+            ];
+            p.poly(&moon, blade, 2);
+            p.inside();
+            p.line((60.0, 16.0), (75.0, 16.0), blade, 4);
+            p.line((58.5, 7.0), (59.0, 13.0), blade, 4);
+        }
+        Head::Tail => {
+            let sting = [
+                (54.0, 13.5),
+                (62.0, 11.0),
+                (60.0, 6.5),
+                (68.0, 10.5),
+                (77.0, 19.0),
+                (66.0, 18.5),
+                (60.0, 23.5),
+                (61.0, 18.5),
+                (54.0, 18.5),
+            ];
+            p.poly(&sting, blade, 2);
+            p.inside();
+            p.line((56.0, 14.5), (74.0, 17.5), blade, 4);
+            p.dots(&[(58, 16), (61, 16), (64, 16)], trim, 3);
+        }
+    }
+    out.lay(&p);
+    let (_, mut p) = long();
+    p.limb((54.0, 12.5), 1.6, (54.0, 19.5), 1.6, trim);
+    p.ball((3.0, 16.0), (2.0, 2.0), trim);
+    out.lay(&p);
+    out.outlined(INK)
+}
+
+/// O cabo e a guarda dos montantes de forma própria.
+fn grip(out: &mut Sheet, wrap: Ramp, guard: Ramp) {
+    let (_, mut p) = long();
+    p.limb((6.0, 16.0), 2.2, (22.0, 16.0), 2.2, wrap);
+    p.inside();
+    for x in [8, 11, 14, 17] {
+        p.line((x as f32, 14.0), (x as f32 + 2.0, 18.0), wrap, 1);
+    }
+    out.lay(&p);
+    let (_, mut p) = long();
+    p.ball((5.0, 16.0), (3.0, 3.0), guard);
+    p.limb((22.0, 9.0), 2.0, (22.0, 23.0), 2.0, guard);
+    out.lay(&p);
+}
+
+/// Podadeira: um gancho de poda do tamanho de uma pessoa.
+fn hooked(wrap: Ramp, blade: Ramp, guard: Ramp) -> Sheet {
+    let (mut out, mut p) = long();
+    let shape = [
+        (23.0, 11.0),
+        (54.0, 10.0),
+        (66.0, 5.0),
+        (77.0, 7.0),
+        (76.0, 17.0),
+        (71.0, 25.5),
+        (69.0, 17.0),
+        (62.0, 20.0),
+        (23.0, 21.0),
+    ];
+    p.poly(&shape, blade, 2);
+    p.inside();
+    p.line((24.0, 12.0), (55.0, 11.0), blade, 1);
+    p.line((55.0, 11.0), (67.0, 6.5), blade, 1);
+    p.line((24.0, 19.5), (61.0, 18.8), blade, 4);
+    p.line((61.0, 18.8), (69.0, 15.5), blade, 4);
+    p.line((70.5, 17.0), (71.5, 23.0), blade, 4);
+    for x in [31, 40, 49] {
+        p.dots(&[(x, 15), (x + 1, 14), (x + 2, 15), (x + 1, 16)], guard, 3);
+    }
+    out.lay(&p);
+    grip(&mut out, wrap, guard);
+    out.outlined(INK)
+}
+
+/// Mandíbula: um osso com os dentes ainda no lugar.
+fn jaw(wrap: Ramp, bone: Ramp, guard: Ramp) -> Sheet {
+    let (mut out, mut p) = long();
+    for x in [30.0, 38.0, 46.0, 54.0, 62.0] {
+        p.poly(
+            &[(x - 3.5, 16.0), (x + 3.5, 16.0), (x + 1.5, 26.0)],
+            bone,
+            3,
+        );
+    }
+    out.lay(&p);
+    let (_, mut p) = long();
+    let shape = [
+        (23.0, 11.5),
+        (40.0, 8.5),
+        (62.0, 8.0),
+        (77.0, 13.5),
+        (68.0, 18.0),
+        (23.0, 19.0),
+    ];
+    p.poly(&shape, bone, 2);
+    p.inside();
+    p.line((25.0, 12.0), (42.0, 9.5), bone, 4);
+    p.line((42.0, 9.5), (62.0, 9.0), bone, 4);
+    p.line((26.0, 16.5), (66.0, 15.5), guard, 2);
+    out.lay(&p);
+    grip(&mut out, wrap, guard);
+    out.outlined(INK)
+}
+
+/// Língua Bífida: uma katana que se abre em duas pontas.
+fn forked(wrap: Ramp, steel: Ramp, guard: Ramp) -> Sheet {
+    let mut out = bare_katana(38.0, wrap, steel, guard);
+    let (_, mut p) = long();
+    p.limb((56.0, 13.5), 2.0, (76.0, 7.5), 0.5, steel);
+    p.limb((56.0, 13.5), 2.0, (77.0, 17.0), 0.5, steel);
+    p.inside();
+    p.line((57.0, 13.0), (74.0, 8.0), steel, 4);
+    p.line((57.0, 14.5), (75.0, 17.0), steel, 4);
+    out.lay(&p);
+    out.outlined(INK)
 }
 
 fn long() -> (Sheet, Part) {
@@ -1324,6 +1536,10 @@ fn long() -> (Sheet, Part) {
 }
 
 fn katana(len: f32, wrap: Ramp, steel: Ramp, guard: Ramp) -> Sheet {
+    bare_katana(len, wrap, steel, guard).outlined(INK)
+}
+
+fn bare_katana(len: f32, wrap: Ramp, steel: Ramp, guard: Ramp) -> Sheet {
     let (mut out, mut p) = long();
     // Lâmina curva, com o fio claro embaixo.
     let curve = |t: f32| 16.0 - 3.0 * t * t;
@@ -1364,7 +1580,7 @@ fn katana(len: f32, wrap: Ramp, steel: Ramp, guard: Ramp) -> Sheet {
     p.disc((21.5, 16.0), (1.8, 4.6), guard, 2);
     p.disc((21.0, 15.0), (1.0, 2.6), guard, 3);
     out.lay(&p);
-    out.outlined(INK)
+    out
 }
 
 fn great(wrap: Ramp, face: Ramp, groove: Ramp, guard: Ramp) -> Sheet {

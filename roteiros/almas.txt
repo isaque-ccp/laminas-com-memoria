@@ -2,13 +2,13 @@
 menu confirma
 menu confirma
 menu confirma
-lugar 51 104
+lugar 30 34
 2
 1 usa
 foto 00-ferreiro
 menu confirma
 menu confirma
-lugar 53 111
+lugar 32 41
 tudo
 menu volta
 2 direita
@@ -32,7 +32,7 @@ alvo 16 0
 foto 01-vento
 40
 espada 1
-lugar 53 111
+lugar 32 41
 alvo 34 0
 alvo 40 34
 1 tecnica
@@ -43,7 +43,7 @@ foto 02-passo-emendado
 60
 # Quebra-Muro
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 70 pesado
 foto 03-carga
@@ -63,7 +63,7 @@ foto 07-estilhacos
 60
 # Agulha
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 18 0
 alvo 40 26
@@ -79,7 +79,7 @@ foto 10-estouro
 60
 # Lua Partida
 espada 4
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 20 0
 alvo -26 6
@@ -95,7 +95,7 @@ foto 13-crescente-volta
 70
 # Espinho da Rainha
 espada 5
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 20 0
 10
@@ -113,7 +113,7 @@ foto 17-raizes
 60
 # Juramento
 espada 6
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 24 0
 10
@@ -122,7 +122,7 @@ foto 18-promessa
 26
 foto 19-devolve
 50
-lugar 58 108
+lugar 37 38
 2 direita
 alvo 22 0
 1 tecnica

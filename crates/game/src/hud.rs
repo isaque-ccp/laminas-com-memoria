@@ -1,10 +1,14 @@
 use laminas_core::boss::BossMove;
-use laminas_core::data::{ClassId, EnemyKind, SwordId};
-use laminas_core::enemy::MAX_STITCHES;
+use laminas_core::data::EnemyKind;
+use laminas_core::data::{ClassId, SwordId};
+use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
+use laminas_core::lands::Realm;
+use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::Marker;
+use laminas_core::math::ticks;
 use laminas_core::player::{Action, Player};
 use laminas_core::progress::xp_for_next;
-use laminas_core::soul::{FULL_MOON, MAX_ROSES, MAX_WIND, charge_level};
+use laminas_core::soul::{FULL_MOON, MAX_DROPS, MAX_ROSES, MAX_WIND, charge_level};
 use laminas_core::world::World;
 use macroquad::prelude::*;
 
@@ -73,13 +77,69 @@ fn prompt(marker: Marker) -> &'static str {
         Marker::Campfire(_) => "E  Descansar",
         Marker::Chest(_) => "E  Abrir o baú",
         Marker::Stone => "E  Puxar a espada",
-        Marker::Start | Marker::Arena | Marker::Spawn(_) => "",
+        // Só um portal fechado pede o botão: os abertos levam quem entra.
+        Marker::Exit(_) => "E  Tocar o portal",
+        Marker::Den(_) => "E  Abrir o baú do covil",
+        Marker::Sign(_) => "E  Ler a placa",
+        Marker::Shrine(_) => "E  Rezar",
+        Marker::Clearing => "E  Chamar Akane de novo",
+        Marker::Throne => "E  Chamar Murasaki de novo",
+        Marker::Arena => "E  Chamar Bragar de novo",
+        Marker::Lotus | Marker::Start | Marker::Spawn(_) | Marker::Champion(_) => "",
     }
+}
+
+pub fn rarity_name(rarity: Rarity) -> &'static str {
+    match rarity {
+        Rarity::Common => "comum",
+        Rarity::Uncommon => "incomum",
+        Rarity::Rare => "raro",
+        Rarity::Epic => "épico",
+        Rarity::Mythic => "mítico",
+        Rarity::Celestial => "celestial",
+        Rarity::Legendary => "lendário",
+    }
+}
+
+/// O mesmo, para uma arma.
+pub fn blade_rarity(rarity: Rarity) -> &'static str {
+    match rarity {
+        Rarity::Common => "comum",
+        Rarity::Uncommon => "incomum",
+        Rarity::Rare => "rara",
+        Rarity::Epic => "épica",
+        Rarity::Mythic => "mítica",
+        Rarity::Celestial => "celestial",
+        Rarity::Legendary => "lendária",
+    }
+}
+
+pub fn rarity_color(rarity: Rarity) -> Color {
+    match rarity {
+        Rarity::Common => PAPER,
+        Rarity::Uncommon => Color::new(0.44, 0.94, 0.54, 1.0),
+        Rarity::Rare => Color::new(0.37, 0.71, 1.0, 1.0),
+        Rarity::Epic => Color::new(0.81, 0.55, 1.0, 1.0),
+        Rarity::Legendary => ORANGE,
+        Rarity::Mythic => Color::new(1.0, 0.32, 0.4, 1.0),
+        Rarity::Celestial => GOLD,
+    }
+}
+
+/// Um amuleto centrado em (`x`, `y`).
+pub fn charm_icon(sprites: &Sprites, kind: CharmKind, (x, y): (f32, f32), scale: f32, tint: Color) {
+    let look = Look {
+        scale,
+        tint,
+        ..Look::default()
+    };
+    sprites.draw(Sheet::Loot, kind as u32, (x - 8.0, y - 8.0), look);
 }
 
 pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
     let player = &session.world.player;
     vitals(player, session.clock, font, sprites);
+    venom(player, session.clock, font);
     swords(player, font, sprites, texts);
     soul(&session.world, session.clock, sprites);
     boss(session, font);
@@ -89,15 +149,21 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
         let color = Color { a: alpha, ..GOLD };
         tag(font, sprites, text, 32.0 + i as f32 * 16.0, color);
     }
+    crate::spoils::cards(session,sprites,font);
+    if session.celestial > 0 {
+        tag(font, sprites, "Relíquia celestial!", 115.0, GOLD);
+    }
     if !player.alive() {
         draw_rectangle(0.0, 70.0, VIEW_W, 40.0, Color { a: 0.75, ..DARK });
         font.centered("Você caiu", VIEW_W / 2.0, 77.0, LIFE);
-        font.centered(
-            "A fogueira guarda o seu progresso",
-            VIEW_W / 2.0,
-            91.0,
-            PAPER,
-        );
+        let bed = if session.world.boss_ahead().is_some() {
+            "Você acorda na porta do chefe"
+        } else {
+            "A fogueira guarda o seu progresso"
+        };
+        font.centered(bed, VIEW_W / 2.0, 91.0, PAPER);
+    } else if session.world.seal_ahead().is_some() {
+        tag(font, sprites, "E  Tocar a grade", 132.0, PAPER);
     } else if let Some(marker) = session.world.nearby() {
         tag(font, sprites, prompt(marker), 132.0, PAPER);
     } else if session.world.finishable().is_some() {
@@ -145,6 +211,18 @@ fn vitals(player: &Player, clock: u32, font: &Font, sprites: &Sprites) {
     let alarm = part < 0.3 && (clock / 12).is_multiple_of(2);
     let color = if alarm { ORANGE } else { LIFE };
     bar(BARS, 4.0, life, 8.0, part, color);
+    if player.soul.owed > 0.0 {
+        // A vida que os próximos golpes leves devolvem. Pisca antes de se perder.
+        let drying = player.soul.drops_left() < 60 && (clock / 5).is_multiple_of(2);
+        let inside = life - 2.0;
+        let from = inside * part;
+        let wide = (inside * player.soul.owed / player.max_hp).min(inside - from);
+        let color = Color {
+            a: if drying { 0.35 } else { 1.0 },
+            ..aura::PINK
+        };
+        draw_rectangle(BARS + 1.0 + from, 5.0, wide, 6.0, color);
+    }
     let breath = (player.max_stamina * 0.6).min(120.0);
     bar(
         BARS,
@@ -183,6 +261,24 @@ fn vitals(player: &Player, clock: u32, font: &Font, sprites: &Sprites) {
             sprites.piece(Sheet::Ui, source, to, tint);
         }
     }
+}
+
+/// O medidor de veneno, que só aparece com veneno no corpo.
+fn venom(player: &Player, clock: u32, font: &Font) {
+    if player.venom <= 0.0 || !player.alive() {
+        return;
+    }
+    let (text, color) = if player.sick {
+        let beat = (clock / 10).is_multiple_of(2);
+        ("Envenenado", if beat { PAPER } else { aura::VENOM })
+    } else {
+        ("Veneno", aura::VENOM)
+    };
+    // Em cima do que a espada guarda, longe dos avisos do alto da tela.
+    let y = VIEW_H - 64.0;
+    shade(3.0, y, 62.0, 17.0);
+    font.draw(text, 5.0, y - 2.0, color);
+    bar(4.0, y + 11.0, 60.0, 5.0, player.venom, aura::VENOM);
 }
 
 fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
@@ -260,6 +356,7 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
     match sword {
         SwordId::VentoRaso => row(soul.wind, MAX_WIND, aura::WIND),
         SwordId::EspinhoDaRainha => row(soul.roses, MAX_ROSES, aura::ROSE),
+        SwordId::UltimaGota => row(soul.drops, MAX_DROPS, aura::BLOOD),
         SwordId::QuebraMuro => {
             let level = match player.action {
                 Action::Charge { t, .. } => charge_level(t),
@@ -277,6 +374,12 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             let foes = world.enemies.iter().filter(|e| near(e.pos));
             let most = foes.map(|e| e.stitches).max().unwrap_or(0);
             row(most, MAX_STITCHES, aura::NEEDLE);
+        }
+        id if id.realm() == Some(Realm::Venom) => {
+            let near = |p| laminas_core::math::Vec2::length(p - player.pos) < 160.0;
+            let foes = world.enemies.iter().filter(|e| near(e.pos));
+            let most = foes.map(|e| e.doses).max().unwrap_or(0);
+            row(most, MAX_DOSES, aura::FANG);
         }
         SwordId::LuaPartida => {
             shade(3.0, y - 7.0, 17.0, 14.0);
@@ -299,6 +402,18 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             );
             bar(19.0, y - 2.5, 40.0, 5.0, part, ORANGE);
         }
+        id if id.realm() == Some(Realm::Blood) => row(u8::from(soul.thirsty()), 1, aura::BLOOD),
+        _ => {
+            // As da Forja mostram quanto fogo resta em quem está queimando por perto.
+            let near = |p| laminas_core::math::Vec2::length(p - player.pos) < 160.0;
+            let foes = world.enemies.iter().filter(|e| near(e.pos));
+            let most = foes.map(|e| e.burning).max().unwrap_or(0);
+            let part = most as f32 / ticks(BURN_S) as f32;
+            shade(3.0, y - 7.0, 58.0, 14.0);
+            let alpha = if most > 0 { 1.0 } else { 0.4 };
+            aura::icon(sprites, aura::OATH, 11.0, y, 0.7, 0.0, alpha);
+            bar(19.0, y - 2.5, 40.0, 5.0, part.min(1.0), ORANGE);
+        }
     }
 }
 
@@ -313,22 +428,60 @@ pub fn sword_icon(sprites: &Sprites, id: u32, x: f32, y: f32, scale: f32) {
     sprites.draw(Sheet::Swords, id, (x - 20.0, y - 8.0), look);
 }
 
+/// O nome e as barras de um guarda de castelo ou campeão de covil que já viu o jogador.
+fn vassal(session: &Session, font: &Font) {
+    let world = &session.world;
+    let awake = |e: &&Enemy| {
+        let still = matches!(e.state, EnemyState::Idle | EnemyState::Return { .. });
+        (e.kind.vassal().is_some() || e.den.is_some()) && !still
+    };
+    // O mais próximo, e só enquanto a luta está por perto.
+    let far = |e: &Enemy| (e.pos - world.player.pos).length();
+    let near = world
+        .enemies
+        .iter()
+        .filter(awake)
+        .filter(|e| far(e) < VIEW_W);
+    let Some(body) = near.min_by(|a, b| far(a).total_cmp(&far(b))) else {
+        return;
+    };
+    let def = world.data.foe(body);
+    let (x, w) = (VIEW_W - 116.0, 110.0);
+    shade(x - 1.0, 1.0, w + 2.0, 12.0);
+    font.draw(&def.name, x, 1.0, PAPER);
+    bar(x, 13.0, w, 6.0, body.hp / def.hp, LIFE);
+    bar(x, 20.0, w, 4.0, body.posture / def.posture, GOLD);
+}
+
 fn boss(session: &Session, font: &Font) {
     let Some(boss) = &session.world.boss else {
+        vassal(session, font);
         return;
     };
     let mut enemies = session.world.enemies.iter();
-    let Some(body) = enemies.find(|e| e.kind == EnemyKind::Bragar) else {
+    let Some(body) = enemies.find(|e| e.kind == boss.kind) else {
         return;
     };
     let def = session.world.data.enemy(body.kind);
     let (x, w) = (VIEW_W - 146.0, 140.0);
     shade(x - 1.0, 1.0, w + 2.0, 12.0);
     font.draw(&def.name, x, 1.0, PAPER);
-    if boss.move_ == BossMove::Rest && !body.stunned() {
+    let stuck =
+        body.kind == EnemyKind::Murasaki && matches!(body.state, EnemyState::Recover { .. });
+    if (boss.move_ == BossMove::Rest || stuck) && !body.stunned() {
         let text = "aberto";
         font.draw(text, x + w - font.width(text) as f32, 1.0, BREATH);
     }
     bar(x, 13.0, w, 7.0, body.hp / def.hp, LIFE);
+    // Marcas de onde começa cada fase que ainda falta.
+    let data = &session.world.data;
+    let marks: &[f32] = match body.kind {
+        EnemyKind::Akane => &[data.akane.phase_two_at, data.akane.phase_three_at],
+        EnemyKind::Murasaki => &[data.murasaki.phase_two_at, data.murasaki.phase_three_at],
+        _ => &[data.boss.phase_two_at],
+    };
+    for mark in marks.iter().filter(|m| **m * def.hp < body.hp) {
+        draw_rectangle((x + w * mark).round(), 14.0, 1.0, 5.0, DARK);
+    }
     bar(x, 21.0, w, 4.0, body.posture / def.posture, GOLD);
 }

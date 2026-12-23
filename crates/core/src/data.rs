@@ -3,11 +3,23 @@ use std::fmt::Debug;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::enemy::Enemy;
+use crate::lands::Realm;
+use crate::loot::{CharmKind, LootDef};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum SwordKind {
     Katana,
     Greatsword,
     Rapier,
+    Lance,
+}
+
+impl SwordKind {
+    /// Se o bloqueio vale enquanto o botão está apertado. As outras aparam no instante certo.
+    pub fn holds_guard(self) -> bool {
+        matches!(self, SwordKind::Greatsword | SwordKind::Lance)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -18,20 +30,65 @@ pub enum SwordId {
     LuaPartida,
     EspinhoDaRainha,
     Juramento,
+    UltimaGota,
+    Presa,
+    /// As outras armas da Forja, do Sangue e do Veneno, que caem dos inimigos de cada reino.
+    FioDaForja,
+    Aticador,
+    LancaDoPortao,
+    Podadeira,
+    FerraoRubro,
+    HasteCarmesim,
+    LinguaBifida,
+    Mandibula,
+    CaudaLonga,
 }
 
 impl SwordId {
     /// As que o ferreiro oferece.
     pub const STARTERS: [SwordId; 3] = [SwordId::VentoRaso, SwordId::QuebraMuro, SwordId::Agulha];
 
-    pub const ALL: [SwordId; 6] = [
+    pub const ALL: [SwordId; 17] = [
         SwordId::VentoRaso,
         SwordId::QuebraMuro,
         SwordId::Agulha,
         SwordId::LuaPartida,
         SwordId::EspinhoDaRainha,
         SwordId::Juramento,
+        SwordId::UltimaGota,
+        SwordId::Presa,
+        SwordId::FioDaForja,
+        SwordId::Aticador,
+        SwordId::LancaDoPortao,
+        SwordId::Podadeira,
+        SwordId::FerraoRubro,
+        SwordId::HasteCarmesim,
+        SwordId::LinguaBifida,
+        SwordId::Mandibula,
+        SwordId::CaudaLonga,
     ];
+
+    /// O reino de onde ela cai. As do ferreiro e as das missões não são de nenhum.
+    pub fn realm(self) -> Option<Realm> {
+        use SwordId::*;
+        match self {
+            VentoRaso | QuebraMuro | Agulha | LuaPartida | EspinhoDaRainha => None,
+            Juramento | FioDaForja | Aticador | LancaDoPortao => Some(Realm::Forge),
+            UltimaGota | Podadeira | FerraoRubro | HasteCarmesim => Some(Realm::Blood),
+            Presa | LinguaBifida | Mandibula | CaudaLonga => Some(Realm::Venom),
+        }
+    }
+
+    /// Se só o chefe do reino a deixa.
+    pub fn exclusive(self) -> bool {
+        use SwordId::*;
+        matches!(self, Juramento | UltimaGota | Presa)
+    }
+
+    pub fn of(realm: Realm) -> impl Iterator<Item = SwordId> {
+        let all = SwordId::ALL.into_iter();
+        all.filter(move |id| id.realm() == Some(realm))
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -52,16 +109,99 @@ pub enum EnemyKind {
     Skeleton,
     Duelist,
     Bragar,
+    /// A Sanguessuga e o Acólito do Jardim Carmesim, e a chefe de lá.
+    Leech,
+    Acolyte,
+    Akane,
+    /// Capangas da Fortaleza da Forja e do Ninho de Escamas.
+    Guard,
+    Scaled,
+    /// Os guardas dos castelos, dois para cada chefe, na ordem em que aparecem.
+    Warden,
+    Bellows,
+    Matron,
+    HighAcolyte,
+    Apothecary,
+    Captain,
+    /// A Jardineira de Espinhos, que guarda a espada na pedra.
+    Gardener,
+    /// A Víbora, que espera na água rasa do pântano, e o Sapo de Esporos, que estoura em verde.
+    Viper,
+    Toad,
+    /// A serpente do Ninho de Escamas.
+    Murasaki,
 }
 
 impl EnemyKind {
-    pub const ALL: [EnemyKind; 5] = [
+    pub const ALL: [EnemyKind; 20] = [
         EnemyKind::Slime,
         EnemyKind::Wolf,
         EnemyKind::Skeleton,
         EnemyKind::Duelist,
         EnemyKind::Bragar,
+        EnemyKind::Leech,
+        EnemyKind::Acolyte,
+        EnemyKind::Akane,
+        EnemyKind::Guard,
+        EnemyKind::Scaled,
+        EnemyKind::Warden,
+        EnemyKind::Bellows,
+        EnemyKind::Matron,
+        EnemyKind::HighAcolyte,
+        EnemyKind::Apothecary,
+        EnemyKind::Captain,
+        EnemyKind::Gardener,
+        EnemyKind::Viper,
+        EnemyKind::Toad,
+        EnemyKind::Murasaki,
     ];
+
+    /// Os guardas dos castelos. A grade de cada um tem o mesmo número.
+    pub const VASSALS: [EnemyKind; 6] = [
+        EnemyKind::Warden,
+        EnemyKind::Bellows,
+        EnemyKind::Matron,
+        EnemyKind::HighAcolyte,
+        EnemyKind::Apothecary,
+        EnemyKind::Captain,
+    ];
+
+    /// Chefes esperam na arena deles, e nada os arrasta nem prende.
+    pub fn boss(self) -> bool {
+        matches!(
+            self,
+            EnemyKind::Bragar | EnemyKind::Akane | EnemyKind::Murasaki
+        )
+    }
+
+    /// O número deste guarda de castelo.
+    pub fn vassal(self) -> Option<usize> {
+        EnemyKind::VASSALS.iter().position(|k| *k == self)
+    }
+
+    /// Chefes, guardas de castelo e guardiões de espada: nada os prende, e o prêmio deles vai
+    /// direto para a mão do jogador.
+    pub fn elite(self) -> bool {
+        self.boss()
+            || self.vassal().is_some()
+            || matches!(self, EnemyKind::Duelist | EnemyKind::Gardener)
+    }
+
+    /// Quem avança em linha reta no especial, com uma lança ou com as presas.
+    pub fn thrusts(self) -> bool {
+        matches!(
+            self,
+            EnemyKind::Guard | EnemyKind::Scaled | EnemyKind::Captain | EnemyKind::Viper
+        )
+    }
+
+    /// Quem ataca de longe e não fere ao encostar.
+    pub fn casts(self) -> bool {
+        matches!(
+            self,
+            EnemyKind::Acolyte | EnemyKind::HighAcolyte | EnemyKind::Apothecary
+        )
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -95,6 +235,8 @@ pub struct EnemyDef {
     pub damage: f32,
     pub posture: f32,
     pub xp: u32,
+    /// O nível de quem luta de igual para igual com ele. Muito acima, ele ensina menos.
+    pub level: u32,
     /// Raio do corpo, em pixels.
     pub size: f32,
     /// Pixels por segundo.
@@ -115,12 +257,55 @@ pub struct EnemyDef {
     /// Se defende golpes leves enquanto se aproxima.
     #[serde(default)]
     pub blocks_light: bool,
+    /// Se o escudo também segura os pesados, e continua erguido durante o aviso.
+    #[serde(default)]
+    pub shielded: bool,
     /// Se rodeia o jogador entre os botes, um por vez.
     #[serde(default)]
     pub circles: bool,
-    /// O ataque especial. Os de Bragar ficam em `BossDef`.
+    /// Distância que tenta manter do jogador, para quem ataca de longe.
+    #[serde(default)]
+    pub keeps: f32,
+    /// Quantos anéis tem o corpo que segue a cabeça.
+    #[serde(default)]
+    pub coils: usize,
+    /// O ataque especial. Os golpes dos chefes ficam em `BossDef`, `AkaneDef` e `MurasakiDef`.
     #[serde(default)]
     pub trick: Option<TrickDef>,
+    /// O campeão deste tipo, se algum covil tem um.
+    #[serde(default)]
+    pub champion: Option<ChampionDef>,
+}
+
+/// O que muda em um inimigo quando ele é o campeão de um covil. O resto é igual ao dos outros.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ChampionDef {
+    pub name: String,
+    pub hp: f32,
+    pub damage: f32,
+    pub xp: u32,
+    pub level: u32,
+}
+
+/// Quanto o campeão é maior que os outros, e quanta postura a mais ele tem.
+pub const CHAMPION_SIZE: f32 = 1.35;
+const CHAMPION_POSTURE: f32 = 2.0;
+
+impl EnemyDef {
+    /// Este inimigo como campeão.
+    fn crowned(&self) -> Self {
+        let mut def = self.clone();
+        if let Some(champion) = &self.champion {
+            def.name = champion.name.clone();
+            def.hp = champion.hp;
+            def.damage = champion.damage;
+            def.xp = champion.xp;
+            def.level = champion.level;
+            def.posture *= CHAMPION_POSTURE;
+            def.size *= CHAMPION_SIZE;
+        }
+        def
+    }
 }
 
 /// O ataque especial de um inimigo comum.
@@ -156,7 +341,98 @@ pub struct BossDef {
     pub leap_windup_s: f32,
     pub leap_s: f32,
     pub leap_radius: f32,
+    pub ember_windup_s: f32,
     pub rest_s: [f32; 2],
+}
+
+/// Os números dos golpes de Akane. Cada um está explicado em `akane.ron`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AkaneDef {
+    pub phase_two_at: f32,
+    pub phase_three_at: f32,
+    pub back_from: f32,
+    pub back_s: f32,
+    pub back_speed: f32,
+    pub lance_windups: [f32; 3],
+    pub lance_s: f32,
+    pub lance_power: f32,
+    pub lance_fan: f32,
+    pub thorns: [u32; 3],
+    pub rain_windups: [f32; 3],
+    pub rain_circles: u32,
+    pub moon_windups: [f32; 3],
+    pub moon_lances: u32,
+    pub moon_power: f32,
+    pub thorns_windup_s: f32,
+    pub thorn_delay_s: f32,
+    pub thorn_radius: f32,
+    pub thorn_spread: f32,
+    pub thorn_power: f32,
+    pub dive_approach_s: f32,
+    pub dive_sink_s: f32,
+    pub dive_rise_s: f32,
+    pub dive_s: f32,
+    pub dive_radius: f32,
+    pub drink_s: f32,
+    pub drink_reach: f32,
+    pub drink_heal: f32,
+    pub drink_pools: usize,
+    pub drinks: u32,
+    pub drink_below: f32,
+    pub blade_windups: [f32; 3],
+    pub blade_s: f32,
+    pub blade_lunge: f32,
+    pub blade_reach: f32,
+    pub rest_s: [f32; 3],
+}
+
+/// Os números dos golpes de Murasaki. Cada um está explicado em `murasaki.ron`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct MurasakiDef {
+    pub phase_two_at: f32,
+    pub phase_three_at: f32,
+    pub haste: [f32; 3],
+    pub glide_s: f32,
+    pub glide_at: f32,
+    pub bite_range: f32,
+    pub bite_windup_s: [f32; 3],
+    pub bite_lock_s: f32,
+    pub bite_back: f32,
+    pub bite_s: f32,
+    pub bite_lunge: f32,
+    pub bite_stuck_s: [f32; 3],
+    pub bite_venom: f32,
+    pub spit_windup_s: f32,
+    pub spit_delay_s: f32,
+    pub spit_globs: [u32; 3],
+    pub spit_radius: f32,
+    pub spit_spread: f32,
+    pub spit_power: f32,
+    pub breath_windup_s: f32,
+    pub breath_s: f32,
+    pub breath_reach: f32,
+    pub breath_half: f32,
+    pub breath_turn: f32,
+    pub tail_windup_s: f32,
+    pub tail_s: f32,
+    pub tail_coils: usize,
+    pub ring_radius: f32,
+    pub ring_speed: f32,
+    pub ring_s: f32,
+    pub hold_s: f32,
+    pub ring_hits: u8,
+    pub crush_power: f32,
+    pub loose_s: f32,
+    pub burrow_windup_s: f32,
+    pub burrow_in_s: f32,
+    pub burrow_rise_s: f32,
+    pub burrow_s: f32,
+    pub burrow_radius: f32,
+    pub shed_s: f32,
+    pub skin_coils: usize,
+    pub tide: f32,
+    pub tide_s: f32,
+    pub rest_s: [f32; 3],
 }
 
 /// Os números do jogo, com exatamente uma entrada para cada espada, classe e inimigo.
@@ -165,18 +441,39 @@ pub struct GameData {
     swords: Vec<SwordDef>,
     classes: Vec<ClassDef>,
     enemies: Vec<EnemyDef>,
+    champions: Vec<EnemyDef>,
     pub boss: BossDef,
+    pub akane: AkaneDef,
+    pub murasaki: MurasakiDef,
+    pub loot: LootDef,
 }
 
 impl GameData {
-    pub fn parse(swords: &str, classes: &str, enemies: &str, boss: &str) -> Result<Self, String> {
+    pub fn parse(
+        swords: &str,
+        classes: &str,
+        enemies: &str,
+        boss: &str,
+        akane: &str,
+        murasaki: &str,
+        loot: &str,
+    ) -> Result<Self, String> {
+        let file = "loot.ron";
+        let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;
+        loot.charms = in_order(file, loot.charms, &CharmKind::ALL, |c| c.kind)?;
+        loot.drops = in_order(file, loot.drops, &EnemyKind::ALL, |d| d.kind)?;
+        let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
+            e.kind
+        })?;
         Ok(GameData {
+            champions: enemies.iter().map(EnemyDef::crowned).collect(),
+            enemies,
             swords: read_table("swords.ron", swords, &SwordId::ALL, |s: &SwordDef| s.id)?,
             classes: read_table("classes.ron", classes, &ClassId::ALL, |c: &ClassDef| c.id)?,
-            enemies: read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
-                e.kind
-            })?,
             boss: ron::from_str(boss).map_err(|e| format!("boss.ron: {e}"))?,
+            akane: ron::from_str(akane).map_err(|e| format!("akane.ron: {e}"))?,
+            murasaki: ron::from_str(murasaki).map_err(|e| format!("murasaki.ron: {e}"))?,
+            loot,
         })
     }
 
@@ -191,6 +488,18 @@ impl GameData {
     pub fn enemy(&self, kind: EnemyKind) -> &EnemyDef {
         &self.enemies[kind as usize]
     }
+
+    pub fn champion(&self, kind: EnemyKind) -> &EnemyDef {
+        &self.champions[kind as usize]
+    }
+
+    /// Os números deste inimigo, que são outros se ele for um campeão.
+    pub fn foe(&self, enemy: &Enemy) -> &EnemyDef {
+        match enemy.den {
+            Some(_) => self.champion(enemy.kind),
+            None => self.enemy(enemy.kind),
+        }
+    }
 }
 
 /// Lê uma tabela e a devolve na ordem de `ids`, para que o identificador sirva de índice.
@@ -199,7 +508,19 @@ where
     T: DeserializeOwned,
     I: PartialEq + Debug,
 {
-    let mut rows: Vec<T> = ron::from_str(text).map_err(|e| format!("{file}: {e}"))?;
+    let rows: Vec<T> = ron::from_str(text).map_err(|e| format!("{file}: {e}"))?;
+    in_order(file, rows, ids, id_of)
+}
+
+fn in_order<T, I>(
+    file: &str,
+    mut rows: Vec<T>,
+    ids: &[I],
+    id_of: fn(&T) -> I,
+) -> Result<Vec<T>, String>
+where
+    I: PartialEq + Debug,
+{
     let mut ordered = Vec::with_capacity(ids.len());
     for id in ids {
         let at = rows

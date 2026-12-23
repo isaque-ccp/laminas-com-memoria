@@ -2,8 +2,10 @@
 
 use std::path::PathBuf;
 
+use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::input::Input;
+use laminas_core::lands::Place;
 
 use crate::screens::MenuAction;
 
@@ -16,9 +18,11 @@ pub enum Cue {
     Menu(MenuAction),
     /// Leva o jogador a um bloco do mapa.
     Place(i32, i32),
+    /// Passa pela porta que leva a este lugar.
+    Travel(Place),
     /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
     Everything,
-    /// Põe na mão a espada de número 1 a 6 e enche o que ela guarda.
+    /// Põe na mão a espada de número 1 a 8 e enche o que ela guarda.
     Sword(usize),
     /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
     Foe {
@@ -37,10 +41,33 @@ pub enum Cue {
         x: i32,
         y: i32,
     },
+    /// Faz o chefe da luta começar um golpe agora.
+    Order(BossMove),
+    /// Derrama tantas poças em volta do jogador.
+    Pools(i32),
+    /// Deixa o chefe da luta com esta porcentagem da vida.
+    Wound(i32),
+    /// Murasaki já caiu.
+    Slain,
+    /// Enche o medidor de veneno até esta porcentagem.
+    Sick(i32),
+    /// Abre o portal do Jardim, como se Bragar já tivesse caído.
+    /// Akane já caiu uma vez, e pode ser chamada de novo.
+    Beaten,
+    /// Enche a bolsa de amuletos, ou deixa alguns no chão em volta.
+    Charms,
+    Loot,
+    Portal,
     /// Mostra a tela final.
     Finish,
     /// Joga em tempo real por alguns segundos e mede os quadros.
     Measure(u32),
+    /// Vence os guardas de todos os castelos.
+    Vassals,
+    /// Derruba o campeão deste covil.
+    Den(u8),
+    /// O jogador cai.
+    Fall,
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -84,8 +111,8 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
             "tudo" => Some(Cue::Everything),
             "espada" => match number(word("o número da espada")?)? {
-                n @ 1..=6 => Some(Cue::Sword(n as usize - 1)),
-                _ => return Err(fail("as espadas vão de 1 a 6")),
+                n @ 1..=17 => Some(Cue::Sword(n as usize - 1)),
+                _ => return Err(fail("as armas vão de 1 a 17")),
             },
             "alvo" | "ataque" => Some(Cue::Foe {
                 x: number(word("a distância para o lado")?)?,
@@ -99,6 +126,19 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                     "esqueleto" => EnemyKind::Skeleton,
                     "duelista" => EnemyKind::Duelist,
                     "bragar" => EnemyKind::Bragar,
+                    "sanguessuga" => EnemyKind::Leech,
+                    "acolito" => EnemyKind::Acolyte,
+                    "guarda" => EnemyKind::Guard,
+                    "escamado" => EnemyKind::Scaled,
+                    "vibora" => EnemyKind::Viper,
+                    "sapo" => EnemyKind::Toad,
+                    "vigia" => EnemyKind::Warden,
+                    "fole" => EnemyKind::Bellows,
+                    "ama" => EnemyKind::Matron,
+                    "sumo" => EnemyKind::HighAcolyte,
+                    "boticaria" => EnemyKind::Apothecary,
+                    "capita" => EnemyKind::Captain,
+                    "jardineira" => EnemyKind::Gardener,
                     other => return Err(fail(&format!("não conheço o inimigo \"{other}\""))),
                 },
                 x: number(word("a distância para o lado")?)?,
@@ -108,11 +148,52 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 x: number(word("a distância para o lado")?)?,
                 y: number(word("a distância para baixo")?)?,
             }),
+            "golpe" => Some(Cue::Order(match word("o golpe")? {
+                "lancas" => BossMove::Lances,
+                "espinhos" => BossMove::Thorns,
+                "mergulho" => BossMove::Dive,
+                "bebe" => BossMove::Drink,
+                "lamina" => BossMove::Blade,
+                "chuva" => BossMove::Rain,
+                "bote" => BossMove::Bite,
+                "cuspe" => BossMove::Spit,
+                "rabada" => BossMove::Tail,
+                "cerco" => BossMove::Coil,
+                "buraco" => BossMove::Burrow,
+                "pele" => BossMove::Shed,
+                "brasas" => BossMove::Embers,
+                "lua" => BossMove::Moon,
+                "sopro" => BossMove::Breath,
+                "descansa" => BossMove::Rest,
+                other => return Err(fail(&format!("não conheço o golpe \"{other}\""))),
+            })),
+            "pocas" => Some(Cue::Pools(number(word("quantas poças")?)?)),
+            "ferido" => Some(Cue::Wound(number(word("a porcentagem")?)?)),
+            "portal" => Some(Cue::Portal),
+            "guardas" => Some(Cue::Vassals),
+            "covil" => Some(Cue::Den(number(word("o número do covil")?)? as u8)),
+            "morre" => Some(Cue::Fall),
+            "vencida" => Some(Cue::Beaten),
+            "serpente" => Some(Cue::Slain),
+            "veneno" => Some(Cue::Sick(number(word("a porcentagem")?)?)),
+            "amuletos" => Some(Cue::Charms),
+            "cai" => Some(Cue::Loot),
             "vitoria" => Some(Cue::Finish),
             "lugar" => Some(Cue::Place(
                 number(word("a coluna")?)?,
                 number(word("a linha")?)?,
             )),
+            "vai" => Some(Cue::Travel(match word("o lugar")? {
+                "vila" => Place::Village,
+                "floresta" => Place::Forest,
+                "ruinas" => Place::Ruins,
+                "carmesim" => Place::Crimson,
+                "pantano" => Place::Swamp,
+                "ninho" => Place::Nest,
+                "fortaleza" => Place::Forge,
+                "palacio" => Place::Palace,
+                other => return Err(fail(&format!("não conheço o lugar \"{other}\""))),
+            })),
             "medir" => Some(Cue::Measure(number(word("a duração")?)?.unsigned_abs())),
             "menu" => Some(Cue::Menu(match word("o comando")? {
                 "cima" => MenuAction::Up,
@@ -123,6 +204,12 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "volta" => MenuAction::Back,
                 "inventario" => MenuAction::Inventory,
                 "pausa" => MenuAction::Pause,
+                "mapa" => MenuAction::Map,
+                "apaga" => MenuAction::Erase,
+                "armas" => MenuAction::Gear,
+                "filtro"=>MenuAction::Filter,
+                "anterior"=>MenuAction::Previous,
+                "proxima"=>MenuAction::Next,
                 other => return Err(fail(&format!("não conheço \"{other}\""))),
             })),
             _ => None,
@@ -193,7 +280,7 @@ mod tests {
         };
         let cues = parse("espada 6\nataque -20 4").unwrap();
         assert_eq!(cues, [Cue::Sword(5), foe]);
-        assert!(parse("espada 7").is_err());
+        assert!(parse("espada 18").is_err());
         assert!(parse("especial gato 1 1").is_err());
         assert_eq!(
             parse("quebrado 20 0").unwrap(),
