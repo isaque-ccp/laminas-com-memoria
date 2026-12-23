@@ -1,0 +1,9 @@
+// Tempos em segundos, alcance em pixels. `block` é a parte do dano que o bloqueio segura.
+[
+    (id: VentoRaso, kind: Katana, name: "Vento Raso", base: 10, light_s: 0.30, posture: 8, reach: 22, guard_s: 0.30, block: 0),
+    (id: LuaPartida, kind: Katana, name: "Lua Partida", base: 11, light_s: 0.36, posture: 8, reach: 29, guard_s: 0.30, block: 0),
+    (id: QuebraMuro, kind: Greatsword, name: "Quebra-Muro", base: 20, light_s: 0.60, posture: 20, reach: 28, guard_s: 0, block: 0.80),
+    (id: Juramento, kind: Greatsword, name: "Juramento", base: 20, light_s: 0.60, posture: 14, reach: 28, guard_s: 0, block: 0.90),
+    (id: Agulha, kind: Rapier, name: "Agulha", base: 8, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.20, block: 0),
+    (id: EspinhoDaRainha, kind: Rapier, name: "Espinho da Rainha", base: 8, light_s: 0.24, posture: 6, reach: 32, guard_s: 0.30, block: 0),
+]

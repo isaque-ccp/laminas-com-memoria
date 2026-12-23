@@ -52,7 +52,7 @@
 
 ---
 
-### Tarefa 1: Base do projeto e dados
+### Task 1: Base do projeto e dados
 
 **Files:** Create `Cargo.toml`, `.gitignore`, `crates/core/{Cargo.toml,src/lib.rs,src/math.rs,src/data.rs,src/input.rs}`, `data/{swords,classes,enemies}.ron`. Test: `crates/core/tests/data.rs`.
 
@@ -96,7 +96,7 @@ Valores das espadas que o design deixa em aberto:
 - [ ] **4.** O mesmo comando passa.
 - [ ] **5.** Commit: `cria base do projeto e dados do jogo`.
 
-### Tarefa 2: Andar, fôlego e esquiva
+### Task 2: Andar, fôlego e esquiva
 
 **Files:** Create `crates/core/src/{player,world}.rs`. Test: `crates/core/tests/movement.rs`.
 
@@ -122,7 +122,7 @@ Velocidade de 80 pixels por segundo, normalizada na diagonal; esquiva de 56 pixe
 - [ ] **3.** Implementar, com colisão resolvida em um eixo por vez.
 - [ ] **4.** O teste passa. **5.** Commit: `adiciona movimento, fôlego e esquiva`.
 
-### Tarefa 3: Golpes, dano e slime
+### Task 3: Golpes, dano e slime
 
 **Files:** Create `crates/core/src/{combat,enemy}.rs`. Modify `player.rs`, `world.rs`. Test: `crates/core/tests/combat.rs`.
 
@@ -157,7 +157,7 @@ assert_eq!(damage(&DamageInput { base: 20.0, mv: 1.8, level: 1, strength: 0, swo
 - [ ] **2.** `cargo test -p laminas-core --test combat` falha. **3.** Implementar.
 - [ ] **4.** O teste passa. **5.** Commit: `adiciona golpes, dano e slime`.
 
-### Tarefa 4: Arte e arena jogável
+### Task 4: Arte e arena jogável
 
 **Files:** Create `crates/arte/`, `crates/game/{Cargo.toml,src/{main,render,camera,controls,capture}.rs}`, `assets/sprites/`. Test: módulos `tests` em `crates/arte/src/main.rs` e `crates/game/src/main.rs`.
 
@@ -177,7 +177,7 @@ Sprites em folhas de 16×16 por quadro: jogador (parado, 4 quadros de caminhada,
 - [ ] **4.** Os testes passam. Rodar `cargo run -p arte` e a captura com um roteiro que anda, esquiva e vence o slime; abrir as imagens e conferir.
 - [ ] **5.** Commit: `abre arena jogável com katana e slime`. **Entregar ao usuário para sentir o combate.**
 
-### Tarefa 5: Três espadas, defesa e postura
+### Task 5: Três espadas, defesa e postura
 
 **Files:** Modify `player.rs`, `combat.rs`, `enemy.rs`, `render.rs`, `crates/arte/src/sprites.rs`. Test: `crates/core/tests/defense.rs`.
 
@@ -187,7 +187,7 @@ Sprites em folhas de 16×16 por quadro: jogador (parado, 4 quadros de caminhada,
 - [ ] **2.** Falha. **3.** Implementar golpes, defesas e desenhos; as teclas 1, 2 e 3 trocam a espada na arena.
 - [ ] **4.** Testes e captura conferidos. **5.** Commit: `adiciona montante, rapieira, defesas e postura`.
 
-### Tarefa 6: Troca de espadas e cargas
+### Task 6: Troca de espadas e cargas
 
 **Files:** Modify `player.rs`, `world.rs`, `render.rs`. Test: `crates/core/tests/swap.rs`.
 
@@ -196,7 +196,7 @@ Sprites em folhas de 16×16 por quadro: jogador (parado, 4 quadros de caminhada,
 - [ ] **1. Testes:** com uma espada, trocar não faz nada; na preparação de um golpe, também não; trocar até 21 passos depois de um acerto solta a transição da espada que entra, e no 22º só troca; a recarga dura 90 passos; a transição da katana é sempre crítica, a do montante zera a postura de inimigos comuns e tira 40% da de Bragar, e a da rapieira aproxima o jogador do alvo sem atravessar paredes; seis acertos dão uma carga, com máximo de 3.
 - [ ] **2.** Falha. **3.** Implementar. **4.** Passa. **5.** Commit: `adiciona troca de espadas e cargas`.
 
-### Tarefa 7: Classes e níveis
+### Task 7: Classes e níveis
 
 **Files:** Create `crates/core/src/progress.rs`. Modify `player.rs`, `world.rs`. Test: `crates/core/tests/progress.rs`.
 
@@ -213,7 +213,7 @@ impl Player { pub fn gain_xp(&mut self, xp: u32) -> u32; // níveis ganhos
 - [ ] **1. Testes:** `xp_for_next` devolve 50, 141 e 260 nos níveis 1, 2 e 3, e `None` no 10; ganhar 191 de uma vez sobe dois níveis; subir dá +10 de vida, 1 ponto e cura total; Vigor dá +8 de vida, Fôlego +6, e gastar sem ponto devolve `false`; Ronin com 10 acertos tem ×1,40 e volta a ×1,0 ao levar dano ou descansar; cada defesa certa do Cavaleiro guarda um impacto, até 3, com qualquer espada; com 3 ele tem ×2,05 no pesado, ×1,0 no leve, e o pesado gasta todos mesmo se errar; Berserker tem ×1,0 com vida cheia, ×1,30 com 60% e ×1,60 com 20% ou menos.
 - [ ] **2.** Falha. **3.** Implementar. **4.** Passa. **5.** Commit: `adiciona classes e níveis`.
 
-### Tarefa 8: Memória das espadas e técnicas
+### Task 8: Memória das espadas e técnicas
 
 **Files:** Create `crates/core/src/technique.rs`. Modify `progress.rs`, `player.rs`, `world.rs`, `render.rs`. Test: `crates/core/tests/memory.rs`.
 
@@ -233,7 +233,7 @@ Multiplicadores: Passo Cortante ×2,2; Tremor ×1,5 e 60 de postura em raio de 4
 - [ ] **1. Testes:** os níveis da espada custam 60, 120, 200 e 300; as duas espadas que acertaram o mesmo inimigo recebem a experiência inteira; no nível 5 a técnica pode ser fixada e usada com outra espada, e antes disso `pin_technique` devolve `false`; cada uso gasta uma carga, e sem carga nada acontece; cada técnica causa o dano da lista; a mesma espada não ocupa os dois espaços; trocar o equipamento no meio de um golpe o cancela, sem dano.
 - [ ] **2.** Falha. **3.** Implementar. **4.** Passa. **5.** Commit: `adiciona memória das espadas e técnicas`.
 
-### Tarefa 9: Mapa do mundo
+### Task 9: Mapa do mundo
 
 **Files:** Create `crates/core/src/map.rs`, `data/map.txt`. Modify `world.rs`, `render.rs`, `camera.rs`, `sprites.rs`. Test: `crates/core/tests/map.rs`.
 
@@ -255,7 +255,7 @@ Um caractere por bloco, com a legenda no começo de `map.txt`.
 - [ ] **2.** Falha. **3.** Desenhar o mapa conforme a seção 7 do design. A câmera segue o jogador e para nas bordas; só os blocos visíveis são desenhados.
 - [ ] **4.** Passa, e a captura mostra vila, floresta, ponte e ruínas. **5.** Commit: `adiciona mapa do mundo`.
 
-### Tarefa 10: Inimigos, fogueiras e espadas pelo mundo
+### Task 10: Inimigos, fogueiras e espadas pelo mundo
 
 **Files:** Modify `enemy.rs`, `world.rs`, `render.rs`, `sprites.rs`. Create `data/texts.ron`. Test: `crates/core/tests/exploration.rs`.
 
@@ -264,7 +264,7 @@ Um caractere por bloco, com a legenda no começo de `map.txt`.
 - [ ] **1. Testes:** escolher uma inicial coloca as outras duas nos baús, e a escolha só vale uma vez; a pedra recusa o nível 4 e entrega no 5; o Duelista entrega a Lua Partida e não volta; seguindo todos os passos, as seis espadas são obtidas em uma partida; descansar cura, zera o bônus do Ronin e traz de volta os inimigos comuns; morrer leva à última fogueira sem perder experiência; com 5 inimigos perto, no máximo 2 atacam ao mesmo tempo; o Esqueleto bloqueia leves e não pesados; quem perde o jogador de vista volta para casa com a vida cheia.
 - [ ] **2.** Falha. **3.** Implementar. **4.** Passa. **5.** Commit: `povoa o mundo com inimigos, fogueiras e espadas`.
 
-### Tarefa 11: Mestre Bragar
+### Task 11: Mestre Bragar
 
 **Files:** Create `crates/core/src/boss.rs`. Modify `world.rs`, `render.rs`, `sprites.rs`. Test: `crates/core/tests/boss.rs`.
 
@@ -274,7 +274,7 @@ Um caractere por bloco, com a legenda no começo de `map.txt`.
 - [ ] **2. Testes de equilíbrio, com sementes 1 a 20 no nível 7:** um jogador automático que esquiva dos avisos e ataca nas pausas vence pelo menos 16 vezes com cada classe; outro que só repete o ataque leve perde pelo menos 18 vezes.
 - [ ] **3.** Falham. **4.** Implementar e ajustar os números em `data/` até passar. **5.** Commit: `adiciona o Mestre Bragar`.
 
-### Tarefa 12: Jogo salvo
+### Task 12: Jogo salvo
 
 **Files:** Create `crates/core/src/save.rs`, `crates/game/src/storage.rs`. Test: `crates/core/tests/save.rs` e módulo `tests` em `storage.rs`.
 
@@ -295,7 +295,7 @@ Pasta `~/Library/Application Support/laminas-com-memoria/`, arquivo `save.ron`. 
 - [ ] **2.** Falha. **3.** Implementar, salvando ao descansar, subir de nível, achar espada, vencer Duelista ou Bragar e sair.
 - [ ] **4.** Passa. **5.** Commit: `adiciona jogo salvo`.
 
-### Tarefa 13: Telas e fonte
+### Task 13: Telas e fonte
 
 **Files:** Create `crates/game/src/{font,hud,screens}.rs`. Modify `main.rs`, `sprites.rs`, `data/texts.ron`. Test: módulos `tests` em `font.rs` e `screens.rs`.
 
@@ -305,7 +305,7 @@ Pasta `~/Library/Application Support/laminas-com-memoria/`, arquivo `save.ron`. 
 - [ ] **2.** Falha. **3.** Implementar as telas da seção 8 do design, os textos das seis memórias em duas partes, o bônus da classe na tela e a vitória com tempo, mortes e espadas.
 - [ ] **4.** Passa, e a captura de cada tela não tem texto cortado. **5.** Commit: `adiciona telas, inventário e textos`.
 
-### Tarefa 14: Som e impacto
+### Task 14: Som e impacto
 
 **Files:** Create `crates/arte/src/sounds.rs`, `crates/game/src/audio.rs`. Modify `render.rs`. Test: módulo `tests` em `sounds.rs`.
 
@@ -315,7 +315,7 @@ Pasta `~/Library/Application Support/laminas-com-memoria/`, arquivo `save.ron`. 
 - [ ] **2.** Falha. **3.** Implementar som, volume, tremor só nos golpes pesados e opção para desligá-lo. Sem saída de áudio, o jogo segue mudo.
 - [ ] **4.** Passa. **5.** Commit: `adiciona sons e impacto`.
 
-### Tarefa 15: Controle e partida completa
+### Task 15: Controle e partida completa
 
 **Files:** Modify `controls.rs`, `main.rs`, `data/*.ron`. Create `README.md`. Test: módulo `tests` em `controls.rs`.
 

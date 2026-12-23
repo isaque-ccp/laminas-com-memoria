@@ -1,0 +1,5 @@
+[
+    (id: Ronin, name: "Ronin", base_hp: 100),
+    (id: Knight, name: "Cavaleiro", base_hp: 125),
+    (id: Berserker, name: "Berserker", base_hp: 110),
+]

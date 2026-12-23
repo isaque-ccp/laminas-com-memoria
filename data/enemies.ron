@@ -1,0 +1,8 @@
+// Bragar não dá experiência: vencê-lo entrega a Juramento.
+[
+    (kind: Slime, name: "Slime", hp: 30, damage: 8, posture: 20, xp: 12),
+    (kind: Wolf, name: "Lobo", hp: 45, damage: 14, posture: 35, xp: 22),
+    (kind: Skeleton, name: "Esqueleto guerreiro", hp: 110, damage: 24, posture: 80, xp: 55),
+    (kind: Duelist, name: "Duelista do cemitério", hp: 220, damage: 22, posture: 120, xp: 150),
+    (kind: Bragar, name: "Mestre Bragar", hp: 700, damage: 30, posture: 250, xp: 0),
+]
