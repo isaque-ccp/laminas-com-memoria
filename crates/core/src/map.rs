@@ -46,6 +46,13 @@ impl Map {
 
     /// Move um corpo de meia-medida `half`, um eixo por vez, encostando nas paredes.
     pub fn slide(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
+        // Avanços longos vão aos poucos, para não pular por cima de uma parede.
+        let pieces = (delta.length() / (TILE / 2.0)).ceil().max(1.0);
+        let piece = delta * (1.0 / pieces);
+        (0..pieces as u32).fold(pos, |p, _| self.slide_piece(p, half, piece))
+    }
+
+    fn slide_piece(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
         let mut p = pos;
         p.x += delta.x;
         if self.blocked(p, half) {

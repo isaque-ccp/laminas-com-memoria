@@ -109,7 +109,7 @@ impl Session {
             Event::EnemyDefeated { pos, .. } => show(FxKind::Dust, pos),
             Event::Dodged => show(FxKind::Dust, self.world.player.pos),
             Event::PlayerHurt { .. } => self.frozen = HIT_STOP,
-            Event::Died => {}
+            _ => {}
         }
     }
 
@@ -153,7 +153,7 @@ mod tests {
     use laminas_core::enemy::EnemyState;
     use laminas_core::input::Input;
     use laminas_core::math::{Dir8, vec2};
-    use laminas_core::player::Action;
+    use laminas_core::player::{Action, Move};
 
     use super::*;
 
@@ -198,7 +198,7 @@ mod tests {
         let Action::Attack(next) = &s.world.player.action else {
             panic!("perdeu o comando")
         };
-        assert_eq!(next.combo, 2);
+        assert_eq!(next.mv, Move::Light(2));
     }
 
     #[test]

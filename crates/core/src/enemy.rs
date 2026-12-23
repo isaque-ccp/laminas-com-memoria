@@ -1,10 +1,13 @@
-use crate::combat::Push;
+use crate::combat::{PostureHit, Push};
 use crate::data::{EnemyDef, EnemyKind};
 use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
 
 pub type EntityId = u32;
+
+const STUN_S: f32 = 1.5;
+const POSTURE_WAIT_S: f32 = 3.0;
 
 /// `left` conta os passos que faltam para o estado acabar.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,6 +24,10 @@ pub enum EnemyState {
     Recover {
         left: u32,
     },
+    /// Postura quebrada: não age e recebe mais dano.
+    Stunned {
+        left: u32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -29,10 +36,15 @@ pub struct Enemy {
     pub kind: EnemyKind,
     pub pos: Vec2,
     pub hp: f32,
+    pub posture: f32,
     pub state: EnemyState,
     /// Para onde olha e ataca.
     pub dir: Vec2,
     pub(crate) push: Push,
+    /// Se o ataque atual já foi recebido ou defendido.
+    pub(crate) landed: bool,
+    /// Passos que faltam para a postura voltar.
+    posture_wait: u32,
 }
 
 impl Enemy {
@@ -42,18 +54,57 @@ impl Enemy {
             kind: def.kind,
             pos,
             hp: def.hp,
+            posture: def.posture,
             state: EnemyState::Idle,
             dir: vec2(0.0, 1.0),
             push: Push::default(),
+            landed: false,
+            posture_wait: 0,
+        }
+    }
+
+    pub fn stunned(&self) -> bool {
+        matches!(self.state, EnemyState::Stunned { .. })
+    }
+
+    /// Reduz a postura. Devolve `true` se ela quebrou agora.
+    pub(crate) fn shake(&mut self, def: &EnemyDef, hit: PostureHit) -> bool {
+        if self.stunned() {
+            return false;
+        }
+        self.posture -= match hit {
+            PostureHit::Points(points) => points,
+            PostureHit::Fraction(part) => def.posture * part,
+            PostureHit::Break if self.kind == EnemyKind::Bragar => def.posture * 0.4,
+            PostureHit::Break => self.posture,
+        };
+        self.posture_wait = ticks(POSTURE_WAIT_S);
+        if self.posture > 0.0 {
+            return false;
+        }
+        self.posture = 0.0;
+        self.state = EnemyState::Stunned {
+            left: ticks(STUN_S),
+        };
+        true
+    }
+
+    /// Interrompe o que estiver fazendo e descansa.
+    pub(crate) fn stagger(&mut self, def: &EnemyDef) {
+        if !self.stunned() {
+            self.state = EnemyState::Recover {
+                left: ticks(def.rest_s),
+            };
         }
     }
 
     /// Avança um passo. `target` é o jogador, se estiver vivo.
-    /// Devolve `true` quando o ataque está encostando nele.
+    /// Devolve `true` quando um ataque ainda não recebido está encostando nele.
     pub(crate) fn step(&mut self, def: &EnemyDef, target: Option<Vec2>, map: &Map) -> bool {
         let half = vec2(def.size - 1.0, def.size - 2.0);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, half, pushed);
+        self.recover_posture(def);
 
         let to_target = target.map(|t| t - self.pos);
         let distance = to_target.map_or(f32::INFINITY, Vec2::length);
@@ -80,9 +131,12 @@ impl Enemy {
                 // Mira até o fim do aviso; depois o ataque sai em linha reta.
                 self.dir = aim.unwrap_or(self.dir);
                 self.state = match left {
-                    0 | 1 => EnemyState::Strike {
-                        left: ticks(def.lunge_s),
-                    },
+                    0 | 1 => {
+                        self.landed = false;
+                        EnemyState::Strike {
+                            left: ticks(def.lunge_s),
+                        }
+                    }
                     _ => EnemyState::Windup { left: left - 1 },
                 };
                 false
@@ -96,7 +150,9 @@ impl Enemy {
                     },
                     _ => EnemyState::Strike { left: left - 1 },
                 };
-                target.is_some_and(|t| (t - self.pos).length() < def.size + PLAYER_RADIUS)
+                let near =
+                    target.is_some_and(|t| (t - self.pos).length() < def.size + PLAYER_RADIUS);
+                near && !self.landed
             }
             EnemyState::Recover { left } => {
                 self.state = match left {
@@ -105,6 +161,27 @@ impl Enemy {
                 };
                 false
             }
+            EnemyState::Stunned { left } => {
+                self.state = match left {
+                    0 => {
+                        self.posture = def.posture;
+                        EnemyState::Chase
+                    }
+                    _ => EnemyState::Stunned { left: left - 1 },
+                };
+                false
+            }
+        }
+    }
+
+    fn recover_posture(&mut self, def: &EnemyDef) {
+        if self.stunned() {
+            return;
+        }
+        if self.posture_wait > 0 {
+            self.posture_wait -= 1;
+        } else if self.posture < def.posture {
+            self.posture = def.posture;
         }
     }
 }

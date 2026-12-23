@@ -27,14 +27,47 @@ pub fn damage(d: &DamageInput) -> i32 {
     total.round() as i32
 }
 
-/// Se um corte em arco, de 60° para cada lado de `dir`, alcança um corpo de raio `size`.
-pub fn arc_reaches(from: Vec2, dir: Vec2, reach: f32, target: Vec2, size: f32) -> bool {
-    let to = target - from;
-    let distance = to.length();
-    if distance <= size {
-        return true;
+/// A área que um golpe alcança, a partir de quem ataca.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shape {
+    /// Tudo a até `reach`, dentro do ângulo cujo cosseno é `cos` para cada lado.
+    Arc { reach: f32, cos: f32 },
+    /// Uma linha reta e estreita.
+    Thrust { reach: f32 },
+}
+
+/// Metade da largura de uma estocada.
+const THRUST_HALF: f32 = 4.0;
+
+impl Shape {
+    /// Se o golpe virado para `dir` alcança um corpo de raio `size`.
+    pub fn reaches(self, from: Vec2, dir: Vec2, target: Vec2, size: f32) -> bool {
+        let to = target - from;
+        let distance = to.length();
+        if distance <= size {
+            return true;
+        }
+        match self {
+            Shape::Arc { reach, cos } => {
+                distance <= reach + size && to.normalized().dot(dir) >= cos
+            }
+            Shape::Thrust { reach } => {
+                let ahead = to.dot(dir);
+                let aside = (to - dir * ahead).length();
+                ahead > 0.0 && ahead <= reach + size && aside <= THRUST_HALF + size
+            }
+        }
     }
-    distance <= reach + size && to.normalized().dot(dir) >= 0.5
+}
+
+/// Quanto um golpe abala a postura do alvo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PostureHit {
+    Points(f32),
+    /// Uma parte da postura máxima.
+    Fraction(f32),
+    /// Zera a postura de inimigos comuns e tira 40% da do Mestre.
+    Break,
 }
 
 /// Empurrão que perde força a cada passo e percorre `distance` no total.

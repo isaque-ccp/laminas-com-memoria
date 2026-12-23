@@ -23,6 +23,7 @@ fn dummy(w: &mut World, offset: Vec2) -> u32 {
     let id = w.spawn(EnemyKind::Slime, w.player.pos + offset);
     let e = w.enemies.last_mut().unwrap();
     e.hp = 1000.0;
+    e.posture = 100_000.0;
     e.state = EnemyState::Recover { left: 100_000 };
     id
 }
