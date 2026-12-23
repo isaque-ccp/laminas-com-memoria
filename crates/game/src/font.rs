@@ -7,6 +7,8 @@ const CELL_H: u32 = 12;
 const PER_ROW: u32 = 16;
 const SPACE: u32 = 3;
 pub const LINE: f32 = 11.0;
+const BUILT_IN: &[u8] = include_bytes!("../../../assets/sprites/font.png");
+const BUILT_IN_ORDER: &str = include_str!("../../../assets/sprites/font.txt");
 
 /// Letras em pixels, com largura própria para cada uma.
 pub struct Font {
@@ -16,24 +18,37 @@ pub struct Font {
 }
 
 impl Font {
-    /// Lê `font.png` e `font.txt`. A largura de cada letra vem do próprio desenho.
-    pub fn load(dir: &Path) -> Result<Self, String> {
-        let (order, image) = Font::read(dir)?;
+    /// Lê `font.png` e `font.txt`. A largura de cada letra vem do próprio desenho. Se um dos
+    /// arquivos tiver problema, usa a fonte que veio com o programa e devolve um aviso.
+    pub fn load(dir: &Path) -> (Self, Option<String>) {
+        let (order, image, warning) = Font::read(dir);
         let texture = Texture2D::from_image(&image);
         texture.set_filter(FilterMode::Nearest);
-        Ok(Font {
+        let font = Font {
             texture: Some(texture),
             glyphs: measure(&order, &image),
-        })
+        };
+        (font, warning)
     }
 
-    fn read(dir: &Path) -> Result<(String, Image), String> {
-        let order =
-            std::fs::read_to_string(dir.join("font.txt")).map_err(|e| format!("font.txt: {e}"))?;
-        let bytes = std::fs::read(dir.join("font.png")).map_err(|e| format!("font.png: {e}"))?;
-        let image = Image::from_file_with_format(&bytes, Some(ImageFormat::Png))
-            .map_err(|_| "font.png não é um PNG válido".to_string())?;
-        Ok((order, image))
+    fn read(dir: &Path) -> (String, Image, Option<String>) {
+        let files = || {
+            let order = std::fs::read_to_string(dir.join("font.txt"))
+                .map_err(|e| format!("font.txt: {e}"))?;
+            let bytes =
+                std::fs::read(dir.join("font.png")).map_err(|e| format!("font.png: {e}"))?;
+            let image = Image::from_file_with_format(&bytes, Some(ImageFormat::Png))
+                .map_err(|_| "font.png: não é um PNG válido".to_string())?;
+            Ok::<_, String>((order, image))
+        };
+        match files() {
+            Ok((order, image)) => (order, image, None),
+            Err(problem) => {
+                let image = Image::from_file_with_format(BUILT_IN, Some(ImageFormat::Png))
+                    .expect("a fonte embutida é um PNG");
+                (BUILT_IN_ORDER.into(), image, Some(problem))
+            }
+        }
     }
 
     fn glyph(&self, c: char) -> Option<(u32, u32)> {
@@ -160,7 +175,8 @@ fn measure(order: &str, image: &Image) -> Vec<(char, u32, u32)> {
 /// A fonte de verdade, sem tela, para testes.
 #[cfg(test)]
 pub fn for_tests() -> Font {
-    let (order, image) = Font::read(&crate::root().join("assets/sprites")).unwrap();
+    let (order, image, warning) = Font::read(&crate::root().join("assets/sprites"));
+    assert_eq!(warning, None);
     Font {
         texture: None,
         glyphs: measure(&order, &image),
@@ -214,6 +230,19 @@ mod tests {
             assert_eq!(squeeze(lines.concat()), squeeze(text.into()));
         }
         assert_eq!(font.wrap("", 50), [""]);
+    }
+
+    #[test]
+    fn a_broken_font_file_falls_back_with_a_warning() {
+        let dir = std::env::temp_dir().join(format!("fonte-teste-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("font.txt"), "AB").unwrap();
+        std::fs::write(dir.join("font.png"), b"nada a ver").unwrap();
+        let (order, image, warning) = Font::read(&dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(warning.unwrap().contains("font.png"));
+        let glyphs = measure(&order, &image);
+        assert!(glyphs.iter().any(|(c, _, width)| *c == 'ã' && *width > 0));
     }
 
     #[test]

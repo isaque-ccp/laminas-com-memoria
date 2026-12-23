@@ -1,0 +1,47 @@
+# As seis memórias, as ruínas, Bragar e a tela final.
+menu confirma
+menu baixo
+menu baixo
+menu confirma
+menu confirma
+lugar 51 104
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+menu inventario
+foto 01-memoria
+menu baixo
+foto 02-memoria
+menu baixo
+foto 03-memoria
+menu baixo
+foto 04-memoria
+menu baixo
+foto 05-memoria
+menu baixo
+foto 06-memoria
+menu volta
+lugar 60 24
+40
+foto 07-ruinas
+lugar 125 22
+30
+foto 08-portao
+lugar 125 15
+45
+foto 09-bragar
+20 direita
+foto 10-bragar
+25 esquerda
+foto 11-bragar
+1 leve cima
+12
+foto 12-bragar
+30
+foto 13-bragar
+150
+foto 14-caiu
+vitoria
+foto 15-vitoria

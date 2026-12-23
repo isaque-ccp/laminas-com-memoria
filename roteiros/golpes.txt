@@ -1,4 +1,4 @@
-# Os golpes de cada espada e as técnicas, no pátio da arena.
+# Os golpes de cada espada e as técnicas, na praça da vila.
 menu confirma
 menu confirma
 menu confirma
@@ -7,7 +7,7 @@ lugar 51 104
 1 usa
 menu confirma
 menu confirma
-lugar 60 80
+lugar 55 111
 tudo
 menu volta
 2 direita

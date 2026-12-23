@@ -17,6 +17,8 @@ pub enum Cue {
     Place(i32, i32),
     /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
     Everything,
+    /// Mostra a tela final.
+    Finish,
     /// Joga em tempo real por alguns segundos e mede os quadros.
     Measure(u32),
 }
@@ -61,6 +63,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
         let special = match first {
             "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
             "tudo" => Some(Cue::Everything),
+            "vitoria" => Some(Cue::Finish),
             "lugar" => Some(Cue::Place(
                 number(word("a coluna")?)?,
                 number(word("a linha")?)?,

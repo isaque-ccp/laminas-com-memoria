@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 
-use laminas_core::data::EnemyKind;
 use laminas_core::enemy::EntityId;
 use laminas_core::math::Vec2;
 use laminas_core::player::Move;
@@ -169,12 +168,7 @@ impl Session {
                 self.show(FxKind::Quake { radius }, pos);
                 self.shake = SHAKE;
             }
-            Event::EnemyDefeated { pos, kind } => {
-                self.show(FxKind::Dust, pos);
-                if kind == EnemyKind::Bragar {
-                    self.shake = SHAKE * 3;
-                }
-            }
+            Event::EnemyDefeated { pos, .. } => self.show(FxKind::Dust, pos),
             Event::PostureBroken { pos } => self.show(FxKind::Word("Quebrou!"), pos),
             Event::EnemyBlocked { pos } => {
                 self.show(FxKind::Spark, pos);
@@ -228,11 +222,9 @@ impl Session {
             Event::StoneRefused => self.moment = Some(Moment::Say(texts.stone_refused.clone())),
             Event::ArenaLocked => {
                 self.toast("A saída se fechou");
-                self.shake = SHAKE;
             }
             Event::BossPhase(_) => {
                 self.toast("Bragar bate no chão com fúria");
-                self.shake = SHAKE;
             }
             Event::BossDefeated => {
                 self.victory_in = Some(VICTORY_WAIT);
@@ -245,7 +237,7 @@ impl Session {
 
 #[cfg(test)]
 mod tests {
-    use laminas_core::data::{ClassId, SwordId};
+    use laminas_core::data::{ClassId, EnemyKind, SwordId};
     use laminas_core::enemy::EnemyState;
     use laminas_core::input::Input;
     use laminas_core::math::{Dir8, vec2};
@@ -312,6 +304,15 @@ mod tests {
             };
             s.react(hit, &texts);
             assert_eq!(s.shake > 0, shakes);
+        }
+    }
+
+    #[test]
+    fn doors_and_new_phases_do_not_shake_the_screen() {
+        for event in [Event::ArenaLocked, Event::BossPhase(2)] {
+            let (mut s, texts) = session();
+            s.react(event, &texts);
+            assert_eq!(s.shake, 0);
         }
     }
 

@@ -317,6 +317,22 @@ mod tests {
     }
 
     #[test]
+    fn leaving_before_the_first_sword_still_lets_the_smith_give_it() {
+        let dir = folder("sem-espada");
+        let mut app = open(&dir);
+        app.act(MenuAction::Confirm);
+        app.act(MenuAction::Confirm);
+        assert!(app.save());
+
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        assert_eq!(again.screen, Screen::Playing);
+        let world = &mut again.session.as_mut().unwrap().world;
+        assert!(world.player.owned.is_empty());
+        assert!(world.choose_starter(SwordId::QuebraMuro));
+    }
+
+    #[test]
     fn the_world_waits_while_a_menu_is_open() {
         let dir = folder("pausa");
         let mut app = open(&dir);

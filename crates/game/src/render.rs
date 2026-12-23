@@ -550,11 +550,13 @@ impl Canvas {
             }
         };
         look.flip_y = attack.mv == Move::Light(2);
+        // A estocada foi desenhada de um lado ao outro do quadro, então começa na mão.
+        let ahead = if sheet == Sheet::Thrust { 18.0 } else { 0.0 };
+        let dir = player.facing.vec();
         let corner = (
-            player.pos.x - SLASH_SIZE / 2.0,
-            player.pos.y - 3.0 - SLASH_SIZE / 2.0,
+            player.pos.x + dir.x * ahead - SLASH_SIZE / 2.0,
+            player.pos.y - 3.0 + dir.y * ahead - SLASH_SIZE / 2.0,
         );
-        // A estocada foi desenhada a partir do meio do quadro para a direita.
         self.sprites
             .draw(sheet, SLASH_SIZE, (frame, 0), corner, look);
     }

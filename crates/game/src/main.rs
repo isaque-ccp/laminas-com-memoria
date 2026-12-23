@@ -97,7 +97,8 @@ async fn run() -> Result<(), String> {
     let root = root();
     let (data, map, texts) = (load_data(&root)?, load_map(&root)?, load_texts(&root)?);
     let (sprites, mut warnings) = Sprites::load(&root.join("assets/sprites"));
-    let font = Font::load(&root.join("assets/sprites"))?;
+    let (font, plain) = Font::load(&root.join("assets/sprites"));
+    warnings.extend(plain);
     let (audio, silent) = Audio::load(&root.join("assets/sounds")).await;
     warnings.extend(silent);
     for warning in warnings {
@@ -170,6 +171,7 @@ async fn play_script(
                 }
             }
             Cue::Menu(action) => app.act(action),
+            Cue::Finish => app.screen = Screen::Victory,
             Cue::Place(x, y) => {
                 if let Some(session) = &mut app.session {
                     session.world.player.pos =
