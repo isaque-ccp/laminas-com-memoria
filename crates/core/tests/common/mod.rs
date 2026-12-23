@@ -3,6 +3,7 @@
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::input::Input;
+use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::world::{Event, World};
 
@@ -33,6 +34,10 @@ pub const TECHNIQUE: Input = Input {
     technique: true,
     ..NONE
 };
+pub const INTERACT: Input = Input {
+    interact: true,
+    ..NONE
+};
 pub const DODGE_RIGHT: Input = Input {
     mv: vec2(1.0, 0.0),
     dodge: true,
@@ -44,6 +49,7 @@ pub fn data() -> GameData {
         include_str!("../../../../data/swords.ron"),
         include_str!("../../../../data/classes.ron"),
         include_str!("../../../../data/enemies.ron"),
+        include_str!("../../../../data/boss.ron"),
     )
     .unwrap()
 }
@@ -110,4 +116,21 @@ pub fn hurts(events: &[Event]) -> usize {
         .iter()
         .filter(|e| matches!(e, Event::PlayerHurt { .. }))
         .count()
+}
+
+pub fn world_map() -> Map {
+    Map::parse(include_str!("../../../../data/map.txt")).unwrap()
+}
+
+/// Uma partida nova no mapa de verdade, já com a katana.
+pub fn game(class: ClassId, seed: u64) -> World {
+    let mut w = World::new_game(data(), world_map(), class, seed);
+    assert!(w.choose_starter(SwordId::VentoRaso));
+    w
+}
+
+/// Põe o jogador logo abaixo de um marcador e aperta interagir.
+pub fn use_marker(w: &mut World, marker: Marker) -> Vec<Event> {
+    w.player.pos = w.map.find(marker)[0] + vec2(0.0, 16.0);
+    w.step(&INTERACT)
 }

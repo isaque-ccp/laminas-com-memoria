@@ -382,6 +382,35 @@ impl Player {
         true
     }
 
+    /// Guarda uma espada nova e a equipa se houver espaço.
+    pub(crate) fn receive_sword(&mut self, id: SwordId) {
+        self.owned.push(id);
+        if let Some(slot) = [self.active, 1 - self.active]
+            .into_iter()
+            .find(|&slot| self.equipped[slot].is_none())
+        {
+            self.equipped[slot] = Some(id);
+        }
+    }
+
+    /// Descansa em uma fogueira.
+    pub(crate) fn rest(&mut self) {
+        self.hp = self.max_hp;
+        self.stamina = self.max_stamina;
+        self.streak = 0;
+    }
+
+    /// Acorda ao lado de uma fogueira, depois de cair.
+    pub(crate) fn revive(&mut self, at: Vec2) {
+        self.rest();
+        self.pos = at;
+        self.facing = Dir8::Down;
+        self.action = Action::Free;
+        self.push = Push::default();
+        self.impacts = 0;
+        self.safe = 0;
+    }
+
     pub fn alive(&self) -> bool {
         self.action != Action::Dead
     }

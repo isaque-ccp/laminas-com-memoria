@@ -1,0 +1,228 @@
+mod common;
+
+use common::*;
+use laminas_core::data::{ClassId, EnemyKind, SwordId};
+use laminas_core::enemy::EnemyState;
+use laminas_core::map::Marker;
+use laminas_core::math::vec2;
+use laminas_core::world::{Event, World};
+
+fn common_enemies(w: &World) -> usize {
+    use EnemyKind::*;
+    w.enemies
+        .iter()
+        .filter(|e| matches!(e.kind, Slime | Wolf | Skeleton))
+        .count()
+}
+
+fn defeat(w: &mut World, kind: EnemyKind) -> Vec<Event> {
+    let e = w.enemies.iter_mut().find(|e| e.kind == kind).unwrap();
+    e.hp = 0.5;
+    e.state = EnemyState::Recover { left: 1000 };
+    w.player.pos = e.pos - vec2(14.0, 0.0);
+    w.player.facing = laminas_core::math::Dir8::Right;
+    tap(w, LIGHT, 20)
+}
+
+#[test]
+fn the_starter_choice_happens_once_and_fills_the_chests() {
+    let mut w = World::new_game(data(), world_map(), ClassId::Ronin, 1);
+    assert_eq!(w.player.sword(), None);
+    assert!(use_marker(&mut w, Marker::Chest(0)).contains(&Event::ChestClosed));
+    assert!(
+        !w.choose_starter(SwordId::Juramento),
+        "não é uma das iniciais"
+    );
+    assert!(w.choose_starter(SwordId::QuebraMuro));
+    assert!(!w.choose_starter(SwordId::Agulha));
+    assert_eq!(w.player.owned, [SwordId::QuebraMuro]);
+
+    assert!(use_marker(&mut w, Marker::Chest(0)).contains(&Event::SwordFound(SwordId::VentoRaso)));
+    assert!(use_marker(&mut w, Marker::Chest(1)).contains(&Event::SwordFound(SwordId::Agulha)));
+    assert_eq!(
+        w.player.equipped,
+        [Some(SwordId::QuebraMuro), Some(SwordId::VentoRaso)]
+    );
+    let again = use_marker(&mut w, Marker::Chest(0));
+    assert!(!again.iter().any(|e| matches!(e, Event::SwordFound(_))));
+}
+
+#[test]
+fn the_stone_only_gives_the_sword_at_level_five() {
+    let mut w = game(ClassId::Ronin, 1);
+    w.player.level = 4;
+    assert!(use_marker(&mut w, Marker::Stone).contains(&Event::StoneRefused));
+    assert!(!w.flags.stone);
+    w.player.level = 5;
+    assert!(
+        use_marker(&mut w, Marker::Stone).contains(&Event::SwordFound(SwordId::EspinhoDaRainha))
+    );
+    assert!(w.flags.stone);
+}
+
+#[test]
+fn the_duelist_gives_a_sword_and_never_returns() {
+    let mut w = game(ClassId::Ronin, 1);
+    let events = defeat(&mut w, EnemyKind::Duelist);
+    assert!(events.contains(&Event::SwordFound(SwordId::LuaPartida)));
+    use_marker(&mut w, Marker::Campfire(0));
+    assert!(!w.enemies.iter().any(|e| e.kind == EnemyKind::Duelist));
+}
+
+#[test]
+fn all_six_swords_fit_in_one_game() {
+    let mut w = game(ClassId::Ronin, 1);
+    use_marker(&mut w, Marker::Chest(0));
+    use_marker(&mut w, Marker::Chest(1));
+    defeat(&mut w, EnemyKind::Duelist);
+    w.player.level = 5;
+    use_marker(&mut w, Marker::Stone);
+    w.player.hp = 1000.0;
+    defeat(&mut w, EnemyKind::Bragar);
+    for id in SwordId::ALL {
+        assert!(w.player.owned.contains(&id), "{id:?}");
+    }
+    assert_eq!(w.player.owned.len(), 6);
+}
+
+#[test]
+fn resting_heals_resets_ronin_and_brings_common_enemies_back() {
+    let mut w = game(ClassId::Ronin, 1);
+    let all = common_enemies(&w);
+    defeat(&mut w, EnemyKind::Wolf);
+    assert_eq!(common_enemies(&w), all - 1);
+    w.player.hp = 5.0;
+    w.player.stamina = 5.0;
+    w.player.streak = 7;
+    assert!(use_marker(&mut w, Marker::Campfire(1)).contains(&Event::Rested));
+    assert_eq!(
+        (w.player.hp, w.player.streak, w.last_campfire),
+        (w.player.max_hp, 0, 1)
+    );
+    assert_eq!(w.player.stamina, w.player.max_stamina);
+    assert_eq!(common_enemies(&w), all);
+}
+
+#[test]
+fn death_returns_to_the_last_campfire_and_keeps_the_progress() {
+    let mut w = game(ClassId::Ronin, 1);
+    use_marker(&mut w, Marker::Campfire(1));
+    w.player.gain_xp(70);
+    w.player.pos = w.map.find(Marker::Spawn(EnemyKind::Skeleton))[0];
+    w.player.hp = 1.0;
+    striking_skeleton(&mut w, 1.0, 1);
+    let events = run(&mut w, NONE, 200);
+    assert!(events.contains(&Event::Died) && events.contains(&Event::Respawned));
+    let fire = w.map.find(Marker::Campfire(1))[0];
+    assert_eq!(w.player.pos, fire + vec2(0.0, 16.0));
+    assert_eq!((w.player.level, w.player.xp, w.deaths), (2, 20, 1));
+    assert_eq!(w.player.hp, w.player.max_hp);
+    assert_eq!(w.player.owned, [SwordId::VentoRaso]);
+}
+
+fn attacking(w: &World, kind: EnemyKind) -> usize {
+    use EnemyState::*;
+    w.enemies
+        .iter()
+        .filter(|e| e.kind == kind && matches!(e.state, Windup { .. } | Strike { .. }))
+        .count()
+}
+
+#[test]
+fn at_most_two_enemies_attack_at_once_and_only_one_wolf() {
+    for (kind, limit) in [(EnemyKind::Slime, 2), (EnemyKind::Wolf, 1)] {
+        let mut w = arena(SwordId::VentoRaso);
+        for i in 0..5 {
+            let angle = i as f32 * 1.25;
+            w.spawn(kind, w.player.pos + vec2(angle.cos(), angle.sin()) * 45.0);
+        }
+        let mut most = 0;
+        for _ in 0..900 {
+            w.player.hp = 100.0;
+            w.step(&NONE);
+            most = most.max(attacking(&w, kind));
+        }
+        assert_eq!(most, limit, "{kind:?}");
+    }
+}
+
+#[test]
+fn a_skeleton_blocks_light_hits_but_not_heavy_ones() {
+    let approaching = || {
+        let mut w = arena(SwordId::VentoRaso);
+        w.spawn(EnemyKind::Skeleton, w.player.pos + vec2(30.0, 0.0));
+        w.enemies[0].state = EnemyState::Chase;
+        w.enemies[0].dir = vec2(-1.0, 0.0);
+        w
+    };
+    let mut w = approaching();
+    let mut events = Vec::new();
+    for _ in 0..10 {
+        events.extend(w.step(&LIGHT));
+        // Fica sempre se aproximando, sem chegar a atacar.
+        w.enemies[0].pos = w.player.pos + vec2(27.0, 0.0);
+        w.enemies[0].state = EnemyState::Chase;
+    }
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, Event::EnemyBlocked { .. })),
+        "{events:?}"
+    );
+    assert_eq!(w.enemies[0].hp, 110.0);
+
+    let mut w = approaching();
+    let mut events = w.step(&HEAVY);
+    for _ in 0..20 {
+        events.extend(w.step(&NONE));
+        w.enemies[0].pos = w.player.pos + vec2(27.0, 0.0);
+        w.enemies[0].state = EnemyState::Chase;
+    }
+    assert_eq!(hits(&events), [18]);
+}
+
+#[test]
+fn whoever_loses_the_player_goes_home_and_heals() {
+    let mut w = game(ClassId::Ronin, 1);
+    let i = w
+        .enemies
+        .iter()
+        .position(|e| e.kind == EnemyKind::Slime)
+        .unwrap();
+    let home = w.enemies[i].pos;
+    w.player.pos = home + vec2(30.0, 0.0);
+    w.step(&NONE);
+    assert_ne!(w.enemies[i].state, EnemyState::Idle);
+    w.enemies[i].hp = 5.0;
+    w.enemies[i].pos += vec2(20.0, 0.0);
+    w.player.pos = home + vec2(2000.0, 0.0);
+    run(&mut w, NONE, 400);
+    assert_eq!(
+        (w.enemies[i].hp, w.enemies[i].state),
+        (30.0, EnemyState::Idle)
+    );
+    assert!((w.enemies[i].pos - home).length() < 3.0);
+}
+
+#[test]
+fn enemies_do_not_pile_up() {
+    let mut w = arena(SwordId::VentoRaso);
+    for _ in 0..3 {
+        w.spawn(EnemyKind::Slime, w.player.pos + vec2(80.0, 0.0));
+    }
+    run(&mut w, NONE, 60);
+    for a in 0..3 {
+        for b in 0..a {
+            let gap = (w.enemies[a].pos - w.enemies[b].pos).length();
+            assert!(gap > 8.0, "{gap}");
+        }
+    }
+}
+
+#[test]
+fn villagers_and_the_smith_talk() {
+    let mut w = game(ClassId::Ronin, 1);
+    assert!(use_marker(&mut w, Marker::Smith).contains(&Event::Talk(0)));
+    assert!(use_marker(&mut w, Marker::Villager(0)).contains(&Event::Talk(1)));
+    assert!(use_marker(&mut w, Marker::Villager(1)).contains(&Event::Talk(2)));
+}

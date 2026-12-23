@@ -9,6 +9,7 @@ fn arena() -> World {
         include_str!("../../../data/swords.ron"),
         include_str!("../../../data/classes.ron"),
         include_str!("../../../data/enemies.ron"),
+        include_str!("../../../data/boss.ron"),
     )
     .unwrap();
     World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1)

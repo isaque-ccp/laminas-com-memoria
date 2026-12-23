@@ -21,6 +21,9 @@ pub enum SwordId {
 }
 
 impl SwordId {
+    /// As que o ferreiro oferece.
+    pub const STARTERS: [SwordId; 3] = [SwordId::VentoRaso, SwordId::QuebraMuro, SwordId::Agulha];
+
     pub const ALL: [SwordId; 6] = [
         SwordId::VentoRaso,
         SwordId::QuebraMuro,
@@ -106,6 +109,36 @@ pub struct EnemyDef {
     pub lunge: f32,
     /// Pausa depois do ataque.
     pub rest_s: f32,
+    /// Quantos golpes dá antes da pausa.
+    #[serde(default = "one")]
+    pub strikes: u32,
+    /// Se defende golpes leves enquanto se aproxima.
+    #[serde(default)]
+    pub blocks_light: bool,
+    /// Se rodeia o jogador entre os botes, um por vez.
+    #[serde(default)]
+    pub circles: bool,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// Os números dos golpes do Mestre Bragar.
+#[derive(Clone, Debug, Deserialize)]
+pub struct BossDef {
+    pub phase_two_at: f32,
+    pub slash_windups: [f32; 3],
+    pub slash_s: f32,
+    pub slash_lunge: f32,
+    pub slash_reach: f32,
+    pub guard_s: f32,
+    pub charge_windup_s: f32,
+    pub charge_s: f32,
+    pub charge_lunge: f32,
+    pub tremor_windup_s: f32,
+    pub tremor_radius: f32,
+    pub rest_s: [f32; 2],
 }
 
 /// Os números do jogo, com exatamente uma entrada para cada espada, classe e inimigo.
@@ -114,16 +147,18 @@ pub struct GameData {
     swords: Vec<SwordDef>,
     classes: Vec<ClassDef>,
     enemies: Vec<EnemyDef>,
+    pub boss: BossDef,
 }
 
 impl GameData {
-    pub fn parse(swords: &str, classes: &str, enemies: &str) -> Result<Self, String> {
+    pub fn parse(swords: &str, classes: &str, enemies: &str, boss: &str) -> Result<Self, String> {
         Ok(GameData {
             swords: read_table("swords.ron", swords, &SwordId::ALL, |s: &SwordDef| s.id)?,
             classes: read_table("classes.ron", classes, &ClassId::ALL, |c: &ClassDef| c.id)?,
             enemies: read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
                 e.kind
             })?,
+            boss: ron::from_str(boss).map_err(|e| format!("boss.ron: {e}"))?,
         })
     }
 

@@ -115,3 +115,22 @@ impl Dir8 {
         }
     }
 }
+
+/// Sorteios que se repetem com a mesma semente.
+#[derive(Clone, Debug)]
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Self {
+        // Espalha sementes vizinhas e evita o zero, de onde o sorteio não sairia.
+        Rng(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    /// Um número de 0 a `n - 1`.
+    pub fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 32) as usize) % n
+    }
+}

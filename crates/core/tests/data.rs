@@ -4,9 +4,10 @@ use laminas_core::math::ticks;
 const SWORDS: &str = include_str!("../../../data/swords.ron");
 const CLASSES: &str = include_str!("../../../data/classes.ron");
 const ENEMIES: &str = include_str!("../../../data/enemies.ron");
+const BOSS: &str = include_str!("../../../data/boss.ron");
 
 fn real() -> GameData {
-    GameData::parse(SWORDS, CLASSES, ENEMIES).expect("os dados do jogo devem ser válidos")
+    GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS).expect("os dados do jogo devem ser válidos")
 }
 
 #[test]
@@ -69,18 +70,18 @@ fn enemies_have_the_designed_numbers() {
 #[test]
 fn a_missing_sword_is_reported_by_name() {
     let without = SWORDS.replace("id: Agulha", "id: VentoRaso");
-    let err = GameData::parse(&without, CLASSES, ENEMIES).expect_err("deveria falhar");
+    let err = GameData::parse(&without, CLASSES, ENEMIES, BOSS).expect_err("deveria falhar");
     assert!(err.contains("VentoRaso"), "deve citar a repetida: {err}");
 
     let start = SWORDS.find("(id: Agulha").expect("Agulha nos dados");
     let end = start + SWORDS[start..].find("),").expect("fim da entrada") + 2;
     let removed = format!("{}{}", &SWORDS[..start], &SWORDS[end..]);
-    let err = GameData::parse(&removed, CLASSES, ENEMIES).expect_err("deveria falhar");
+    let err = GameData::parse(&removed, CLASSES, ENEMIES, BOSS).expect_err("deveria falhar");
     assert!(err.contains("Agulha"), "deve citar a que falta: {err}");
 }
 
 #[test]
 fn a_broken_file_is_reported_by_file_name() {
-    let err = GameData::parse(SWORDS, "[(id: Ronin", ENEMIES).expect_err("deveria falhar");
+    let err = GameData::parse(SWORDS, "[(id: Ronin", ENEMIES, BOSS).expect_err("deveria falhar");
     assert!(err.contains("classes.ron"), "{err}");
 }

@@ -11,6 +11,7 @@ fn arena() -> World {
         include_str!("../../../data/swords.ron"),
         include_str!("../../../data/classes.ron"),
         include_str!("../../../data/enemies.ron"),
+        include_str!("../../../data/boss.ron"),
     )
     .unwrap();
     let mut w = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
@@ -334,7 +335,7 @@ fn dying_stops_the_player_and_is_reported_once() {
     w.player.hp = 8.0;
     let pos = w.player.pos + vec2(30.0, 0.0);
     w.spawn(EnemyKind::Slime, pos);
-    let events = run(&mut w, NONE, 300);
+    let events = run(&mut w, NONE, 100);
     assert_eq!(events.iter().filter(|e| **e == Event::Died).count(), 1);
     assert_eq!((w.player.hp, &w.player.action), (0.0, &Action::Dead));
     let at = w.player.pos;

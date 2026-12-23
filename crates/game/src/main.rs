@@ -48,6 +48,7 @@ fn load_data(root: &Path) -> Result<GameData, String> {
         &read("swords.ron")?,
         &read("classes.ron")?,
         &read("enemies.ron")?,
+        &read("boss.ron")?,
     )
 }
 
