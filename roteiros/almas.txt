@@ -1,0 +1,133 @@
+# O que cada espada guarda e a técnica dela, na praça da vila.
+menu confirma
+menu confirma
+menu confirma
+lugar 51 104
+2
+1 usa
+foto 00-ferreiro
+menu confirma
+menu confirma
+lugar 53 111
+tudo
+menu volta
+2 direita
+# Vento Raso
+espada 1
+alvo 16 0
+1 leve
+8
+1 leve
+8
+1 leve
+8
+1 leve
+8
+1 leve
+8
+1 leve
+14
+1 leve
+12
+foto 01-vento
+40
+espada 1
+lugar 53 111
+alvo 34 0
+alvo 40 34
+1 tecnica
+12
+1 tecnica
+14
+foto 02-passo-emendado
+60
+# Quebra-Muro
+espada 2
+lugar 53 111
+2 direita
+70 pesado
+foto 03-carga
+22
+foto 04-pesado-nivel-3
+50
+1 tecnica
+16
+foto 05-muro-sobe
+30
+alvo 52 0
+20
+foto 06-muro
+1 pesado
+34
+foto 07-estilhacos
+60
+# Agulha
+espada 3
+lugar 53 111
+2 direita
+alvo 18 0
+alvo 40 26
+alvo 46 -22
+1 tecnica
+30
+foto 08-costura
+40
+foto 09-pontos
+1 pesado
+22
+foto 10-estouro
+60
+# Lua Partida
+espada 4
+lugar 53 111
+2 direita
+alvo 20 0
+alvo -26 6
+10
+foto 11-lua-cheia
+2 pesado
+18
+foto 12-corte-da-lua
+60
+1 tecnica
+44
+foto 13-crescente-volta
+70
+# Espinho da Rainha
+espada 5
+lugar 53 111
+2 direita
+alvo 20 0
+10
+foto 14-rosas
+1 leve
+30
+foto 15-sangue
+1 tecnica
+8
+foto 16-roseira
+5
+ataque -12 0
+30
+foto 17-raizes
+60
+# Juramento
+espada 6
+lugar 53 111
+2 direita
+alvo 24 0
+10
+foto 18-promessa
+1 pesado
+26
+foto 19-devolve
+50
+lugar 58 108
+2 direita
+alvo 22 0
+1 tecnica
+23
+foto 20-investida
+40
+menu inventario
+foto 21-inventario

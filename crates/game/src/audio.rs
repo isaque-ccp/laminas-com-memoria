@@ -1,6 +1,8 @@
 use std::path::Path;
 
+use laminas_core::data::SwordId;
 use laminas_core::player::Move;
+use laminas_core::technique::TechniqueId;
 use laminas_core::world::Event;
 use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound};
 
@@ -13,11 +15,28 @@ pub enum Sfx {
     Hurt,
     LevelUp,
     SwordFound,
+    /// O golpe de cada espada; o da Vento Raso é o `Swing`.
+    SwingStone,
+    SwingNeedle,
+    SwingMoon,
+    SwingThorn,
+    SwingOath,
+    Charge,
+    Ready,
+    Burst,
+    Rise,
+    Shatter,
+    Roots,
+    /// Esquiva perfeita, golpe final, ataque especial e crescente devolvido.
+    Perfect,
+    Finish,
+    Trick,
+    Return,
 }
 
 impl Sfx {
     /// Os arquivos, na ordem de `Sfx`.
-    const FILES: [&str; 7] = [
+    const FILES: [&str; 22] = [
         "swing.wav",
         "hit.wav",
         "block.wav",
@@ -25,14 +44,54 @@ impl Sfx {
         "hurt.wav",
         "level_up.wav",
         "sword_found.wav",
+        "swing_stone.wav",
+        "swing_needle.wav",
+        "swing_moon.wav",
+        "swing_thorn.wav",
+        "swing_oath.wav",
+        "charge.wav",
+        "ready.wav",
+        "burst.wav",
+        "rise.wav",
+        "shatter.wav",
+        "roots.wav",
+        "perfect.wav",
+        "finish.wav",
+        "trick.wav",
+        "return.wav",
     ];
+
+    fn swing(sword: SwordId) -> Sfx {
+        match sword {
+            SwordId::VentoRaso => Sfx::Swing,
+            SwordId::QuebraMuro => Sfx::SwingStone,
+            SwordId::Agulha => Sfx::SwingNeedle,
+            SwordId::LuaPartida => Sfx::SwingMoon,
+            SwordId::EspinhoDaRainha => Sfx::SwingThorn,
+            SwordId::Juramento => Sfx::SwingOath,
+        }
+    }
 }
 
-pub fn sound_for(event: &Event) -> Option<Sfx> {
+/// O som de um acontecimento, com `sword` na mão.
+pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
     Some(match event {
-        // A Roseira não corta ao começar; o som dela vem dos contra-ataques.
-        Event::Swung(Move::Technique(_) | Move::Light(_) | Move::Heavy) => Sfx::Swing,
-        Event::Swung(Move::Counter | Move::Transition) => Sfx::Swing,
+        // O Tremor soa pelo muro que ergue; as outras técnicas, pela espada de onde vieram.
+        Event::Swung(Move::Technique(TechniqueId::Tremor)) => return None,
+        Event::Swung(Move::Technique(id)) => Sfx::swing(id.sword()),
+        Event::Swung(_) => Sfx::swing(sword?),
+        Event::PerfectDodge { .. } => Sfx::Perfect,
+        Event::Finished { .. } => Sfx::Finish,
+        Event::Trick { .. } => Sfx::Trick,
+        Event::Returned { .. } => Sfx::Return,
+        Event::Landed { .. } | Event::ShotBroken { .. } => Sfx::Hit,
+        Event::Charged(_) => Sfx::Charge,
+        Event::SoulReady(_) => Sfx::Ready,
+        Event::Burst { .. } => Sfx::Burst,
+        Event::RampartRaised { .. } => Sfx::Rise,
+        Event::RampartBroken { .. } | Event::Smashed { .. } => Sfx::Shatter,
+        Event::Rooted { .. } | Event::Technique(TechniqueId::Roseira) => Sfx::Roots,
+        Event::Endured { .. } => Sfx::Hurt,
         Event::Hit { .. } | Event::Quake { .. } => Sfx::Hit,
         Event::Blocked | Event::Parried | Event::EnemyBlocked { .. } | Event::ArenaLocked => {
             Sfx::Block
@@ -83,13 +142,12 @@ impl Audio {
 
 #[cfg(test)]
 mod tests {
-    use laminas_core::data::SwordId;
     use laminas_core::math::Vec2;
 
     use super::*;
 
     #[test]
-    fn the_seven_moments_have_their_sound_and_file() {
+    fn every_moment_has_its_sound_and_file() {
         let pos = Vec2::ZERO;
         let hit = Event::Hit {
             id: 0,
@@ -106,14 +164,30 @@ mod tests {
             (Event::PlayerHurt { amount: 1 }, Sfx::Hurt),
             (Event::LevelUp(2), Sfx::LevelUp),
             (Event::SwordFound(SwordId::Agulha), Sfx::SwordFound),
+            (Event::Charged(2), Sfx::Charge),
+            (Event::RampartRaised { pos }, Sfx::Rise),
+            (Event::Smashed { pos }, Sfx::Shatter),
+            (Event::PerfectDodge { pos }, Sfx::Perfect),
+            (Event::Returned { pos }, Sfx::Return),
         ];
         for (event, sfx) in moments {
-            assert_eq!(sound_for(&event), Some(sfx), "{event:?}");
-            let file = Sfx::FILES[sfx as usize];
+            let sword = Some(SwordId::VentoRaso);
+            assert_eq!(sound_for(&event, sword), Some(sfx), "{event:?}");
+        }
+        for file in Sfx::FILES {
             assert!(
                 crate::root().join("assets/sounds").join(file).exists(),
                 "{file}"
             );
+        }
+    }
+
+    #[test]
+    fn each_sword_swings_with_its_own_sound() {
+        let swing = Event::Swung(Move::Light(1));
+        let sounds = SwordId::ALL.map(|id| sound_for(&swing, Some(id)).unwrap());
+        for (i, sound) in sounds.iter().enumerate() {
+            assert!(!sounds[..i].contains(sound), "{sound:?} se repete");
         }
     }
 }

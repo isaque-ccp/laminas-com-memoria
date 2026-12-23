@@ -29,6 +29,8 @@ pub struct SwordText {
     pub technique: String,
     pub effect: String,
     pub style: String,
+    /// O que a espada guarda durante a luta.
+    pub soul: String,
     pub memory: String,
     /// Segunda parte da memória, para quem domina a espada.
     pub secret: String,

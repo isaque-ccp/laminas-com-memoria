@@ -1,18 +1,24 @@
 use std::collections::HashMap;
 
+use laminas_core::data::SwordId;
 use laminas_core::enemy::EntityId;
+use laminas_core::finish::WALL_RADIUS;
 use laminas_core::math::Vec2;
 use laminas_core::player::Move;
 use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
-use laminas_core::world::{Event, World};
+use laminas_core::world::{Echo, Event, World};
 
 use crate::audio::{Sfx, sound_for};
 use crate::controls::Latch;
+use crate::moves;
 use crate::texts::Texts;
 
 /// Passos em que tudo congela depois de um acerto, e depois de um golpe pesado.
 const HIT_STOP: u32 = 3;
 const HEAVY_STOP: u32 = 5;
+/// Congelamento de um golpe final e de uma esquiva perfeita.
+const FINISH_STOP: u32 = 11;
+const PERFECT_STOP: u32 = 7;
 const FLASH: u32 = 6;
 const SHAKE: u32 = 10;
 const TOAST: u32 = 170;
@@ -24,15 +30,37 @@ pub struct Fx {
     pub kind: FxKind,
     pub pos: Vec2,
     pub age: u32,
+    /// A espada na mão quando aconteceu, que dá a cor.
+    pub sword: Option<SwordId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FxKind {
     Spark,
     Dust,
-    Number { amount: i32, crit: bool },
+    Number {
+        amount: i32,
+        crit: bool,
+    },
     Word(&'static str),
-    Quake { radius: f32 },
+    /// Dano de sangue ou de fio.
+    Echo {
+        amount: i32,
+        echo: Echo,
+    },
+    /// Os pontos da Agulha estourando.
+    Burst {
+        stitches: u8,
+    },
+    /// O que sobra do muro.
+    Rubble,
+    Quake {
+        radius: f32,
+    },
+    /// O anel de uma esquiva perfeita.
+    Ring,
+    /// O corte que atravessa a tela em um golpe final.
+    Finish,
 }
 
 impl FxKind {
@@ -42,7 +70,12 @@ impl FxKind {
             FxKind::Dust => 18,
             FxKind::Number { .. } => 36,
             FxKind::Word(_) => 40,
+            FxKind::Echo { .. } => 26,
+            FxKind::Burst { .. } => 16,
+            FxKind::Rubble => 50,
             FxKind::Quake { .. } => 18,
+            FxKind::Ring => 22,
+            FxKind::Finish => 24,
         }
     }
 }
@@ -124,7 +157,8 @@ impl Session {
         });
 
         for event in self.world.step(&latch.take()) {
-            self.sounds.extend(sound_for(&event));
+            let sword = self.world.player.sword();
+            self.sounds.extend(sound_for(&event, sword));
             self.react(event, texts);
         }
         if let Some(left) = &mut self.victory_in {
@@ -136,8 +170,28 @@ impl Session {
         }
     }
 
-    fn show(&mut self, kind: FxKind, pos: Vec2) {
-        self.fx.push(Fx { kind, pos, age: 0 });
+    fn show(&mut self, kind: FxKind, mut pos: Vec2) {
+        if matches!(kind, FxKind::Word(_)) {
+            // Palavras que chegam juntas ficam uma em cima da outra.
+            let fresh = |fx: &&Fx| {
+                matches!(fx.kind, FxKind::Word(_)) && fx.age < 12 && (fx.pos - pos).length() < 60.0
+            };
+            if let Some(top) = self
+                .fx
+                .iter()
+                .filter(fresh)
+                .map(|fx| fx.pos.y)
+                .reduce(f32::min)
+            {
+                pos.y = top - 12.0;
+            }
+        }
+        self.fx.push(Fx {
+            kind,
+            pos,
+            age: 0,
+            sword: self.world.player.sword(),
+        });
     }
 
     fn react(&mut self, event: Event, texts: &Texts) {
@@ -166,6 +220,72 @@ impl Session {
             Event::Quake { pos } => {
                 let radius = self.world.data.boss.tremor_radius;
                 self.show(FxKind::Quake { radius }, pos);
+                self.shake = SHAKE;
+            }
+            Event::PerfectDodge { pos } => {
+                self.show(FxKind::Ring, pos);
+                self.show(FxKind::Word("Perfeita!"), pos);
+                self.frozen = PERFECT_STOP;
+            }
+            Event::Finished { pos, sword } => {
+                self.show(FxKind::Finish, pos);
+                self.show(FxKind::Word(moves::finisher(sword)), pos);
+                if sword == SwordId::QuebraMuro {
+                    let radius = WALL_RADIUS;
+                    self.show(FxKind::Quake { radius }, pos);
+                }
+                self.frozen = FINISH_STOP;
+                self.shake = SHAKE;
+            }
+            Event::Trick { pos, .. } => self.show(FxKind::Dust, pos),
+            Event::Landed { pos, radius } => {
+                self.show(FxKind::Quake { radius }, pos);
+                self.show(FxKind::Dust, pos);
+                self.shake = SHAKE;
+            }
+            Event::Returned { pos } => {
+                self.show(FxKind::Spark, pos);
+                self.show(FxKind::Word("Devolvido!"), player);
+                self.frozen = HEAVY_STOP;
+            }
+            Event::ShotBroken { pos } => self.show(FxKind::Spark, pos),
+            Event::Echo {
+                id,
+                pos,
+                amount,
+                echo,
+            } => {
+                self.show(FxKind::Echo { amount, echo }, pos);
+                self.flash.insert(id, 2);
+            }
+            Event::SoulReady(sword) => {
+                let word = match sword {
+                    SwordId::VentoRaso => "Vento!",
+                    SwordId::LuaPartida => "Lua cheia!",
+                    SwordId::EspinhoDaRainha => "Em flor!",
+                    SwordId::Juramento => "Juramento!",
+                    SwordId::QuebraMuro | SwordId::Agulha => return,
+                };
+                self.show(FxKind::Word(word), player);
+            }
+            Event::Endured { .. } => {
+                self.show(FxKind::Spark, player);
+                self.show(FxKind::Word("Firme!"), player);
+                self.frozen = HIT_STOP;
+            }
+            Event::Burst { pos, stitches } => {
+                self.show(FxKind::Burst { stitches }, pos);
+                self.shake = SHAKE;
+            }
+            Event::RampartRaised { pos } => self.show(FxKind::Dust, pos),
+            Event::RampartBroken { pos } => {
+                self.show(FxKind::Rubble, pos);
+                self.show(FxKind::Dust, pos);
+                self.shake = SHAKE;
+            }
+            Event::Smashed { pos } => {
+                self.show(FxKind::Quake { radius: 24.0 }, pos);
+                self.show(FxKind::Word("Esmagou!"), pos);
                 self.shake = SHAKE;
             }
             Event::EnemyDefeated { pos, .. } => self.show(FxKind::Dust, pos),
@@ -230,7 +350,12 @@ impl Session {
                 self.victory_in = Some(VICTORY_WAIT);
                 self.save_due = true;
             }
-            Event::Swung(_) | Event::Transition { .. } | Event::Technique(_) | Event::Died => {}
+            Event::Swung(_)
+            | Event::Transition { .. }
+            | Event::Technique(_)
+            | Event::Charged(_)
+            | Event::Rooted { .. }
+            | Event::Died => {}
         }
     }
 }
@@ -349,5 +474,18 @@ mod tests {
         s.world.player.owned.clear();
         s.react(Event::Talk(0), &texts);
         assert_eq!(s.moment, Some(Moment::Offer));
+    }
+
+    #[test]
+    fn words_that_arrive_together_do_not_overlap() {
+        let (mut s, texts) = session();
+        let pos = s.world.player.pos;
+        let sword = SwordId::VentoRaso;
+        s.react(Event::Finished { pos, sword }, &texts);
+        s.react(Event::SoulReady(sword), &texts);
+        let words = s.fx.iter().filter(|f| matches!(f.kind, FxKind::Word(_)));
+        let heights: Vec<f32> = words.map(|f| f.pos.y).collect();
+        assert_eq!(heights.len(), 2);
+        assert!((heights[0] - heights[1]).abs() >= 11.0);
     }
 }

@@ -52,8 +52,8 @@ fn enemies_have_the_designed_numbers() {
     let expected = [
         (EnemyKind::Slime, 30.0, 8.0, 20.0, 12),
         (EnemyKind::Wolf, 45.0, 14.0, 35.0, 22),
-        (EnemyKind::Skeleton, 110.0, 24.0, 80.0, 55),
-        (EnemyKind::Duelist, 220.0, 22.0, 120.0, 150),
+        (EnemyKind::Skeleton, 125.0, 24.0, 80.0, 55),
+        (EnemyKind::Duelist, 260.0, 22.0, 120.0, 150),
     ];
     for (kind, hp, damage, posture, xp) in expected {
         let e = data.enemy(kind);
@@ -64,7 +64,7 @@ fn enemies_have_the_designed_numbers() {
         );
     }
     let boss = data.enemy(EnemyKind::Bragar);
-    assert_eq!((boss.hp, boss.damage, boss.posture), (700.0, 30.0, 250.0));
+    assert_eq!((boss.hp, boss.damage, boss.posture), (850.0, 30.0, 250.0));
 }
 
 #[test]

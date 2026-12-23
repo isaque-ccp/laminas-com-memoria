@@ -4,9 +4,15 @@ use laminas_core::technique::TechniqueId;
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
-use crate::hud::{BREATH, DARK, EMPTY, FADED, GOLD, LIFE, PAPER, SKY, bar};
+use crate::hud::{
+    BREATH, DARK, EMPTY, FADED, GOLD, LIFE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT_CHOSEN, bar,
+    sword_icon,
+};
+use crate::moves;
+use crate::scenery::scatter;
 use crate::screens::{CONFIRM_ITEMS, PAUSE_ITEMS, SHAKE, Screen, VOLUME, title_items};
 use crate::sprites::{Look, Sheet, Sprites};
 
@@ -18,7 +24,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Title => title(app, font, sprites),
         Screen::ConfirmNewGame => {
             backdrop(sprites, app.clock);
-            panel(50.0, 48.0, 220.0, 84.0);
+            panel(sprites, 50.0, 48.0, 220.0, 84.0);
             font.centered("Já existe um jogo salvo", MIDDLE, 56.0, GOLD);
             font.centered("Começar outro apaga o progresso atual", MIDDLE, 70.0, PAPER);
             options(font, &CONFIRM_ITEMS, app.cursor, 94.0);
@@ -26,9 +32,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::ClassSelect => classes(app, font, sprites),
         Screen::Starter => starters(app, font, sprites),
         Screen::Inventory => inventory(app, font, sprites),
-        Screen::Paused => paused(app, font),
+        Screen::Paused => paused(app, font, sprites),
         Screen::Dialog(text) => {
-            panel(12.0, 116.0, 296.0, 56.0);
+            panel(sprites, 12.0, 114.0, 296.0, 60.0);
             font.paragraph(text, 22.0, 121.0, 276, PAPER);
             font.draw(
                 "E",
@@ -41,13 +47,13 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
                 },
             );
         }
-        Screen::Victory => victory(app, font),
+        Screen::Victory => victory(app, font, sprites),
     }
 }
 
-fn panel(x: f32, y: f32, w: f32, h: f32) {
-    draw_rectangle(x, y, w, h, FADED);
-    draw_rectangle(x + 1.0, y + 1.0, w - 2.0, h - 2.0, DARK);
+fn panel(sprites: &Sprites, x: f32, y: f32, w: f32, h: f32) {
+    draw_rectangle(x + 2.0, y + 3.0, w, h, Color { a: 0.45, ..DARK });
+    sprites.frame(PANEL, Rect::new(x, y, w, h), WHITE);
 }
 
 /// Uma lista centralizada, com a escolha atual em destaque.
@@ -55,8 +61,9 @@ fn options(font: &Font, items: &[&str], cursor: usize, y: f32) {
     for (i, item) in items.iter().enumerate() {
         let y = y + i as f32 * 13.0;
         if i == cursor {
-            font.centered(item, MIDDLE, y, GOLD);
             let half = font.width(item) as f32 / 2.0;
+            brush(MIDDLE, y + 6.0, half + 20.0);
+            font.centered(item, MIDDLE, y, GOLD);
             font.draw("→", MIDDLE - half - 12.0, y, GOLD);
         } else {
             font.centered(item, MIDDLE, y, PAPER);
@@ -64,119 +71,176 @@ fn options(font: &Font, items: &[&str], cursor: usize, y: f32) {
     }
 }
 
-/// Uma noite na floresta atrás do título.
-fn backdrop(sprites: &Sprites, clock: u32) {
-    clear_background(DARK);
-    for (i, (x, y)) in [
-        (24.0, 30.0),
-        (70.0, 14.0),
-        (118.0, 24.0),
-        (196.0, 10.0),
-        (244.0, 28.0),
-        (290.0, 16.0),
-        (150.0, 40.0),
-        (312.0, 50.0),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        if !(clock / 40 + i as u32).is_multiple_of(5) {
-            draw_rectangle(x, y, 1.0, 1.0, FADED);
-        }
+/// Pincelada vermelha atrás da escolha atual.
+fn brush(x: f32, y: f32, half: f32) {
+    let red = Color::new(0.72, 0.13, 0.27, 0.86);
+    for (dy, short) in [
+        (-5.0, 9.0),
+        (-3.0, 3.0),
+        (-1.0, 0.0),
+        (1.0, 2.0),
+        (3.0, 5.0),
+    ] {
+        let shift = (dy * 1.7_f32).sin() * 3.0;
+        draw_rectangle(
+            x - half + short + shift,
+            y + dy,
+            (half - short) * 2.0,
+            2.0,
+            red,
+        );
     }
-    let tint = Color::new(0.45, 0.42, 0.62, 1.0);
-    for i in 0..18 {
+}
+
+/// O pôr do sol atrás do título, com pétalas ao vento.
+fn backdrop(sprites: &Sprites, clock: u32) {
+    let whole = Rect::new(0.0, 0.0, 640.0, 360.0);
+    sprites.piece(
+        Sheet::Title,
+        whole,
+        Rect::new(0.0, 0.0, VIEW_W, VIEW_H),
+        WHITE,
+    );
+    // As três classes olham o vale, na beira do penhasco.
+    for (class, x, y) in [(2, 1.0, 126.0), (0, 23.0, 127.0), (1, 45.0, 131.0)] {
+        let frame = (class * 3 + 1) * 16 + (clock / 16 + class) % 4;
         let look = Look {
-            tint,
+            tint: Color::new(0.74, 0.60, 0.80, 1.0),
             ..Look::default()
         };
-        let row = i % 2;
-        let x = i as f32 * 19.0 - 14.0;
-        let y = VIEW_H - 40.0 + (row * 10) as f32;
-        sprites.draw(Sheet::Trees, 32.0, (i as u32 * 7 % 3, 0), (x, y), look);
+        sprites.draw(Sheet::Player, frame, (x, y), look);
+    }
+    let t = clock as f32;
+    for i in 0..34 {
+        let n = scatter(i, 5);
+        let speed = 0.25 + (n & 7) as f32 * 0.05;
+        let phase = (n >> 8) as f32 % 50.0;
+        let x = ((n % 401) as f32 - t * speed * 1.5).rem_euclid(VIEW_W + 30.0) - 15.0;
+        let y = ((n >> 12) as f32 % 211.0 + t * speed).rem_euclid(VIEW_H + 20.0) - 10.0;
+        let look = Look {
+            turn: t / 24.0 + phase,
+            scale: if i % 4 == 0 { 2.0 } else { 1.0 },
+            ..Look::default()
+        };
+        let sway = (t / 30.0 + phase).sin() * 5.0;
+        sprites.draw(
+            Sheet::Fx,
+            11 + i as u32 % 3,
+            (x - 8.0, y + sway - 8.0),
+            look,
+        );
+    }
+}
+
+/// O fundo escuro dos menus, com um desenho de ondas.
+fn waves() {
+    clear_background(Color::new(0.09, 0.07, 0.18, 1.0));
+    let line = Color::new(0.16, 0.13, 0.30, 1.0);
+    for row in 0..11 {
+        for col in 0..=11 {
+            let x = col as f32 * 30.0 - if row % 2 == 0 { 0.0 } else { 15.0 };
+            let y = row as f32 * 18.0 + 12.0;
+            for r in [14.0, 10.0, 6.0] {
+                draw_circle_lines(x, y, r, 0.5, line);
+            }
+        }
     }
 }
 
 fn title(app: &App, font: &Font, sprites: &Sprites) {
     backdrop(sprites, app.clock);
-    font.big("Lâminas", MIDDLE, 18.0, 3.0, PAPER);
-    font.big("com Memória", MIDDLE, 50.0, 2.0, GOLD);
-    // Três espadas ao lado do título, balançando de leve.
-    for (i, (id, x)) in [(3, 36.0), (0, 60.0), (4, 244.0), (5, 268.0)]
-        .into_iter()
-        .enumerate()
-    {
-        let sway = ((app.clock as f32 / 50.0) + i as f32).sin() * 2.0;
-        let look = Look {
-            turn: -std::f32::consts::FRAC_PI_2,
-            scale: 2.0,
-            ..Look::default()
-        };
-        sprites.draw(Sheet::Swords, 16.0, (0, id), (x, 40.0 + sway), look);
-    }
+    font.big("Lâminas", MIDDLE, 14.0, 3.0, PAPER);
+    font.big("com Memória", MIDDLE, 47.0, 2.0, GOLD);
     options(font, title_items(app.has_save), app.cursor, 88.0);
     if let Some(notice) = &app.notice {
         let lines = font.wrap(notice, 290);
         let top = VIEW_H - 6.0 - lines.len() as f32 * LINE;
-        panel(8.0, top - 4.0, 304.0, lines.len() as f32 * LINE + 7.0);
+        panel(
+            sprites,
+            8.0,
+            top - 4.0,
+            304.0,
+            lines.len() as f32 * LINE + 7.0,
+        );
         font.paragraph(notice, 15.0, top - 1.0, 290, LIFE);
     }
 }
 
 /// Três cartões lado a lado. `inside` desenha o conteúdo de cada um.
-fn cards(cursor: usize, y: f32, h: f32, mut inside: impl FnMut(usize, f32)) {
+fn cards(sprites: &Sprites, cursor: usize, y: f32, h: f32, mut inside: impl FnMut(usize, f32)) {
     for i in 0..3 {
         let x = 8.0 + i as f32 * 103.0;
-        let border = if i == cursor { GOLD } else { EMPTY };
-        draw_rectangle(x, y, 98.0, h, border);
-        draw_rectangle(x + 1.0, y + 1.0, 96.0, h - 2.0, DARK);
+        let style = if i == cursor { PANEL_CHOSEN } else { PANEL };
+        draw_rectangle(x + 2.0, y + 3.0, 98.0, h, Color { a: 0.45, ..DARK });
+        sprites.frame(style, Rect::new(x, y, 98.0, h), WHITE);
         inside(i, x);
     }
 }
 
 fn classes(app: &App, font: &Font, sprites: &Sprites) {
-    clear_background(DARK);
-    font.centered("Escolha o seu espadachim", MIDDLE, 4.0, GOLD);
-    cards(app.cursor, 20.0, 144.0, |i, x| {
+    waves();
+    font.centered("Escolha o seu espadachim", MIDDLE, 1.0, GOLD);
+    cards(sprites, app.cursor, 15.0, 152.0, |i, x| {
         let id = ClassId::ALL[i];
         let def = app.data.class(id);
-        let look = Look {
-            scale: 2.0,
-            ..Look::default()
-        };
-        let walk = if i == app.cursor {
-            1 + app.clock / 9 % 4
+        let chosen = i == app.cursor;
+        // Quem não está escolhido fica na sombra.
+        let tint = if chosen {
+            WHITE
         } else {
-            0
+            Color::new(0.56, 0.52, 0.72, 1.0)
         };
+        let source = Rect::new(i as f32 * 192.0 + 5.0, 2.0, 182.0, 100.0);
+        draw_rectangle(x + 3.0, 18.0, 92.0, 51.0, DARK);
+        sprites.piece(
+            Sheet::Portraits,
+            source,
+            Rect::new(x + 3.5, 18.0, 91.0, 50.0),
+            tint,
+        );
+        // O boneco do jogo anda na frente do retrato.
+        let step = if chosen {
+            4 + app.clock / 6 % 6
+        } else {
+            app.clock / 16 % 4
+        };
+        let corner = (x + 72.0, 44.0);
         sprites.draw(
             Sheet::Player,
-            16.0,
-            (walk, i as u32 * 3),
-            (x + 41.0, 33.0),
-            look,
+            i as u32 * 48 + step,
+            corner,
+            Look {
+                tint,
+                ..Look::default()
+            },
         );
-        font.centered(&def.name, x + 49.0, 60.0, PAPER);
-        font.centered(&format!("Vida {}", def.base_hp), x + 49.0, 72.0, LIFE);
-        font.paragraph(app.texts.class(id), x + 6.0, 86.0, 87, FADED);
+        font.centered(&def.name, x + 49.0, 70.0, if chosen { GOLD } else { PAPER });
+        font.centered(&format!("Vida {}", def.base_hp), x + 49.0, 81.0, LIFE);
+        font.paragraph(app.texts.class(id), x + 7.0, 94.0, 86, FADED);
     });
     hint(font, "← → escolher   Enter confirmar   Esc voltar");
 }
 
 fn starters(app: &App, font: &Font, sprites: &Sprites) {
+    waves();
     font.paragraph(&app.texts.smith_offer, 10.0, 3.0, 300, GOLD);
-    cards(app.cursor, 29.0, 135.0, |i, x| {
+    cards(sprites, app.cursor, 29.0, 135.0, |i, x| {
         let id = SwordId::STARTERS[i];
-        let look = Look {
-            turn: -std::f32::consts::FRAC_PI_4,
-            scale: 2.0,
-            ..Look::default()
-        };
-        sprites.draw(Sheet::Swords, 16.0, (0, id as u32), (x + 41.0, 41.0), look);
+        if i == app.cursor {
+            // Raios girando devagar atrás da espada escolhida.
+            for k in 0..8 {
+                let turn = app.clock as f32 / 90.0 + k as f32 * std::f32::consts::FRAC_PI_4;
+                let (a, b) = (Vec2::from_angle(turn - 0.16), Vec2::from_angle(turn + 0.16));
+                let center = vec2(x + 49.0, 49.0);
+                let glow = Color { a: 0.20, ..GOLD };
+                draw_triangle(center, center + a * 17.0, center + b * 17.0, glow);
+            }
+        }
+        sword_icon(sprites, id as u32, x + 49.0, 49.0, 1.0);
         let def = app.data.sword(id);
-        font.centered(&def.name, x + 49.0, 66.0, PAPER);
-        font.centered(kind_name(def.kind), x + 49.0, 77.0, SKY);
-        font.paragraph(&app.texts.sword(id).style, x + 6.0, 90.0, 87, FADED);
+        font.centered(&def.name, x + 49.0, 67.0, PAPER);
+        font.centered(kind_name(def.kind), x + 49.0, 78.0, SKY);
+        font.paragraph(&app.texts.sword(id).style, x + 7.0, 91.0, 86, FADED);
     });
     hint(font, "← → escolher   Enter levar   Esc pensar melhor");
 }
@@ -193,9 +257,21 @@ fn hint(font: &Font, text: &str) {
     font.centered(text, MIDDLE, VIEW_H - 14.0, FADED);
 }
 
-fn paused(app: &App, font: &Font) {
-    panel(90.0, 44.0, 140.0, 92.0);
-    font.centered("Pausa", MIDDLE, 50.0, FADED);
+/// Escurece o jogo atrás de uma janela.
+fn veil() {
+    draw_rectangle(0.0, 0.0, VIEW_W, VIEW_H, Color { a: 0.5, ..DARK });
+}
+
+fn paused(app: &App, font: &Font, sprites: &Sprites) {
+    veil();
+    // Sem espada não há golpes para lembrar, e a janela fica no meio.
+    let sword = app.session.as_ref().and_then(|s| s.world.player.sword());
+    let top = if sword.is_some() { 6.0 } else { 44.0 };
+    if let Some(id) = sword {
+        moves_of(app, font, sprites, id);
+    }
+    panel(sprites, 90.0, top, 140.0, 86.0);
+    font.centered("Pausa", MIDDLE, top + 6.0, FADED);
     let volume = format!("{VOLUME}  ← {} →", app.settings.volume);
     let shake = format!(
         "{SHAKE}: {}",
@@ -206,14 +282,40 @@ fn paused(app: &App, font: &Font) {
         SHAKE => shake.as_str(),
         other => other,
     });
-    options(font, &labels, app.cursor, 70.0);
+    options(font, &labels, app.cursor, top + 26.0);
+}
+
+/// Os golpes da espada na mão, para lembrar no meio da luta.
+fn moves_of(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
+    const X: f32 = 52.0;
+    let def = app.data.sword(id);
+    let [one, two] = moves::branches(def.kind);
+    panel(sprites, X - 12.0, 98.0, 240.0, 76.0);
+    font.draw(&def.name, X, 104.0, aura::color_of(id));
+    let rows = [
+        ("J K", one),
+        ("J J K", two),
+        ("K", moves::finisher(id)),
+        ("Espaço", "No instante do golpe: tempo lento"),
+    ];
+    for (i, (keys, what)) in rows.into_iter().enumerate() {
+        let y = 118.0 + i as f32 * 12.0;
+        font.draw(keys, X, y, GOLD);
+        font.draw(what, X + 44.0, y, PAPER);
+        if keys == "K" {
+            let after = X + 50.0 + font.width(what) as f32;
+            font.draw("em quem quebrou", after, y, FADED);
+        }
+    }
 }
 
 fn inventory(app: &App, font: &Font, sprites: &Sprites) {
     let Some(session) = &app.session else { return };
     let player = &session.world.player;
-    clear_background(DARK);
-    font.draw("Espadas", 8.0, 3.0, GOLD);
+    waves();
+    sprites.frame(PANEL, Rect::new(1.0, 14.0, 122.0, 152.0), WHITE);
+    sprites.frame(PANEL, Rect::new(124.0, 14.0, 195.0, 152.0), WHITE);
+    font.draw("Espadas", 8.0, 1.0, GOLD);
     let xp = xp_for_next(player.level).map_or("máximo".to_string(), |cost| {
         format!("{}/{cost}", player.xp)
     });
@@ -224,14 +326,14 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         player.hp.ceil(),
         player.max_hp
     );
-    font.draw(&status, 312.0 - font.width(&status) as f32, 3.0, FADED);
+    font.draw(&status, 312.0 - font.width(&status) as f32, 1.0, FADED);
 
     for (i, id) in SwordId::ALL.into_iter().enumerate() {
         let y = 18.0 + i as f32 * 13.0;
         let owned = player.owned.contains(&id);
         let color = row_color(app.cursor == i, owned);
         if app.cursor == i {
-            draw_rectangle(4.0, y, 116.0, 12.0, EMPTY);
+            draw_rectangle(5.0, y, 114.0, 12.0, EMPTY);
         }
         let name = if owned {
             &app.data.sword(id).name
@@ -273,13 +375,12 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         let y = 113.0 + i as f32 * 13.0;
         let chosen = app.cursor == 6 + i;
         if chosen {
-            draw_rectangle(4.0, y, 116.0, 12.0, EMPTY);
+            draw_rectangle(5.0, y, 114.0, 12.0, EMPTY);
         }
         font.draw(name, 20.0, y - 1.0, row_color(chosen, true));
         font.draw(&value.to_string(), 110.0, y - 1.0, PAPER);
     }
 
-    draw_rectangle(124.0, 17.0, 1.0, 146.0, EMPTY);
     match app.cursor {
         i @ 0..=5 => details(app, font, sprites, SwordId::ALL[i]),
         i => {
@@ -302,12 +403,15 @@ fn row_color(chosen: bool, available: bool) -> Color {
     }
 }
 
+/// Largura dos textos da espada no inventário.
+const MEMORY_W: u32 = 182;
+
 /// O lado direito do inventário: uma espada e a memória dela.
 fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let Some(session) = &app.session else { return };
     let player = &session.world.player;
     const X: f32 = 132.0;
-    const W: u32 = 182;
+    const W: u32 = MEMORY_W;
     if !player.owned.contains(&id) {
         font.paragraph(
             "Uma espada que você ainda não encontrou. Os moradores da vila talvez saibam de algo.",
@@ -321,11 +425,8 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     }
     let (def, text) = (app.data.sword(id), app.texts.sword(id));
     let memory = player.memory(id);
-    let look = Look {
-        turn: -std::f32::consts::FRAC_PI_4,
-        ..Look::default()
-    };
-    sprites.draw(Sheet::Swords, 16.0, (0, id as u32), (296.0, 18.0), look);
+    sprites.frame(SLOT_CHOSEN, Rect::new(281.0, 18.0, 34.0, 34.0), WHITE);
+    sword_icon(sprites, id as u32, 298.0, 35.0, 1.0);
     font.draw(&def.name, X, 16.0, GOLD);
     let kind = kind_name(def.kind);
     font.draw(kind, X + font.width(&def.name) as f32 + 6.0, 16.0, SKY);
@@ -357,9 +458,10 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
         GOLD,
     );
     let y = font.paragraph(&text.effect, X, 60.0, W, FADED);
-    let y = font.paragraph(&text.memory, X, y + 4.0, W, PAPER);
+    let y = font.paragraph(&text.soul, X, y + 1.0, W, aura::color_of(id));
+    let y = font.paragraph(&text.memory, X, y + 2.0, W, PAPER);
     if player.mastered(id) {
-        font.paragraph(&text.secret, X, y + 3.0, W, GOLD);
+        font.paragraph(&text.secret, X, y + 1.0, W, GOLD);
         hint(font, "← mão 1   → mão 2   Enter fixar técnica   Tab fechar");
     } else {
         font.paragraph("Domine a espada para ouvir o resto.", X, y + 3.0, W, FADED);
@@ -367,10 +469,11 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     }
 }
 
-fn victory(app: &App, font: &Font) {
+fn victory(app: &App, font: &Font, sprites: &Sprites) {
     let Some(session) = &app.session else { return };
     let world = &session.world;
-    panel(30.0, 22.0, 260.0, 136.0);
+    veil();
+    panel(sprites, 30.0, 18.0, 260.0, 144.0);
     font.big("Vitória", MIDDLE, 28.0, 2.0, GOLD);
     font.paragraph(&app.texts.victory, 42.0, 58.0, 236, PAPER);
     let seconds = world.steps / 60;
@@ -381,4 +484,27 @@ fn victory(app: &App, font: &Font) {
         font.centered(line, MIDDLE, 98.0 + i as f32 * 12.0, SKY);
     }
     font.centered("Enter continuar explorando", MIDDLE, 142.0, FADED);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_story_of_every_sword_fits_on_the_screen() {
+        let font = crate::font::for_tests();
+        let texts = crate::load_texts(&crate::root()).unwrap();
+        for id in SwordId::ALL {
+            let text = texts.sword(id);
+            let lines = |t: &str, w: u32| font.wrap(t, w).len();
+            assert_eq!(lines(&text.soul, MEMORY_W), 1, "{id:?}: {}", text.soul);
+            let all = [&text.effect, &text.memory, &text.secret];
+            let total: usize = all.iter().map(|t| lines(t, MEMORY_W)).sum();
+            assert!(total <= 8, "{id:?} tem {total} linhas");
+            assert!(lines(&text.style, 86) <= 6, "{id:?} na mesa do ferreiro");
+            // Na pausa, o golpe final divide a linha com a explicação.
+            let finisher = font.width(moves::finisher(id)) + font.width("em quem quebrou");
+            assert!(50 + finisher <= 216, "{id:?} na pausa");
+        }
+    }
 }

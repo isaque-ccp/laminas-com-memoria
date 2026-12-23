@@ -1,10 +1,15 @@
 //! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
-mod creatures;
+mod figure;
+mod foes;
 mod font;
+mod gleam;
+mod ink;
+mod land;
+mod scenes;
+mod souls;
 mod sounds;
 mod sprites;
-mod world;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -45,7 +50,6 @@ fn write_if_missing(path: &Path, bytes: &[u8]) -> io::Result<bool> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashSet;
     use std::fs;
 
     use super::*;
@@ -66,41 +70,38 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Personagens e cenário têm contorno firme; só luz, sombra e golpes são translúcidos.
+    const SOFT: [&str; 7] = ["fx", "slash", "thrust", "quake", "light", "haze", "house"];
+
     #[test]
-    fn sheets_fit_the_grid_and_share_one_palette_of_32_colors() {
-        let mut colors: HashSet<[u8; 4]> = HashSet::new();
+    fn characters_and_scenery_have_crisp_edges() {
         for (name, sheet) in sprites::all() {
+            let mut drawn = sheet.pixels.iter().filter(|p| p[3] > 0).peekable();
+            assert!(drawn.peek().is_some(), "{name} está vazia");
             assert!(
-                sheet.w % 16 == 0 && sheet.h % 16 == 0,
-                "{name}: {}x{}",
-                sheet.w,
-                sheet.h
-            );
-            let drawn: Vec<_> = sheet.pixels.iter().copied().filter(|p| p[3] > 0).collect();
-            assert!(!drawn.is_empty(), "{name} está vazia");
-            assert!(
-                drawn.iter().all(|p| p[3] == 255),
+                SOFT.contains(&name) || drawn.all(|p| p[3] == 255),
                 "{name} tem pixel meio transparente"
             );
-            colors.extend(drawn);
         }
-        assert!(colors.len() <= 32, "{} cores", colors.len());
     }
 
     #[test]
     fn no_pose_of_the_player_is_cut_in_half() {
+        const CELL: usize = 64;
         let (_, sheet) = sprites::all()
             .into_iter()
             .find(|(n, _)| *n == "player")
             .unwrap();
-        for top in (0..sheet.h).step_by(16) {
-            for left in (0..sheet.w).step_by(16) {
+        assert_eq!((sheet.w, sheet.h), (CELL * 16, CELL * 9));
+        for top in (0..sheet.h).step_by(CELL) {
+            for left in (0..sheet.w).step_by(CELL) {
                 let filled = |y: usize| {
-                    (left..left + 16).any(|x| sheet.pixels[(top + y) * sheet.w + x][3] > 0)
+                    (left..left + CELL).any(|x| sheet.pixels[(top + y) * sheet.w + x][3] > 0)
                 };
-                let first = (0..16).find(|&y| filled(y)).unwrap();
-                let last = (0..16).rfind(|&y| filled(y)).unwrap();
+                let first = (0..CELL).find(|&y| filled(y)).expect("quadro vazio");
+                let last = (0..CELL).rfind(|&y| filled(y)).unwrap();
                 assert!((first..=last).all(filled), "fresta no quadro {left},{top}");
+                assert!(first > 0 && last < CELL - 1, "cortado em {left},{top}");
             }
         }
     }

@@ -22,7 +22,7 @@ const STAB_WINDUP: u32 = 7;
 pub const TREMOR_RADIUS: f32 = 48.0;
 /// Duração da Roseira.
 pub const THORNS_S: f32 = 1.0;
-/// Quanto o Crescente voa, em pixels, no total e por passo.
+/// Quanto o Crescente voa antes de voltar, em pixels, no total e por passo.
 pub const WAVE_RANGE: f32 = 120.0;
 pub const WAVE_SPEED: f32 = 4.0;
 pub const WAVE_RADIUS: f32 = 10.0;
@@ -58,10 +58,11 @@ impl TechniqueId {
 
     pub(crate) fn power(self) -> f32 {
         match self {
-            TechniqueId::PassoCortante => 2.2,
+            TechniqueId::PassoCortante => 1.6,
             TechniqueId::Tremor => 1.5,
             TechniqueId::MilPontos => 0.5,
-            TechniqueId::Crescente | TechniqueId::Investida => 2.0,
+            TechniqueId::Crescente => 1.4,
+            TechniqueId::Investida => 2.0,
             TechniqueId::Roseira => 1.8,
         }
     }
@@ -111,7 +112,7 @@ impl TechniqueId {
     pub(crate) fn push(self) -> f32 {
         match self {
             TechniqueId::MilPontos => 1.0,
-            TechniqueId::Investida => 24.0,
+            TechniqueId::Investida => 0.0,
             _ => 8.0,
         }
     }

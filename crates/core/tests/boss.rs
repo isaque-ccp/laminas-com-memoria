@@ -68,9 +68,9 @@ fn the_door_waits_for_the_whole_body() {
 fn the_second_phase_starts_once_at_half_life() {
     let mut w = facing_bragar(ClassId::Ronin, 1);
     w.step(&NONE);
-    set_hp(&mut w, 351.0);
+    set_hp(&mut w, 426.0);
     assert!(!w.step(&NONE).contains(&Event::BossPhase(2)));
-    set_hp(&mut w, 350.0);
+    set_hp(&mut w, 425.0);
     w.player.hp = 1.0e6;
     let events = run(&mut w, NONE, 600);
     assert_eq!(
@@ -174,7 +174,7 @@ fn if_the_player_falls_the_exit_opens_and_bragar_recovers() {
     let events = run(&mut w, NONE, 1200);
     assert!(events.contains(&Event::Respawned));
     assert!(!w.arena_locked);
-    assert_eq!(bragar(&w).hp, 700.0);
+    assert_eq!(bragar(&w).hp, 850.0);
     w.player.pos = w.map.find(Marker::Arena)[0] + vec2(0.0, 80.0);
     w.step(&NONE);
     assert_eq!(w.boss.as_ref().unwrap().phase, 1);

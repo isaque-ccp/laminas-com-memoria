@@ -1,12 +1,17 @@
 mod app;
 mod audio;
+mod aura;
 mod camera;
 mod capture;
 mod controls;
 mod font;
+mod glow;
+mod ground;
 mod hud;
 mod menus;
+mod moves;
 mod render;
+mod scenery;
 mod screens;
 mod session;
 mod sprites;
@@ -15,8 +20,11 @@ mod texts;
 
 use std::path::{Path, PathBuf};
 
-use laminas_core::data::{GameData, SwordId};
+use laminas_core::boss::BossMove;
+use laminas_core::data::{EnemyKind, GameData, SwordId};
+use laminas_core::enemy::EnemyState;
 use laminas_core::map::{Map, TILE};
+use laminas_core::soul::{FULL_MOON, MAX_OATH, MAX_ROSES};
 use macroquad::prelude::*;
 
 use app::App;
@@ -27,7 +35,6 @@ use controls::{Latch, Pad, merge, read_input, read_menu, steps_for};
 use font::Font;
 use render::Canvas;
 use screens::Screen;
-use sprites::Sprites;
 use texts::Texts;
 
 fn window() -> Conf {
@@ -96,7 +103,7 @@ async fn run() -> Result<(), String> {
     let capture = Capture::from_args(&args)?;
     let root = root();
     let (data, map, texts) = (load_data(&root)?, load_map(&root)?, load_texts(&root)?);
-    let (sprites, mut warnings) = Sprites::load(&root.join("assets/sprites"));
+    let (images, mut warnings) = sprites::load_images(&root.join("assets/sprites"));
     let (font, plain) = Font::load(&root.join("assets/sprites"));
     warnings.extend(plain);
     let (audio, silent) = Audio::load(&root.join("assets/sounds")).await;
@@ -104,7 +111,8 @@ async fn run() -> Result<(), String> {
     for warning in warnings {
         eprintln!("Aviso: {warning}");
     }
-    let canvas = Canvas::new(sprites, font);
+    let canvas = Canvas::new(&images, font, &map);
+    drop(images);
 
     if let Some(capture) = capture {
         // As fotos usam uma pasta própria e nunca tocam no jogo salvo de verdade.
@@ -190,6 +198,68 @@ async fn play_script(
                     player.gain_xp(1_500);
                     player.hp = player.max_hp;
                     player.charges = 3;
+                }
+            }
+            Cue::Sword(n) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    // Bragar fica: a luta dele depende do corpo que está na arena.
+                    world.enemies.retain(|e| e.kind == EnemyKind::Bragar);
+                    let player = &mut world.player;
+                    let hand = player.active;
+                    player.equip(hand, SwordId::ALL[n]);
+                    player.charges = 3;
+                    player.stamina = player.max_stamina;
+                    player.soul.moon = FULL_MOON;
+                    player.soul.roses = MAX_ROSES;
+                    player.soul.oath = MAX_OATH;
+                }
+            }
+            Cue::Foe { x, y, strikes } => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let gap = laminas_core::math::vec2(x as f32, y as f32);
+                    world.spawn(EnemyKind::Skeleton, world.player.pos + gap);
+                    if let Some(foe) = world.enemies.last_mut() {
+                        foe.dir = gap.normalized() * -1.0;
+                        foe.hp = 100_000.0;
+                        foe.posture = 100_000.0;
+                        foe.state = if strikes {
+                            EnemyState::Strike { left: 12 }
+                        } else {
+                            EnemyState::Recover { left: 100_000 }
+                        };
+                    }
+                }
+            }
+            Cue::Special { kind, x, y } => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let gap = laminas_core::math::vec2(x as f32, y as f32);
+                    let def = world.data.enemy(kind).clone();
+                    if let Some(boss) = world.boss.as_mut().filter(|_| kind == EnemyKind::Bragar) {
+                        let body = world.enemies.iter_mut().find(|e| e.kind == kind);
+                        if let Some(body) = body {
+                            body.pos = world.player.pos + gap;
+                            boss.begin(BossMove::Leap, body, &world.data.boss);
+                        }
+                    } else {
+                        world.spawn(kind, world.player.pos + gap);
+                        if let Some(foe) = world.enemies.last_mut() {
+                            foe.show_trick(&def);
+                        }
+                    }
+                }
+            }
+            Cue::Broken { x, y } => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let gap = laminas_core::math::vec2(x as f32, y as f32);
+                    world.spawn(EnemyKind::Skeleton, world.player.pos + gap);
+                    if let Some(foe) = world.enemies.last_mut() {
+                        foe.hp = 100_000.0;
+                        foe.state = EnemyState::Stunned { left: 90 };
+                    }
                 }
             }
             Cue::Measure(seconds) => measure(app, canvas, audio, seconds).await,

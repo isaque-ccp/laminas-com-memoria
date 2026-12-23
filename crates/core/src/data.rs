@@ -118,6 +118,21 @@ pub struct EnemyDef {
     /// Se rodeia o jogador entre os botes, um por vez.
     #[serde(default)]
     pub circles: bool,
+    /// O ataque especial. Os de Bragar ficam em `BossDef`.
+    #[serde(default)]
+    pub trick: Option<TrickDef>,
+}
+
+/// O ataque especial de um inimigo comum.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct TrickDef {
+    /// Distância em que o prepara.
+    pub range: f32,
+    pub windup_s: f32,
+    pub strike_s: f32,
+    /// Até onde alcança, a partir do centro dele, se não for o próprio corpo.
+    #[serde(default)]
+    pub reach: f32,
 }
 
 fn one() -> u32 {
@@ -138,6 +153,9 @@ pub struct BossDef {
     pub charge_lunge: f32,
     pub tremor_windup_s: f32,
     pub tremor_radius: f32,
+    pub leap_windup_s: f32,
+    pub leap_s: f32,
+    pub leap_radius: f32,
     pub rest_s: [f32; 2],
 }
 

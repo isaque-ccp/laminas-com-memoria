@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use laminas_core::data::EnemyKind;
 use laminas_core::input::Input;
 
 use crate::screens::MenuAction;
@@ -17,6 +18,25 @@ pub enum Cue {
     Place(i32, i32),
     /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
     Everything,
+    /// Põe na mão a espada de número 1 a 6 e enche o que ela guarda.
+    Sword(usize),
+    /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
+    Foe {
+        x: i32,
+        y: i32,
+        strikes: bool,
+    },
+    /// Cria um inimigo avisando o ataque especial. Bragar usa o corpo que já está na arena.
+    Special {
+        kind: EnemyKind,
+        x: i32,
+        y: i32,
+    },
+    /// Cria um esqueleto com a postura quebrada.
+    Broken {
+        x: i32,
+        y: i32,
+    },
     /// Mostra a tela final.
     Finish,
     /// Joga em tempo real por alguns segundos e mede os quadros.
@@ -63,6 +83,31 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
         let special = match first {
             "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
             "tudo" => Some(Cue::Everything),
+            "espada" => match number(word("o número da espada")?)? {
+                n @ 1..=6 => Some(Cue::Sword(n as usize - 1)),
+                _ => return Err(fail("as espadas vão de 1 a 6")),
+            },
+            "alvo" | "ataque" => Some(Cue::Foe {
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+                strikes: first == "ataque",
+            }),
+            "especial" => Some(Cue::Special {
+                kind: match word("o inimigo")? {
+                    "slime" => EnemyKind::Slime,
+                    "lobo" => EnemyKind::Wolf,
+                    "esqueleto" => EnemyKind::Skeleton,
+                    "duelista" => EnemyKind::Duelist,
+                    "bragar" => EnemyKind::Bragar,
+                    other => return Err(fail(&format!("não conheço o inimigo \"{other}\""))),
+                },
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+            }),
+            "quebrado" => Some(Cue::Broken {
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+            }),
             "vitoria" => Some(Cue::Finish),
             "lugar" => Some(Cue::Place(
                 number(word("a coluna")?)?,
@@ -141,6 +186,19 @@ mod tests {
             Cue::Measure(5),
         ];
         assert_eq!(cues, expected);
+        let foe = Cue::Foe {
+            x: -20,
+            y: 4,
+            strikes: true,
+        };
+        let cues = parse("espada 6\nataque -20 4").unwrap();
+        assert_eq!(cues, [Cue::Sword(5), foe]);
+        assert!(parse("espada 7").is_err());
+        assert!(parse("especial gato 1 1").is_err());
+        assert_eq!(
+            parse("quebrado 20 0").unwrap(),
+            [Cue::Broken { x: 20, y: 0 }]
+        );
         assert!(parse("lugar 12").unwrap_err().contains("falta a linha"));
     }
 

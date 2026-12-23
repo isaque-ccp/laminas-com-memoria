@@ -169,7 +169,7 @@ fn a_skeleton_blocks_light_hits_but_not_heavy_ones() {
             .any(|e| matches!(e, Event::EnemyBlocked { .. })),
         "{events:?}"
     );
-    assert_eq!(w.enemies[0].hp, 110.0);
+    assert_eq!(w.enemies[0].hp, 125.0);
 
     let mut w = approaching();
     let mut events = w.step(&HEAVY);

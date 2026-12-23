@@ -25,6 +25,12 @@ impl Vec2 {
         self.x.hypot(self.y)
     }
 
+    /// Gira `angle` radianos, no sentido do relógio na tela.
+    pub fn turned(self, angle: f32) -> Vec2 {
+        let (sin, cos) = angle.sin_cos();
+        vec2(self.x * cos - self.y * sin, self.x * sin + self.y * cos)
+    }
+
     pub fn dot(self, other: Vec2) -> f32 {
         self.x * other.x + self.y * other.y
     }

@@ -134,3 +134,10 @@ pub fn use_marker(w: &mut World, marker: Marker) -> Vec<Event> {
     w.player.pos = w.map.find(marker)[0] + vec2(0.0, 16.0);
     w.step(&INTERACT)
 }
+
+pub fn walk_left() -> Input {
+    Input {
+        mv: vec2(-1.0, 0.0),
+        ..NONE
+    }
+}

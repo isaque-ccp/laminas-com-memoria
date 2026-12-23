@@ -122,7 +122,7 @@ fn a_broken_posture_stuns_for_90_steps_and_hurts_more() {
         stunned += 1;
     }
     assert_eq!(stunned, 90);
-    assert_eq!(hits(&second), [15]);
+    assert_eq!(hits(&second)[0], 15);
     assert_eq!(
         w.enemies[0].posture, 80.0,
         "volta inteira depois do atordoamento"

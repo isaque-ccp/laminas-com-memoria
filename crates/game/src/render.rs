@@ -2,54 +2,92 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
 
 use laminas_core::boss::BossMove;
+use laminas_core::branch::Branch;
 use laminas_core::data::{EnemyKind, SwordId, SwordKind};
 use laminas_core::enemy::{Enemy, EnemyState};
-use laminas_core::map::{Marker, TILE, Tile};
+use laminas_core::field::WaveKind;
+use laminas_core::map::{Map, Marker, TILE, Tile};
 use laminas_core::math::{Dir8, Vec2 as Pos};
 use laminas_core::player::{Action, AttackState, Move, Phase, Player, on_glint};
+use laminas_core::soul::Gift;
 use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
+use laminas_core::world::Echo;
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner, fit};
 use crate::font::Font;
+use crate::glow::{self, Glow};
+use crate::ground::Ground;
 use crate::hud::{self, DARK, GOLD, LIFE, PAPER, SKY, bar};
 use crate::menus;
+use crate::scenery::{BRAZIER, FIRE, Lamp, PALE, Scenery, Thing};
 use crate::screens::Screen;
 use crate::session::{Fx, FxKind, Session};
-use crate::sprites::{Look, Sheet, Sprites};
+use crate::sprites::{DENSITY, Look, Sheet, Sprites, snap};
 
-const DUST_FRAME: u32 = 3;
-const GLINT_FRAME: (u32, u32) = (5, 0);
-const SHADOW_FRAME: (u32, u32) = (6, 0);
-const GRASS: Color = Color::new(93.0 / 255.0, 138.0 / 255.0, 72.0 / 255.0, 1.0);
+const SPARK_FRAME: u32 = 1;
+const DUST_FRAME: u32 = 5;
+const GLINT_FRAME: u32 = 9;
+const SHADOW_FRAME: u32 = 10;
 const SLASH_SIZE: f32 = 48.0;
 /// Alcance para o qual o rastro do corte foi desenhado.
 const SLASH_REACH: f32 = 24.0;
+/// Quadros de cada linha da folha do jogador e das folhas de rastro.
+const PLAYER_ROW: u32 = 16;
+const SLASH_ROW: u32 = 6;
+const THRUST_ROW: u32 = 4;
+/// Cor dos golpes críticos: a linha do Juramento.
+const CRIT_TRAIL: u32 = 5;
 
-/// Desenha o jogo em 320×180 e amplia para a janela.
+/// Onde fica a mão da espada em cada vista (frente, lado, costas) e pose (solta, preparo, corte,
+/// guarda), em pixels do desenho.
+const HANDS: [[(f32, f32); 4]; 3] = [
+    [(21.0, 45.0), (41.0, 39.0), (32.0, 46.0), (35.0, 42.0)],
+    [(33.0, 46.0), (27.0, 37.0), (44.0, 41.0), (41.0, 40.0)],
+    [(43.0, 45.0), (23.0, 39.0), (32.0, 36.0), (28.0, 39.0)],
+];
+
+/// Desenha o jogo em 320×180, com o dobro de detalhe, e amplia para a janela.
 pub struct Canvas {
     sprites: Sprites,
     font: Font,
     target: RenderTarget,
+    scenery: Scenery,
+    ground: Ground,
+    glow: Glow,
 }
 
 /// Tudo que fica de pé no mundo e pode passar na frente de outra coisa.
 enum Body<'a> {
-    Tree(i32, i32),
-    Object { sheet: Sheet, frame: u32, at: Pos },
+    Thing(&'a Thing),
+    Gate(f32, f32),
+    Object {
+        sheet: Sheet,
+        frame: u32,
+        at: Pos,
+    },
     Enemy(&'a Enemy),
+    /// Uma pedra do muro do Tremor.
+    Block(usize),
     Player,
 }
 
 impl Canvas {
-    pub fn new(sprites: Sprites, font: Font) -> Self {
-        let target = render_target(VIEW_W as u32, VIEW_H as u32);
+    pub fn new(images: &[Image], font: Font, map: &Map) -> Self {
+        let size = vec2(VIEW_W, VIEW_H) * DENSITY;
+        let target = render_target(size.x as u32, size.y as u32);
         target.texture.set_filter(FilterMode::Nearest);
+        let scenery = Scenery::new(map);
+        let ground = Ground::new(map, &scenery, images);
         Canvas {
-            sprites,
+            sprites: Sprites::load(images),
             font,
             target,
+            scenery,
+            ground,
+            glow: Glow::new(),
         }
     }
 
@@ -67,13 +105,7 @@ impl Canvas {
                 x += (session.clock as f32 * 2.1).sin().signum() * strength;
                 y += (session.clock as f32 * 1.3).cos().signum() * strength / 2.0;
             }
-            self.look_at(x.round(), y.round());
-            clear_background(DARK);
-            self.ground(session, x, y);
-            self.bodies(session, x, y);
-            for fx in &session.fx {
-                self.effect(fx);
-            }
+            self.world(session, Rect::new(x.round(), y.round(), VIEW_W, VIEW_H));
             self.look_at(0.0, 0.0);
             hud::draw(session, &self.font, &self.sprites, &app.texts);
         } else {
@@ -82,6 +114,52 @@ impl Canvas {
         }
         menus::draw(app, &self.font, &self.sprites);
         set_default_camera();
+    }
+
+    fn world(&self, session: &Session, view: Rect) {
+        let clock = session.clock;
+        let lamps = self.lamps(session, view);
+        self.glow
+            .prepare(&self.sprites, &self.scenery, &lamps, view, clock);
+        self.look_at(view.x, view.y);
+        clear_background(DARK);
+        self.water(view, clock);
+        self.ground.draw(view);
+        for thing in self.scenery.flat(view) {
+            self.flat(thing, clock);
+        }
+        self.bodies(session, view);
+        glow::fog(&self.sprites, &self.scenery, view, clock);
+        self.glow.apply(&self.sprites, &lamps, view, clock);
+        self.glow.rays(&self.scenery, view, clock);
+        glow::air(&self.sprites, &self.scenery, &self.glow, view, clock);
+        let world = &session.world;
+        if world.slow > 0 {
+            aura::slow_time(view, world.slow);
+            // Quem esquivou continua claro.
+            self.player(session);
+        }
+        // Golpes e avisos brilham por cima da luz do lugar.
+        aura::threads(&session.world, clock);
+        aura::around(&session.world.player, &self.sprites, clock);
+        self.strikes(session);
+        for enemy in &session.world.enemies {
+            aura::on_enemy(enemy, &self.sprites, clock);
+            self.enemy_signs(session, enemy);
+        }
+        // Números e palavras ficam por cima dos clarões.
+        let text = |fx: &&Fx| {
+            matches!(
+                fx.kind,
+                FxKind::Number { .. } | FxKind::Word(_) | FxKind::Echo { .. }
+            )
+        };
+        for fx in session.fx.iter().filter(|fx| !text(fx)) {
+            self.effect(fx);
+        }
+        for fx in session.fx.iter().filter(text) {
+            self.effect(fx);
+        }
     }
 
     fn look_at(&self, x: f32, y: f32) {
@@ -100,7 +178,7 @@ impl Canvas {
         );
         let points = 1.0 / screen_dpi_scale();
         let params = DrawTextureParams {
-            dest_size: Some(vec2(VIEW_W, VIEW_H) * scale * points),
+            dest_size: Some(vec2(VIEW_W, VIEW_H) * DENSITY * scale * points),
             flip_y: true,
             ..Default::default()
         };
@@ -114,180 +192,196 @@ impl Canvas {
             .export_png(&path.to_string_lossy());
     }
 
-    fn sprite(&self, sheet: Sheet, frame: (u32, u32), x: f32, y: f32, look: Look) {
-        self.sprites.draw(sheet, 16.0, frame, (x, y), look);
+    fn sprite(&self, sheet: Sheet, frame: u32, x: f32, y: f32, look: Look) {
+        self.sprites.draw(sheet, frame, (x, y), look);
     }
 
-    /// O chão, as paredes e a água que aparecem na tela.
-    fn ground(&self, session: &Session, left: f32, top: f32) {
-        let map = &session.world.map;
-        let (x0, y0) = ((left / TILE) as i32 - 1, (top / TILE) as i32 - 1);
-        for y in y0.max(0)..(y0 + 14).min(map.h as i32) {
-            for x in x0.max(0)..(x0 + 23).min(map.w as i32) {
-                let at = |sheet, col| {
-                    let (px, py) = (x as f32 * TILE, y as f32 * TILE);
-                    self.sprite(sheet, (col, 0), px, py, Look::default());
-                };
-                let is = |dx: i32, dy: i32, tile| map.tile(x + dx, y + dy) == tile;
-                let pick = scatter(x, y);
-                let grass = || {
-                    at(
-                        Sheet::Tiles,
-                        match pick % 24 {
-                            0..=4 => 1,
-                            5..=8 => 2,
-                            9 => 3,
-                            _ => 0,
-                        },
-                    );
-                };
-                match map.tile(x, y) {
-                    Tile::Grass | Tile::Tree => grass(),
-                    Tile::Path => {
-                        at(Sheet::Terrain, u32::from(pick.is_multiple_of(9)));
-                        let sides = [(0, -1), (0, 1), (-1, 0), (1, 0)];
-                        for (side, (dx, dy)) in sides.into_iter().enumerate() {
-                            if is(dx, dy, Tile::Grass) || is(dx, dy, Tile::Tree) {
-                                tufts(x, y, side);
-                            }
-                        }
-                    }
-                    Tile::Floor => {
-                        let col = match pick % 14 {
-                            0 => 3,
-                            1 => 4,
-                            _ => 2,
-                        };
-                        at(Sheet::Terrain, col);
-                        if is(0, -1, Tile::Wall) {
-                            let (px, py) = (x as f32 * TILE, y as f32 * TILE);
-                            draw_rectangle(px, py, TILE, 4.0, Color { a: 0.45, ..DARK });
-                        }
-                    }
-                    Tile::Water => {
-                        // A água se mexe devagar, em ondas que atravessam o rio.
-                        let phase = (session.clock / 40 + pick % 2) % 2;
-                        at(Sheet::Terrain, 5 + phase);
-                        if y > 0 && !is(0, -1, Tile::Water) && !is(0, -1, Tile::Bridge) {
-                            at(Sheet::Terrain, 22);
-                        }
-                    }
-                    Tile::Bridge => at(Sheet::Terrain, 7),
-                    Tile::Gate => at(Sheet::Terrain, 8 + u32::from(map.locked())),
-                    // O muro mostra a frente quando não há outro muro logo abaixo.
-                    Tile::Wall => {
-                        at(Sheet::Tiles, if is(0, 1, Tile::Wall) { 5 } else { 4 });
-                        // Escuro em cima e uma sombra embaixo separam o muro do piso.
-                        let (px, py) = (x as f32 * TILE, y as f32 * TILE);
-                        draw_rectangle(px, py, TILE, TILE, Color { a: 0.42, ..DARK });
-                    }
-                    Tile::Roof => {
-                        let side = match (is(-1, 0, Tile::Roof), is(1, 0, Tile::Roof)) {
-                            (false, _) => 0,
-                            (true, true) => 1,
-                            (true, false) => 2,
-                        };
-                        at(
-                            Sheet::Terrain,
-                            10 + side + if is(0, -1, Tile::Roof) { 3 } else { 0 },
-                        );
-                    }
-                    Tile::House => at(Sheet::Terrain, 16 + pick % 2),
-                    Tile::Door => at(Sheet::Terrain, 18),
-                    Tile::Grave => {
-                        grass();
-                        at(Sheet::Terrain, 19);
-                    }
-                    Tile::Fence => {
-                        grass();
-                        let across = is(-1, 0, Tile::Fence) || is(1, 0, Tile::Fence);
-                        at(Sheet::Terrain, if across { 20 } else { 21 });
-                    }
-                }
+    /// As luzes acesas nesta vista.
+    fn lamps(&self, session: &Session, view: Rect) -> Vec<Lamp> {
+        let world = &session.world;
+        let near = |l: &Lamp| {
+            l.x + l.radius > view.x
+                && l.x - l.radius < view.right()
+                && l.y + l.radius > view.y
+                && l.y - l.radius < view.bottom()
+        };
+        let mut lamps: Vec<Lamp> = self.scenery.lamps.iter().copied().filter(near).collect();
+        let mut add = |at: Pos, radius: f32, color: Color| {
+            let lamp = Lamp {
+                x: at.x,
+                y: at.y - 4.0,
+                radius,
+                color,
+            };
+            if near(&lamp) {
+                lamps.push(lamp);
+            }
+        };
+        for &(marker, at) in world.map.markers() {
+            if matches!(marker, Marker::Campfire(n) if n == world.last_campfire) {
+                add(at, 92.0, FIRE);
+            }
+        }
+        // Quem joga nunca fica no escuro: a luz própria só aparece onde falta a do lugar.
+        let pos = world.player.pos;
+        let [r, g, b] = self.scenery.ambient(pos.x, pos.y).map(|c| (1.0 - c) * 1.1);
+        add(pos, 80.0, Color::new(r, g, b, 1.0));
+        for wave in &world.waves {
+            if wave.kind != WaveKind::Shard {
+                add(wave.pos, 40.0, PALE);
+            }
+        }
+        for shot in &world.shots {
+            add(shot.pos, 40.0, aura::VIOLET);
+        }
+        lamps
+    }
+
+    fn water(&self, view: Rect, clock: u32) {
+        let side = Sheet::Water.size().x;
+        let (x0, y0) = ((view.x / side).floor(), (view.y / side).floor());
+        for row in 0..=(VIEW_H / side) as i32 + 1 {
+            for col in 0..=(VIEW_W / side) as i32 + 1 {
+                let at = ((x0 + col as f32) * side, (y0 + row as f32) * side);
+                self.sprite(Sheet::Water, clock / 9 % 8, at.0, at.1, Look::default());
             }
         }
     }
 
-    /// Árvores, objetos, inimigos e jogador, de cima para baixo na tela.
-    fn bodies(&self, session: &Session, left: f32, top: f32) {
+    /// Capim que balança com o vento e plantas baixas.
+    fn flat(&self, thing: &Thing, clock: u32) {
+        let (x, y) = thing.corner;
+        let mut look = Look {
+            flip_x: thing.flip,
+            ..Look::default()
+        };
+        let mut frame = thing.frame;
+        let gust = (clock as f32 / 42.0 - x / 60.0).sin();
+        let mut lift = 0.0;
+        match frame {
+            0 => frame = [0, 1, 2, 1][(clock / 14 + (x / 9.0) as u32) as usize % 4],
+            11 => lift = (clock as f32 / 40.0 + x).sin() * 0.6,
+            3..=6 | 10 | 14 => {
+                look.turn = gust * 0.05;
+                look.pivot = Some(vec2(x + 8.0, y + 15.0));
+            }
+            _ => {}
+        }
+        self.sprite(thing.sheet, frame, x, y + lift, look);
+    }
+
+    /// Árvores, casas, objetos, inimigos e jogador, de cima para baixo na tela.
+    fn bodies(&self, session: &Session, view: Rect) {
         let world = &session.world;
         let near = |p: Pos| {
-            (left - 40.0..left + VIEW_W + 40.0).contains(&p.x)
-                && (top - 40.0..top + VIEW_H + 40.0).contains(&p.y)
+            (view.x - 60.0..view.right() + 60.0).contains(&p.x)
+                && (view.y - 60.0..view.bottom() + 80.0).contains(&p.y)
         };
-        let mut bodies: Vec<(f32, Body)> = vec![(world.player.pos.y, Body::Player)];
-        let (x0, y0) = ((left / TILE) as i32 - 2, (top / TILE) as i32 - 1);
-        for y in y0.max(0)..(y0 + 16).min(world.map.h as i32) {
-            for x in x0.max(0)..(x0 + 25).min(world.map.w as i32) {
-                if world.map.tile(x, y) == Tile::Tree {
-                    bodies.push(((y as f32 + 0.8) * TILE, Body::Tree(x, y)));
-                }
-            }
-        }
+        let mut bodies: Vec<(f32, Body)> = vec![(world.player.pos.y + 4.0, Body::Player)];
+        // Quem está atrás de uma árvore a deixa transparente.
+        let mut seen = vec![world.player.pos];
         for &(marker, at) in world.map.markers() {
             if !near(at) {
                 continue;
             }
             let flags = &world.flags;
-            let breath = session.clock / 32 % 2;
+            let breath = session.clock / 16 % 4;
             let (sheet, frame) = match marker {
                 Marker::Smith => (Sheet::People, breath),
-                Marker::Villager(n) => (Sheet::People, 2 + u32::from(n) * 2 + breath),
+                Marker::Villager(n) => (Sheet::People, 4 + u32::from(n) * 4 + breath),
                 Marker::Campfire(n) if n == world.last_campfire => {
-                    (Sheet::Props, session.clock / 9 % 2)
+                    (Sheet::Props, session.clock / 6 % 6)
                 }
-                Marker::Campfire(_) => (Sheet::Props, 2),
-                Marker::Chest(n) => (Sheet::Props, 3 + u32::from(flags.chests[usize::from(n)])),
-                Marker::Stone => (Sheet::Props, 5 + u32::from(flags.stone)),
+                Marker::Campfire(_) => (Sheet::Props, 6),
+                Marker::Chest(n) => (Sheet::Props, 7 + u32::from(flags.chests[usize::from(n)])),
+                Marker::Stone => (Sheet::Props, 9 + u32::from(flags.stone)),
                 Marker::Start | Marker::Arena | Marker::Spawn(_) => continue,
             };
-            bodies.push((at.y, Body::Object { sheet, frame, at }));
+            seen.push(at);
+            bodies.push((at.y + 5.0, Body::Object { sheet, frame, at }));
         }
         let enemies = || world.enemies.iter().filter(|e| near(e.pos));
-        bodies.extend(enemies().map(|e| (e.pos.y, Body::Enemy(e))));
+        bodies.extend(enemies().map(|e| (e.pos.y + 4.0, Body::Enemy(e))));
+        seen.extend(enemies().map(|e| e.pos));
+        bodies.extend(
+            self.scenery
+                .standing(view)
+                .map(|t| (t.base, Body::Thing(t))),
+        );
+        if world.map.locked() {
+            for (x, y) in tiles(view) {
+                if world.map.tile(x, y) == Tile::Gate {
+                    let (left, top) = (x as f32 * TILE, y as f32 * TILE);
+                    bodies.push((top + TILE, Body::Gate(left, top - TILE)));
+                }
+            }
+        }
+        if let Some(rampart) = &world.rampart {
+            let blocks = rampart.blocks.iter().enumerate();
+            bodies.extend(blocks.map(|(n, at)| (at.y + 6.0, Body::Block(n))));
+        }
         bodies.sort_by(|a, b| a.0.total_cmp(&b.0));
 
         self.warnings(session);
+        aura::ground(&world.player, session.clock);
         self.shadow(world.player.pos, 1.0);
         for enemy in enemies() {
-            let wide = if enemy.kind == EnemyKind::Bragar {
-                2.0
-            } else {
-                1.0
+            let wide = match enemy.kind {
+                EnemyKind::Bragar => 2.6,
+                EnemyKind::Slime | EnemyKind::Wolf => 1.2,
+                _ => 1.0,
             };
-            self.shadow(enemy.pos, wide);
+            // A sombra encolhe com a altura do salto.
+            self.shadow(
+                enemy.pos,
+                wide * (1.0 - enemy.height().unwrap_or(0.0) * 0.45),
+            );
         }
         for (_, body) in &bodies {
             match body {
-                Body::Tree(x, y) => {
-                    let col = scatter(*x, *y) % 3;
-                    let corner = ((*x as f32 - 0.5) * TILE, (*y as f32 - 1.0) * TILE);
-                    self.sprites
-                        .draw(Sheet::Trees, 32.0, (col, 0), corner, Look::default());
-                }
+                Body::Thing(thing) => self.thing(thing, &seen, session.clock),
+                Body::Gate(x, y) => self.sprite(Sheet::Walls, 6, *x, *y, Look::default()),
                 Body::Object { sheet, frame, at } => {
-                    self.sprite(*sheet, (*frame, 0), at.x - 8.0, at.y - 8.0, Look::default());
+                    if *sheet == Sheet::People {
+                        self.shadow(*at, 1.0);
+                    }
+                    self.sprite(*sheet, *frame, at.x - 16.0, at.y - 22.0, Look::default());
                 }
                 Body::Enemy(enemy) => self.enemy(session, enemy),
+                Body::Block(n) => {
+                    if let Some(rampart) = &world.rampart {
+                        aura::block(rampart, *n, &self.sprites);
+                    }
+                }
                 Body::Player => self.player(session),
             }
         }
-        for wave in &world.waves {
-            let look = Look {
-                turn: wave.dir.y.atan2(wave.dir.x),
-                tint: SKY,
-                ..Look::default()
-            };
-            let half = SLASH_SIZE / 2.0;
-            let at = (
-                wave.pos.x - half - wave.dir.x * 14.0,
-                wave.pos.y - half - wave.dir.y * 14.0,
-            );
-            self.sprites
-                .draw(Sheet::Slash, SLASH_SIZE, (1, 0), at, look);
+    }
+
+    fn thing(&self, thing: &Thing, seen: &[Pos], clock: u32) {
+        let (x, y) = thing.corner;
+        let mut look = Look {
+            flip_x: thing.flip,
+            ..Look::default()
+        };
+        if let Some(area) = thing.hides {
+            let hidden = |p: &Pos| p.y + 4.0 < thing.base && area.contains(vec2(p.x, p.y - 6.0));
+            if seen.iter().any(hidden) {
+                look.tint.a = 0.42;
+            }
         }
-        for enemy in enemies() {
-            self.enemy_signs(session, enemy);
+        if thing.sheet == Sheet::Trees {
+            // As copas balançam em ondas de vento.
+            look.turn = (clock as f32 / 58.0 - x / 90.0).sin() * 0.011;
+            look.pivot = Some(vec2(x + thing.sheet.size().x / 2.0, thing.base));
+        }
+        self.sprite(thing.sheet, thing.frame, x, y, look);
+        if thing.sheet == Sheet::Props && thing.frame == BRAZIER {
+            // O fogo do braseiro é a parte de cima da fogueira.
+            let frame = (clock / 6 + x as u32) % 6;
+            let source = Rect::new(frame as f32 * 64.0 + 12.0, 8.0, 40.0, 36.0);
+            let to = Rect::new(x + 6.0, y - 2.0, 20.0, 18.0);
+            self.sprites.piece(Sheet::Props, source, to, WHITE);
         }
     }
 
@@ -296,12 +390,17 @@ impl Canvas {
             scale,
             ..Look::default()
         };
-        self.sprite(Sheet::Fx, SHADOW_FRAME, at.x - 8.0, at.y - 4.0, look);
+        self.sprite(Sheet::Fx, SHADOW_FRAME, at.x - 8.0, at.y - 4.5, look);
     }
 
-    /// Mostra no chão até onde vai o tremor que Bragar prepara.
+    /// Mostra no chão até onde vão os ataques especiais e o tremor de Bragar.
     fn warnings(&self, session: &Session) {
         let world = &session.world;
+        for enemy in world.enemies.iter().filter(|e| e.tricking()) {
+            let trick = world.data.enemy(enemy.kind).trick;
+            let reach = trick.map_or(world.data.boss.leap_radius, |t| t.reach);
+            aura::trick_mark(enemy, reach, session.clock);
+        }
         let Some(boss) = &world.boss else { return };
         let bragar = world.enemies.iter().find(|e| e.kind == EnemyKind::Bragar);
         let Some(body) = bragar else { return };
@@ -309,58 +408,128 @@ impl Canvas {
             let radius = world.data.boss.tremor_radius;
             let alpha = if left / 5 % 2 == 0 { 0.28 } else { 0.16 };
             draw_circle(body.pos.x, body.pos.y, radius, Color { a: alpha, ..LIFE });
-            draw_circle_lines(body.pos.x, body.pos.y, radius, 1.0, LIFE);
+            draw_circle_lines(body.pos.x, body.pos.y, radius, 1.5, LIFE);
+            // Um segundo anel cresce até a borda quando o golpe está para sair.
+            let grow = 1.0 - (left as f32 / 40.0).min(1.0);
+            draw_circle_lines(body.pos.x, body.pos.y, radius * grow, 1.0, GOLD);
         }
     }
 
     fn enemy(&self, session: &Session, enemy: &Enemy) {
-        let step = match enemy.state {
-            EnemyState::Chase | EnemyState::Return { .. } => session.clock / 9 % 2,
-            _ => session.clock / 24 % 2,
+        let clock = session.clock + enemy.id * 7;
+        let moving = matches!(enemy.state, EnemyState::Chase | EnemyState::Return { .. });
+        let striking = matches!(enemy.state, EnemyState::Strike { .. });
+        let preparing = matches!(enemy.state, EnemyState::Windup { .. });
+        let boss_move = session.world.boss.as_ref().map(|b| b.move_);
+        let (sheet, frame) = match enemy.kind {
+            EnemyKind::Slime => {
+                let frame = match enemy.state {
+                    _ if preparing => 4,
+                    _ if striking => 5 + clock / 5 % 2,
+                    EnemyState::Recover { left } if left > 20 => 7,
+                    _ if moving => [0, 5, 6, 7][(clock / 8 % 4) as usize],
+                    _ => clock / 13 % 4,
+                };
+                (Sheet::Slime, frame)
+            }
+            EnemyKind::Wolf => {
+                let frame = match () {
+                    () if preparing => 6,
+                    () if striking => 7,
+                    () if moving => 2 + clock / 5 % 4,
+                    () => clock / 28 % 2,
+                };
+                (Sheet::Wolf, frame)
+            }
+            EnemyKind::Skeleton | EnemyKind::Duelist => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if preparing => 9,
+                    () if striking => 10,
+                    () if enemy.guarding => 8,
+                    () if moving => 4 + clock / 7 % 4,
+                    () => clock / 16 % 4,
+                };
+                let sheet = if enemy.kind == EnemyKind::Duelist {
+                    Sheet::Duelist
+                } else {
+                    Sheet::Skeleton
+                };
+                (sheet, frame)
+            }
+            EnemyKind::Bragar => {
+                let frame = match () {
+                    () if enemy.stunned() => 12,
+                    () if preparing && boss_move == Some(BossMove::Tremor) => 14,
+                    () if preparing => 8,
+                    () if striking && boss_move == Some(BossMove::Charge) => 13,
+                    () if enemy.airborne() => 13,
+                    () if striking && boss_move == Some(BossMove::Tremor) => 10,
+                    () if striking => 9 + clock / 5 % 2,
+                    () if enemy.guarding => 11,
+                    () if moving => 4 + clock / 9 % 4,
+                    () => clock / 18 % 4,
+                };
+                (Sheet::Bragar, frame)
+            }
         };
-        let (sheet, size) = match enemy.kind {
-            EnemyKind::Slime => (Sheet::Slime, 16.0),
-            EnemyKind::Wolf => (Sheet::Wolf, 16.0),
-            EnemyKind::Skeleton => (Sheet::Skeleton, 16.0),
-            EnemyKind::Duelist => (Sheet::Duelist, 16.0),
-            EnemyKind::Bragar => (Sheet::Bragar, 32.0),
-        };
-        // Slime e lobo não defendem; os outros têm um quadro de guarda entre o passo e o preparo.
-        let frame = match (enemy.kind, enemy.state) {
-            (EnemyKind::Slime | EnemyKind::Wolf, EnemyState::Windup { .. }) => 2,
-            (EnemyKind::Slime | EnemyKind::Wolf, EnemyState::Strike { .. }) => 3,
-            (EnemyKind::Slime | EnemyKind::Wolf, _) => step,
-            (EnemyKind::Bragar, EnemyState::Windup { .. }) => 2,
-            (EnemyKind::Bragar, EnemyState::Strike { .. }) => 3,
-            (EnemyKind::Bragar, EnemyState::Stunned { .. }) => 5,
-            (EnemyKind::Bragar, _) if enemy.guarding => 4,
-            (EnemyKind::Bragar, _) => step,
-            (_, EnemyState::Windup { .. }) => 3,
-            (_, EnemyState::Strike { .. }) => 4,
-            _ if enemy.guarding => 2,
-            _ => step,
-        };
-        let look = Look {
+        let mut look = Look {
             flip_x: enemy.dir.x > 0.0,
             white: session.flash.contains_key(&enemy.id),
             ..Look::default()
         };
-        let corner = (enemy.pos.x - size / 2.0, enemy.pos.y + 4.0 - size);
-        self.sprites.draw(sheet, size, (frame, 0), corner, look);
+        // Bragar é enorme: quem luta atrás dele continua visível.
+        let gap = enemy.pos - session.world.player.pos;
+        if enemy.kind == EnemyKind::Bragar && gap.x.abs() < 24.0 && (0.0..46.0).contains(&gap.y) {
+            look.tint.a = 0.55;
+        }
+        // O pé fica no meio do quadro, a uma altura própria de cada folha.
+        let foot = if enemy.kind == EnemyKind::Bragar {
+            73.0
+        } else {
+            28.0
+        };
+        let x = enemy.pos.x - sheet.size().x / 2.0;
+        let jump = if enemy.kind == EnemyKind::Bragar {
+            46.0
+        } else {
+            30.0
+        };
+        let lift = enemy.height().unwrap_or(0.0) * jump;
+        self.sprite(sheet, frame, x, enemy.pos.y + 4.0 - foot - lift, look);
     }
 
     fn enemy_signs(&self, session: &Session, enemy: &Enemy) {
         let (x, y) = (enemy.pos.x.round(), enemy.pos.y.round());
         let boss = enemy.kind == EnemyKind::Bragar;
-        let head = y - if boss { 30.0 } else { 14.0 };
+        let head = y - match enemy.kind {
+            EnemyKind::Bragar => 54.0,
+            EnemyKind::Slime | EnemyKind::Wolf => 13.0,
+            _ => 22.0,
+        };
         if matches!(enemy.state, EnemyState::Windup { .. }) {
-            self.sprite(Sheet::Fx, (0, 0), x - 8.0, head - 11.0, Look::default());
+            let hop = (session.clock as f32 / 4.0).sin().abs() * 1.5;
+            if enemy.tricking() {
+                aura::icon(
+                    &self.sprites,
+                    aura::ALARM,
+                    x,
+                    head - 5.0 - hop,
+                    1.15,
+                    0.0,
+                    1.0,
+                );
+            } else {
+                self.sprite(Sheet::Fx, 0, x - 8.0, head - 13.0 - hop, Look::default());
+            }
         }
         if enemy.stunned() {
             for i in 0..3 {
                 let turn = session.clock as f32 / 9.0 + i as f32 * 2.1;
                 let (sx, sy) = (x + turn.cos() * 8.0, head + turn.sin() * 2.5);
+                draw_rectangle(sx.round() - 0.5, sy.round() - 0.5, 3.0, 3.0, DARK);
                 draw_rectangle(sx.round(), sy.round(), 2.0, 2.0, GOLD);
+                draw_rectangle(sx.round(), sy.round(), 1.0, 1.0, WHITE);
             }
         }
         let def = session.world.data.enemy(enemy.kind);
@@ -385,31 +554,36 @@ impl Canvas {
     fn player(&self, session: &Session) {
         let player = &session.world.player;
         let (view, flip_x) = view_of(player.facing);
-        let row = player.class as u32 * 3 + view;
-        let (x, y) = (player.pos.x - 8.0, player.pos.y - 12.0);
+        let row = (player.class as u32 * 3 + view) * PLAYER_ROW;
+        let (x, mut y) = (player.pos.x - 16.0, player.pos.y - 24.0 - lift(player));
         let mut look = Look {
             flip_x,
             ..Look::default()
         };
         let col = match &player.action {
-            Action::Free if player.walking => 1 + session.clock / 7 % 4,
-            Action::Free => 0,
-            Action::Charge { .. } => 5,
-            Action::Guard { .. } | Action::Thorns { .. } => 7,
-            Action::Attack(a) if a.phase() == Phase::Windup => 5,
-            Action::Attack(_) => 6,
+            Action::Free if player.walking => 4 + session.clock / 5 % 6,
+            Action::Free => session.clock / 15 % 4,
+            Action::Charge { .. } => 10,
+            Action::Guard { .. } | Action::Thorns { .. } => 13,
+            Action::Attack(a) => match a.phase() {
+                Phase::Windup => 10,
+                Phase::Active => 11,
+                Phase::Recovery => 12,
+            },
             Action::Dodge { t, .. } => {
-                let turn = (t / 4) as f32 * FRAC_PI_2;
+                let turn = (t / 3) as f32 * FRAC_PI_2 / 1.5;
                 look.turn = if flip_x { -turn } else { turn };
-                8
+                y += 4.0;
+                14
             }
             Action::Hurt { t } => {
                 look.white = *t < 4;
-                9
+                15
             }
             Action::Dead => {
                 look.turn = FRAC_PI_2;
-                9
+                y += 7.0;
+                15
             }
         };
         // Pisca enquanto está protegido depois de um golpe.
@@ -420,95 +594,176 @@ impl Canvas {
             return;
         }
         if let Action::Attack(attack) = &player.action {
-            self.trail(player, attack, (col, row), look);
-        }
-        if let Action::Thorns { t } = player.action {
-            self.thorns(player.pos, t);
+            self.trail(player, attack, row + col, look);
         }
         let sword = player.sword().zip(sword_angle(player));
         if let (Some((id, angle)), 2) = (sword, view) {
             self.sword(player, id, angle);
         }
-        self.sprite(Sheet::Player, (col, row), x, y, look);
+        self.sprite(Sheet::Player, row + col, x, y, look);
         if let (Some((id, angle)), 0 | 1) = (sword, view) {
             self.sword(player, id, angle);
         }
-        if let Action::Attack(attack) = &player.action {
-            self.slash(session, attack);
+        if let (Some((_, angle)), 1..) = (sword, player.focus) {
+            let hand = hand(player);
+            let tip = hand + Vec2::from_angle(angle) * 27.0;
+            aura::edge(hand, tip, player.focus, session.clock, &self.sprites);
         }
-        if let (Action::Charge { t }, Some((_, angle))) = (&player.action, sword)
-            && on_glint(*t)
-        {
-            let tip = hand(player) + Vec2::from_angle(angle) * 15.0;
-            let (x, y) = (tip.x - 8.0, tip.y - 8.0);
-            self.sprite(Sheet::Fx, GLINT_FRAME, x, y, Look::default());
+    }
+
+    /// Rastros, espinhos e brilhos dos golpes, sem a sombra do lugar.
+    fn strikes(&self, session: &Session) {
+        let player = &session.world.player;
+        for wave in &session.world.waves {
+            let ahead = wave.dir.y.atan2(wave.dir.x);
+            let spin = session.clock as f32 * 0.45;
+            let turn = match wave.kind {
+                WaveKind::Returned => {
+                    let id = session.world.player.sword().unwrap_or(SwordId::LuaPartida);
+                    self.crescent(wave.pos, wave.dir, ahead, id, WHITE);
+                    continue;
+                }
+                WaveKind::Shard => {
+                    let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
+                    aura::icon(&self.sprites, aura::SHARD, x, y, 0.8, spin, 1.0);
+                    continue;
+                }
+                WaveKind::Crescent { back: false } => ahead,
+                // Na volta, a lua gira até chegar à mão.
+                WaveKind::Crescent { back: true } => spin,
+            };
+            self.crescent(wave.pos, wave.dir, turn, SwordId::LuaPartida, WHITE);
+        }
+        for shot in &session.world.shots {
+            let ahead = shot.dir.y.atan2(shot.dir.x);
+            let tint = Color::new(1.0, 0.55, 0.85, 1.0);
+            self.crescent(shot.pos, shot.dir, ahead, SwordId::LuaPartida, tint);
+        }
+        for enemy in &session.world.enemies {
+            // O giro do esqueleto fecha um círculo.
+            let EnemyState::Strike { left } = enemy.state else {
+                continue;
+            };
+            let def = session.world.data.enemy(enemy.kind);
+            if let (true, EnemyKind::Skeleton, Some(trick)) =
+                (enemy.tricking(), enemy.kind, def.trick)
+            {
+                let frame = SwordId::LuaPartida as u32 * SLASH_ROW + 3 - (left / 5).min(3);
+                let look = Look {
+                    turn: left as f32 * -0.35,
+                    scale: trick.reach / SLASH_REACH,
+                    tint: Color::new(1.0, 0.75, 0.95, 1.0),
+                    ..Look::default()
+                };
+                let half = SLASH_SIZE / 2.0;
+                self.circle(frame, enemy.pos.x - half, enemy.pos.y - 5.0 - half, look);
+            }
+        }
+        match &player.action {
+            Action::Thorns { t } => aura::rose_storm(player.pos, *t, &self.sprites),
+            Action::Attack(attack) => self.slash(session, attack),
+            Action::Charge { t, .. }
+                if on_glint(*t) && player.sword() != Some(SwordId::QuebraMuro) =>
+            {
+                if let Some(angle) = sword_angle(player) {
+                    let tip = hand(player) + Vec2::from_angle(angle) * 27.0;
+                    let (x, y) = (tip.x - 8.0, tip.y - 8.0);
+                    let look = Look {
+                        scale: 1.5,
+                        ..Look::default()
+                    };
+                    self.sprite(Sheet::Fx, GLINT_FRAME, x, y, look);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Um corte que voa, com o meio em `at`.
+    fn crescent(&self, at: Pos, dir: Pos, turn: f32, row: SwordId, tint: Color) {
+        let half = SLASH_SIZE / 2.0;
+        let look = Look {
+            turn,
+            tint,
+            ..Look::default()
+        };
+        let (x, y) = (at.x - half - dir.x * 14.0, at.y - half - dir.y * 14.0);
+        self.sprite(Sheet::Slash, row as u32 * SLASH_ROW + 2, x, y, look);
+    }
+
+    /// Cinco cortes que fecham a volta toda.
+    fn circle(&self, frame: u32, x: f32, y: f32, look: Look) {
+        for turn in [0.0, 1.26, 2.51, 3.77, 5.03] {
+            let look = Look {
+                turn: look.turn + turn,
+                ..look
+            };
+            self.sprite(Sheet::Slash, frame, x, y, look);
         }
     }
 
     /// Vultos deixados por quem avança cortando.
-    fn trail(&self, player: &Player, attack: &AttackState, frame: (u32, u32), look: Look) {
-        let dashing = matches!(
-            attack.mv,
-            Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida)
-        ) || (attack.heavy() && attack.kind == SwordKind::Rapier);
-        if !dashing || attack.phase() != Phase::Active {
+    fn trail(&self, player: &Player, attack: &AttackState, frame: u32, look: Look) {
+        // Para que lado ele corre: 1 em frente, -1 recuando.
+        let way = match attack.mv {
+            Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida) => 1.0,
+            Move::Heavy if attack.kind == SwordKind::Rapier => 1.0,
+            Move::Branch(Branch::Shoulder) => 1.0,
+            Move::Branch(Branch::Retreat) => -1.0,
+            Move::Finisher => 1.0,
+            _ => return,
+        };
+        if attack.phase() != Phase::Active {
             return;
         }
+        let color = match attack.mv {
+            Move::Technique(id) => aura::color_of(id.sword()),
+            _ => player.sword().map_or(SKY, aura::color_of),
+        };
         let dir = player.facing.vec();
-        for i in 1..=3 {
+        for i in 1..=4 {
             let ghost = Look {
                 tint: Color {
-                    a: 0.5 - i as f32 * 0.13,
-                    ..SKY
+                    a: 0.62 - i as f32 * 0.13,
+                    ..color
                 },
+                white: true,
                 ..look
             };
-            let back = i as f32 * 9.0;
-            let x = player.pos.x - 8.0 - dir.x * back;
-            let y = player.pos.y - 12.0 - dir.y * back;
+            let back = i as f32 * 9.0 * way;
+            let x = player.pos.x - 16.0 - dir.x * back;
+            let y = player.pos.y - 24.0 - dir.y * back;
             self.sprite(Sheet::Player, frame, x, y, ghost);
-        }
-    }
-
-    /// Espinhos girando em volta de quem usa a Roseira.
-    fn thorns(&self, at: Pos, t: u32) {
-        for i in 0..8 {
-            let angle = i as f32 * PI / 4.0 + t as f32 / 14.0;
-            let away = 13.0 + (t as f32 / 6.0).sin() * 1.5;
-            let tip = vec2(at.x, at.y - 3.0) + Vec2::from_angle(angle) * away;
-            let color = if i % 2 == 0 { LIFE } else { GOLD };
-            draw_rectangle(tip.x.round() - 1.0, tip.y.round() - 1.0, 3.0, 3.0, DARK);
-            draw_rectangle(tip.x.round(), tip.y.round(), 2.0, 2.0, color);
         }
     }
 
     /// A espada gira em volta da mão, que fica no cabo.
     fn sword(&self, player: &Player, id: SwordId, angle: f32) {
-        let scale = match id {
-            SwordId::QuebraMuro | SwordId::Juramento => 1.4,
-            SwordId::LuaPartida => 1.2,
-            _ => 1.0,
-        };
         // Na estocada, a mão acompanha a ponta.
         let push = match &player.action {
             Action::Attack(a) if a.kind == SwordKind::Rapier => {
-                let cut = a.cut();
-                if (0.0..=1.4).contains(&cut) {
-                    7.0
+                if (0.0..=1.4).contains(&a.cut()) {
+                    6.0
                 } else {
-                    -2.0
+                    -3.0
                 }
             }
             _ => 0.0,
         };
-        let center = hand(player) + Vec2::from_angle(angle) * (6.0 * scale + push);
+        // O cabo está a 8 pixels do começo do desenho e o meio, a 12 da mão.
+        let center = hand(player) + Vec2::from_angle(angle) * (12.0 + push);
         let look = Look {
             turn: angle,
-            scale,
+            flip_y: angle.cos() < 0.0,
             ..Look::default()
         };
-        let (x, y) = (center.x - 8.0, center.y - 8.0);
-        self.sprite(Sheet::Swords, (0, id as u32), x, y, look);
+        self.sprite(
+            Sheet::Swords,
+            id as u32,
+            center.x - 20.0,
+            center.y - 8.0,
+            look,
+        );
     }
 
     /// O rastro do corte ou da estocada.
@@ -524,9 +779,16 @@ impl Canvas {
         let angle = angle_of(player.facing);
         let mut look = Look {
             turn: angle,
-            tint: if attack.crit { GOLD } else { WHITE },
             ..Look::default()
         };
+        let trail = match (attack.mv, player.sword()) {
+            (Move::Technique(id), _) => id.sword() as u32,
+            _ if attack.gift == Gift::FullMoon => SwordId::LuaPartida as u32,
+            _ if attack.crit => CRIT_TRAIL,
+            (_, Some(id)) => id as u32,
+            (_, None) => return,
+        };
+        let sweep = trail * SLASH_ROW + ((cut * 3.6) as u32).min(SLASH_ROW - 1);
         let (sheet, frame) = match (attack.mv, attack.kind) {
             (Move::Technique(TechniqueId::Tremor | TechniqueId::Roseira), _) => return,
             (Move::Technique(TechniqueId::MilPontos), _) => {
@@ -535,45 +797,158 @@ impl Canvas {
                 }
                 // Cada estocada sai em um ângulo um pouco diferente.
                 look.turn += [-0.22, 0.12, -0.05, 0.25][(attack.t / 4 % 4) as usize];
-                look.tint = SKY;
-                (Sheet::Thrust, attack.t % 4 / 2)
+                (Sheet::Thrust, trail * THRUST_ROW + attack.t % 4)
             }
             (Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida), _) => {
-                look.tint = SKY;
-                (Sheet::Slash, ((cut * 2.4) as u32).min(3))
+                look.scale = 1.3;
+                (Sheet::Slash, sweep)
             }
-            (Move::Counter, _) => (Sheet::Slash, ((cut * 2.4) as u32).min(3)),
-            (_, SwordKind::Rapier) => (Sheet::Thrust, ((cut * 1.8) as u32).min(2)),
+            (Move::Counter, _) => (Sheet::Slash, sweep),
+            (Move::Branch(Branch::Shoulder), _) => return,
+            (Move::Branch(Branch::Triple), _) => {
+                if cut > 1.0 {
+                    return;
+                }
+                look.turn += [-0.20, 0.0, 0.20][((cut * 2.99) as usize).min(2)];
+                (Sheet::Thrust, trail * THRUST_ROW + attack.t % THRUST_ROW)
+            }
+            (_, SwordKind::Rapier) => {
+                if attack.heavy() {
+                    look.scale = 1.35;
+                }
+                let step = ((cut * 2.4) as u32).min(THRUST_ROW - 1);
+                (Sheet::Thrust, trail * THRUST_ROW + step)
+            }
             _ => {
-                look.scale = reach / SLASH_REACH;
-                (Sheet::Slash, ((cut * 2.4) as u32).min(3))
+                look.scale = reach / SLASH_REACH
+                    * match attack.gift {
+                        Gift::FullMoon | Gift::Charge(3) | Gift::Oath(_) => 1.5,
+                        Gift::Charge(2) => 1.3,
+                        _ if attack.mv == Move::Finisher => 1.6,
+                        _ if matches!(attack.mv, Move::Branch(_)) => 1.25,
+                        _ if attack.heavy() => 1.12,
+                        _ => 1.0,
+                    };
+                (Sheet::Slash, sweep)
             }
         };
         look.flip_y = attack.mv == Move::Light(2);
         // A estocada foi desenhada de um lado ao outro do quadro, então começa na mão.
-        let ahead = if sheet == Sheet::Thrust { 18.0 } else { 0.0 };
+        let ahead = if sheet == Sheet::Thrust { 24.0 } else { 0.0 };
         let dir = player.facing.vec();
-        let corner = (
+        let (x, y) = (
             player.pos.x + dir.x * ahead - SLASH_SIZE / 2.0,
-            player.pos.y - 3.0 + dir.y * ahead - SLASH_SIZE / 2.0,
+            player.pos.y - 5.0 + dir.y * ahead - SLASH_SIZE / 2.0,
         );
-        self.sprites
-            .draw(sheet, SLASH_SIZE, (frame, 0), corner, look);
+        // A lua cheia e o giro da katana fecham o círculo.
+        if attack.gift == Gift::FullMoon || attack.mv == Move::Branch(Branch::Spin) {
+            self.circle(frame, x, y, look);
+        } else {
+            self.sprite(sheet, frame, x, y, look);
+        }
     }
 
     fn effect(&self, fx: &Fx) {
-        let half = fx.age * 2 / fx.kind.life();
+        let step = |frames: u32| fx.age * frames / fx.kind.life();
         let (x, y) = (fx.pos.x - 8.0, fx.pos.y - 8.0);
         let rise = (fx.age as f32 * 0.6).min(10.0);
         match fx.kind {
-            FxKind::Spark => self.sprite(Sheet::Fx, (1 + half, 0), x, y - 4.0, Look::default()),
-            FxKind::Dust => self.sprite(Sheet::Fx, (DUST_FRAME + half, 0), x, y, Look::default()),
+            FxKind::Spark => {
+                let half = Sheet::Hit.size() / 2.0;
+                let mut tint = fx.sword.map_or(WHITE, aura::color_of);
+                // Só um toque da cor da espada, para o acerto continuar claro.
+                for part in [&mut tint.r, &mut tint.g, &mut tint.b] {
+                    *part = 0.35 + *part * 0.65;
+                }
+                let look = Look {
+                    turn: fx.pos.x + fx.pos.y,
+                    scale: 0.9,
+                    tint,
+                    ..Look::default()
+                };
+                let (hx, hy) = (fx.pos.x - half.x, fx.pos.y - 6.0 - half.y);
+                self.sprite(Sheet::Hit, step(5), hx, hy, look);
+                self.sprite(Sheet::Fx, SPARK_FRAME + step(4), x, y - 6.0, look);
+            }
+            FxKind::Dust => {
+                let look = Look {
+                    scale: 1.4,
+                    ..Look::default()
+                };
+                self.sprite(Sheet::Fx, DUST_FRAME + step(4), x, y - 1.0, look);
+            }
             FxKind::Number { amount, crit } => {
                 let tint = if crit { GOLD } else { WHITE };
-                self.number(amount, fx.pos.x, fx.pos.y - 18.0 - rise, tint);
+                // O número salta grande e assenta.
+                let pop = 1.0 + (1.0 - fx.age as f32 / 7.0).max(0.0) * 0.8;
+                let scale = pop * if crit { 1.5 } else { 1.0 };
+                self.number(amount, fx.pos.x, fx.pos.y - 22.0 - rise, scale, tint);
+            }
+            FxKind::Echo { amount, echo } => {
+                let (tint, side) = match echo {
+                    Echo::Blood => (LIFE, -9.0),
+                    Echo::Thread => (GOLD, 9.0),
+                };
+                self.number(amount, fx.pos.x + side, fx.pos.y - 14.0 - rise, 1.0, tint);
+            }
+            FxKind::Burst { stitches } => {
+                // A linha estoura em raios, um para cada ponto.
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let center = vec2(fx.pos.x, fx.pos.y - 6.0);
+                for k in 0..u32::from(stitches) * 2 {
+                    let ray = Vec2::from_angle(k as f32 * PI / f32::from(stitches) + 0.4);
+                    let (a, b) = (center + ray * t * 26.0, center + ray * (8.0 + t * 26.0));
+                    let color = Color { a: 1.0 - t, ..GOLD };
+                    draw_line(a.x, a.y, b.x, b.y, 2.0, DARK);
+                    draw_line(a.x, a.y, b.x, b.y, 1.0, color);
+                }
+                draw_circle_lines(center.x, center.y, 4.0 + t * 18.0, 1.0, WHITE);
+            }
+            FxKind::Ring => {
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let (cx, cy) = (fx.pos.x, fx.pos.y - 5.0);
+                let grow = 1.0 - (1.0 - t).powi(3);
+                let color = Color { a: 1.0 - t, ..SKY };
+                draw_circle_lines(cx, cy, 6.0 + grow * 46.0, 2.0, color);
+                let white = Color {
+                    a: 1.0 - t,
+                    ..WHITE
+                };
+                draw_circle_lines(cx, cy, 4.0 + grow * 34.0, 1.0, white);
+            }
+            FxKind::Finish => {
+                // Dois riscos atravessam o alvo e afinam até sumir.
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let center = vec2(fx.pos.x, fx.pos.y - 6.0);
+                let color = fx.sword.map_or(WHITE, aura::color_of);
+                let long = 26.0 + (1.0 - (1.0 - t).powi(4)) * 44.0;
+                for (angle, size) in [(-0.62, 1.0), (0.85, 0.7)] {
+                    let ray = Vec2::from_angle(angle);
+                    let side = ray.perp() * 4.0 * size * (1.0 - t);
+                    let ends = [center - ray * long * size, center + ray * long * size];
+                    for (wide, tint) in [(1.8, DARK), (1.3, color), (0.6, WHITE)] {
+                        let tint = Color {
+                            a: (1.6 - t * 1.6).min(1.0),
+                            ..tint
+                        };
+                        draw_triangle(ends[0], center + side * wide, center - side * wide, tint);
+                        draw_triangle(ends[1], center + side * wide, center - side * wide, tint);
+                    }
+                }
+            }
+            FxKind::Rubble => {
+                let look = Look {
+                    tint: Color {
+                        a: 1.0 - fx.age as f32 / fx.kind.life() as f32,
+                        ..WHITE
+                    },
+                    ..Look::default()
+                };
+                let (x, y) = (fx.pos.x - 16.0, fx.pos.y - 23.0);
+                self.sprite(Sheet::Works, aura::RUBBLE, x, y, look);
             }
             FxKind::Word(text) => {
-                let y = fx.pos.y - 34.0 - rise / 2.0;
+                let y = fx.pos.y - 40.0 - rise / 2.0;
                 self.font.centered(text, fx.pos.x.round(), y.round(), PAPER);
             }
             FxKind::Quake { radius } => {
@@ -581,48 +956,36 @@ impl Canvas {
                     scale: radius / TREMOR_RADIUS,
                     ..Look::default()
                 };
-                let frame = fx.age * 3 / fx.kind.life();
-                let at = (fx.pos.x - 64.0, fx.pos.y - 64.0);
-                self.sprites.draw(Sheet::Quake, 128.0, (frame, 0), at, look);
+                self.sprite(
+                    Sheet::Quake,
+                    step(4),
+                    fx.pos.x - 64.0,
+                    fx.pos.y - 64.0,
+                    look,
+                );
             }
         }
     }
 
-    fn number(&self, amount: i32, center_x: f32, y: f32, tint: Color) {
+    fn number(&self, amount: i32, center_x: f32, y: f32, scale: f32, tint: Color) {
         let text = amount.to_string();
-        let left = center_x - text.len() as f32 * 2.0;
-        let look = Look {
-            tint,
-            ..Look::default()
-        };
+        let left = center_x - text.len() as f32 * 2.0 * scale;
         for (i, digit) in text.bytes().enumerate() {
-            let frame = (u32::from(digit - b'0'), 0);
-            self.sprite(Sheet::Digits, frame, left + i as f32 * 4.0, y, look);
+            let source = Rect::new(f32::from(digit - b'0') * 32.0, 0.0, 10.0, 14.0);
+            let size = vec2(5.0, 7.0) * scale;
+            let x = snap(left + i as f32 * 4.0 * scale);
+            let to = Rect::new(x, snap(y), size.x, size.y);
+            self.sprites.piece(Sheet::Digits, source, to, tint);
         }
     }
 }
 
-/// A grama invade um pouco a terra, para a borda não ficar reta.
-fn tufts(x: i32, y: i32, side: usize) {
-    let (left, top) = (x as f32 * TILE, y as f32 * TILE);
-    for i in 0..8 {
-        let deep = (scatter(x * 8 + i, y * 8 + side as i32) % 4) as f32;
-        let along = i as f32 * 2.0;
-        let (dx, dy, w, h) = match side {
-            0 => (along, 0.0, 2.0, deep),
-            1 => (along, TILE - deep, 2.0, deep),
-            2 => (0.0, along, deep, 2.0),
-            _ => (TILE - deep, along, deep, 2.0),
-        };
-        draw_rectangle(left + dx, top + dy, w, h, GRASS);
-    }
-}
-
-/// Número fixo por bloco, para espalhar grama e flores sem formar desenho.
-fn scatter(x: i32, y: i32) -> u32 {
-    let mut n = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
-    n = (n ^ (n >> 15)).wrapping_mul(0x2C1B_3C6D);
-    n ^ (n >> 13)
+/// Os blocos desta vista, com uma linha de sobra embaixo.
+fn tiles(view: Rect) -> impl Iterator<Item = (i32, i32)> {
+    let (x0, y0) = ((view.x / TILE) as i32, (view.y / TILE) as i32);
+    let across = (VIEW_W / TILE) as i32 + 1;
+    let down = (VIEW_H / TILE) as i32 + 2;
+    (y0..=y0 + down).flat_map(move |y| (x0..=x0 + across).map(move |x| (x, y)))
 }
 
 /// Linha da folha do jogador e se ela é espelhada.
@@ -640,9 +1003,34 @@ fn angle_of(facing: Dir8) -> f32 {
     y.atan2(x)
 }
 
+/// Quanto o jogador sai do chão no salto do montante.
+fn lift(player: &Player) -> f32 {
+    match &player.action {
+        Action::Attack(a) if a.mv == Move::Branch(Branch::Leap) => {
+            // `cut` vai de -1 a 0 na preparação, e a lâmina cai no 0.
+            let done = (1.0 + a.cut()).clamp(0.0, 1.0);
+            (done * PI).sin() * 11.0
+        }
+        _ => 0.0,
+    }
+}
+
+/// A mão que segura a espada, no mundo.
 fn hand(player: &Player) -> Vec2 {
-    let dir = player.facing.vec();
-    vec2(player.pos.x + dir.x * 4.0, player.pos.y - 2.0 + dir.y * 3.0)
+    let (view, flip) = view_of(player.facing);
+    let pose = match &player.action {
+        Action::Charge { .. } => 1,
+        Action::Attack(a) if a.phase() == Phase::Windup => 1,
+        Action::Attack(_) => 2,
+        Action::Guard { .. } | Action::Thorns { .. } => 3,
+        _ => 0,
+    };
+    let (x, y) = HANDS[view as usize][pose];
+    let side = if flip { 32.0 - x } else { x - 32.0 };
+    vec2(
+        player.pos.x + side / DENSITY,
+        player.pos.y + 4.0 + (y - 56.0) / DENSITY - lift(player),
+    )
 }
 
 /// Para onde a espada aponta, ou `None` se ela não aparece.
@@ -661,9 +1049,10 @@ fn sword_angle(player: &Player) -> Option<f32> {
         Action::Charge { .. } => Some(facing + from),
         Action::Guard { .. } | Action::Thorns { .. } => Some(facing - 0.4 * PI),
         Action::Free => Some(match view_of(player.facing) {
-            (1, true) => 0.75 * PI,
-            (2, _) => -0.25 * PI,
-            _ => 0.25 * PI,
+            (1, true) => 0.16 * PI,
+            (1, false) => 0.84 * PI,
+            (2, _) => 0.30 * PI,
+            _ => 0.70 * PI,
         }),
         Action::Dodge { .. } | Action::Hurt { .. } | Action::Dead => None,
     }

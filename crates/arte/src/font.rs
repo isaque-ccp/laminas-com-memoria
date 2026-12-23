@@ -1,6 +1,6 @@
 //! Fonte do jogo. A ordem dos caracteres está em `assets/sprites/font.txt`.
 
-use crate::sprites::Sheet;
+use crate::ink::Sheet;
 
 pub const ORDER: &str = include_str!("../../../assets/sprites/font.txt");
 const CELL_W: i32 = 8;
@@ -138,7 +138,7 @@ pub fn font() -> Sheet {
         let mut stamp = |art: &str, x: i32, y: i32| {
             for (dy, row) in art.split('/').enumerate() {
                 for (dx, _) in row.chars().enumerate().filter(|(_, p)| *p == '#') {
-                    sheet.set(left + x + dx as i32, top + y + dy as i32, 'w');
+                    sheet.dot(left + x + dx as i32, top + y + dy as i32, 0xffffff);
                 }
             }
         };
@@ -156,5 +156,23 @@ pub fn font() -> Sheet {
             stamp(m, (whole - width(m) + 1) / 2, y);
         }
     }
-    sheet
+    doubled(&sheet)
+}
+
+/// Dobra o tamanho arredondando os degraus, para as curvas das letras ficarem lisas.
+pub fn doubled(small: &Sheet) -> Sheet {
+    let mut big = Sheet::new(small.w * 2, small.h * 2);
+    for y in 0..small.h as i32 {
+        for x in 0..small.w as i32 {
+            let p = small.get(x, y);
+            let (up, down) = (small.get(x, y - 1), small.get(x, y + 1));
+            let (left, right) = (small.get(x - 1, y), small.get(x + 1, y));
+            let pick = |a, b, c, d| if a == b && a != c && b != d { a } else { p };
+            big.put(x * 2, y * 2, pick(left, up, down, right));
+            big.put(x * 2 + 1, y * 2, pick(up, right, left, down));
+            big.put(x * 2, y * 2 + 1, pick(down, left, right, up));
+            big.put(x * 2 + 1, y * 2 + 1, pick(right, down, up, left));
+        }
+    }
+    big
 }

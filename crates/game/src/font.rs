@@ -2,8 +2,11 @@ use std::path::Path;
 
 use macroquad::prelude::*;
 
-const CELL_W: u32 = 8;
-const CELL_H: u32 = 12;
+use crate::sprites::{DENSITY, snap};
+
+/// Quadro de cada letra na folha, que tem dois pixels para cada pixel do jogo.
+const CELL_W: u32 = 16;
+const CELL_H: u32 = 24;
 const PER_ROW: u32 = 16;
 const SPACE: u32 = 3;
 pub const LINE: f32 = 11.0;
@@ -103,16 +106,20 @@ impl Font {
         self.stamp(text, x, y, 1.0, color);
     }
 
-    /// Título centralizado e ampliado.
+    /// Título centralizado e ampliado, com contorno e sombra.
     pub fn big(&self, text: &str, x: f32, y: f32, scale: f32, color: Color) {
-        let left = x - self.width(text) as f32 * scale / 2.0;
-        self.stamp(
-            text,
-            left + scale,
-            y + scale,
-            scale,
-            Color::new(0.06, 0.04, 0.09, 1.0),
-        );
+        let left = (x - self.width(text) as f32 * scale / 2.0).round();
+        let ink = Color::new(0.10, 0.06, 0.18, color.a);
+        for (dx, dy) in [
+            (-1.0, 0.0),
+            (1.0, 0.0),
+            (0.0, -1.0),
+            (0.0, 1.0),
+            (1.0, 1.0),
+            (1.0, 2.0),
+        ] {
+            self.stamp(text, left + dx * 1.5, y + dy * 1.5, scale, ink);
+        }
         self.stamp(text, left, y, scale, color);
     }
 
@@ -131,7 +138,7 @@ impl Font {
 
     fn stamp(&self, text: &str, x: f32, y: f32, scale: f32, color: Color) {
         let Some(texture) = &self.texture else { return };
-        let mut left = x.round();
+        let mut left = snap(x);
         for c in text.chars() {
             let Some((at, width)) = self.glyph(c) else {
                 left += (SPACE + 1) as f32 * scale;
@@ -140,15 +147,15 @@ impl Font {
             let source = Rect::new(
                 (at % PER_ROW * CELL_W) as f32,
                 (at / PER_ROW * CELL_H) as f32,
-                width as f32,
+                width as f32 * DENSITY,
                 CELL_H as f32,
             );
             let params = DrawTextureParams {
                 source: Some(source),
-                dest_size: Some(vec2(width as f32, CELL_H as f32) * scale),
+                dest_size: Some(vec2(width as f32, CELL_H as f32 / DENSITY) * scale),
                 ..Default::default()
             };
-            draw_texture_ex(texture, left, y.round(), color, params);
+            draw_texture_ex(texture, left, snap(y), color, params);
             left += (width + 1) as f32 * scale;
         }
     }
@@ -166,7 +173,7 @@ fn measure(order: &str, image: &Image) -> Vec<(char, u32, u32)> {
         .map(|(c, at)| {
             let (left, top) = (at % PER_ROW * CELL_W, at / PER_ROW * CELL_H);
             let column = |x: &u32| (0..CELL_H).any(|y| painted(left + x, top + y));
-            let width = (0..CELL_W).rev().find(column).map_or(0, |x| x + 1);
+            let width = (0..CELL_W).rev().find(column).map_or(0, |x| x / 2 + 1);
             (c, at, width)
         })
         .collect()

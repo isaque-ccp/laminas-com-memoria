@@ -3,16 +3,21 @@
 // `lunge`: quanto avança ao atacar, em `lunge_s`. `rest_s`: pausa depois de atacar.
 // `strikes`: golpes antes da pausa. `blocks_light`: defende golpes leves ao se aproximar.
 // `circles`: rodeia o jogador e dá o bote um por vez.
+// `trick`: o ataque especial, um em cada três. `reach` conta a partir do centro do inimigo.
 // Bragar não dá experiência: vencê-lo entrega a Juramento.
 [
     (kind: Slime, name: "Slime", hp: 30, damage: 8, posture: 20, xp: 12,
-        size: 6, speed: 34, sight: 96, range: 40, windup_s: 0.50, lunge_s: 0.30, lunge: 44, rest_s: 0.70),
+        size: 6, speed: 34, sight: 96, range: 40, windup_s: 0.50, lunge_s: 0.30, lunge: 44, rest_s: 0.70,
+        trick: Some((range: 64, windup_s: 0.55, strike_s: 0.50, reach: 17))),
     (kind: Wolf, name: "Lobo", hp: 45, damage: 14, posture: 35, xp: 22,
-        size: 6, speed: 62, sight: 120, range: 48, windup_s: 0.45, lunge_s: 0.28, lunge: 60, rest_s: 0.80, circles: true),
-    (kind: Skeleton, name: "Esqueleto guerreiro", hp: 110, damage: 24, posture: 80, xp: 55,
-        size: 7, speed: 40, sight: 110, range: 26, windup_s: 0.60, lunge_s: 0.25, lunge: 18, rest_s: 0.80, blocks_light: true),
-    (kind: Duelist, name: "Duelista do cemitério", hp: 220, damage: 22, posture: 120, xp: 150,
-        size: 7, speed: 56, sight: 120, range: 34, windup_s: 0.45, lunge_s: 0.22, lunge: 30, rest_s: 0.65, strikes: 2),
-    (kind: Bragar, name: "Mestre Bragar", hp: 700, damage: 30, posture: 250, xp: 0,
+        size: 6, speed: 62, sight: 120, range: 48, windup_s: 0.45, lunge_s: 0.28, lunge: 60, rest_s: 0.80, circles: true,
+        trick: Some((range: 48, windup_s: 0.50, strike_s: 0.28))),
+    (kind: Skeleton, name: "Esqueleto guerreiro", hp: 125, damage: 24, posture: 80, xp: 55,
+        size: 7, speed: 40, sight: 110, range: 26, windup_s: 0.60, lunge_s: 0.25, lunge: 18, rest_s: 0.80, blocks_light: true,
+        trick: Some((range: 28, windup_s: 0.75, strike_s: 0.30, reach: 34))),
+    (kind: Duelist, name: "Duelista do cemitério", hp: 260, damage: 22, posture: 120, xp: 150,
+        size: 7, speed: 56, sight: 120, range: 34, windup_s: 0.45, lunge_s: 0.22, lunge: 30, rest_s: 0.65, strikes: 2,
+        trick: Some((range: 100, windup_s: 0.60, strike_s: 0.25))),
+    (kind: Bragar, name: "Mestre Bragar", hp: 850, damage: 30, posture: 250, xp: 0,
         size: 10, speed: 44, sight: 400, range: 34, windup_s: 0.65, lunge_s: 0.25, lunge: 22, rest_s: 1.00),
 ]

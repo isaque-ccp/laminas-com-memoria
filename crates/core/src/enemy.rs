@@ -1,12 +1,16 @@
 use crate::combat::{PostureHit, Push};
-use crate::data::{EnemyDef, EnemyKind, SwordId};
+use crate::data::{EnemyDef, EnemyKind, SwordId, TrickDef};
 use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
+use crate::soul::MAX_ROSES;
+use crate::trick::{AGAIN_S, LANDING, LEAP_RANGE, TRICK_EVERY};
 
 pub type EntityId = u32;
 
 const STUN_S: f32 = 1.5;
+/// O mínimo que o alvo de um golpe final fica parado, em passos.
+const HELD: u32 = 20;
 const POSTURE_WAIT_S: f32 = 3.0;
 /// Quem persegue desiste além destas medidas, em vezes a distância em que percebe o jogador.
 const LOSES_SIGHT: f32 = 1.5;
@@ -15,6 +19,14 @@ const LEASH: f32 = 3.5;
 const RETURN_S: f32 = 6.0;
 /// Distância em que os lobos rodeiam o jogador.
 const CIRCLE: f32 = 60.0;
+/// Pontos da Agulha: quantos cabem e quanto duram.
+pub const MAX_STITCHES: u8 = 6;
+const STITCH_S: f32 = 6.0;
+/// Pulsos de sangue de cada rosa, e de quantos em quantos passos.
+const PULSES_PER_ROSE: u32 = 4;
+const PULSE_EVERY: u32 = 20;
+/// Quanto tempo as raízes prendem.
+const ROOT_S: f32 = 2.0;
 
 /// `left` conta os passos que faltam para o estado acabar.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,6 +70,12 @@ pub struct Enemy {
     /// Golpes que ainda faltam antes da pausa e passos até poder atacar de novo.
     strikes_left: u32,
     wait: u32,
+    /// Ataques já começados e se o atual é o especial.
+    attacks: u32,
+    pub(crate) special: bool,
+    /// Onde o salto cai, e quantos passos ele passa no ar.
+    pub mark: Vec2,
+    air: u32,
     pub(crate) push: Push,
     /// As espadas que já o acertaram, para dividirem a experiência.
     pub(crate) hit_by: Vec<SwordId>,
@@ -65,6 +83,20 @@ pub struct Enemy {
     pub(crate) landed: bool,
     /// Passos que faltam para a postura voltar.
     posture_wait: u32,
+    /// Pontos que a Agulha deixou, e em quantos passos eles caem.
+    pub stitches: u8,
+    pub stitch_left: u32,
+    pub(crate) bleed: Option<Bleed>,
+    /// Passos preso pelas raízes da Roseira.
+    pub rooted: u32,
+}
+
+/// O sangramento das rosas.
+#[derive(Clone, Debug)]
+pub(crate) struct Bleed {
+    pub left: u32,
+    pub damage: i32,
+    pub sword: SwordId,
 }
 
 impl Enemy {
@@ -81,10 +113,18 @@ impl Enemy {
             guarding: false,
             strikes_left: 0,
             wait: 0,
+            attacks: 0,
+            special: false,
+            mark: pos,
+            air: 0,
             push: Push::default(),
             hit_by: Vec::new(),
             landed: false,
             posture_wait: 0,
+            stitches: 0,
+            stitch_left: 0,
+            bleed: None,
+            rooted: 0,
         }
     }
 
@@ -96,11 +136,166 @@ impl Enemy {
         )
     }
 
+    /// Se está avisando ou dando o ataque especial.
+    pub fn tricking(&self) -> bool {
+        self.special && self.attacking()
+    }
+
+    /// Altura no meio de um salto, de 0 a 1. No chão, `None`.
+    pub fn height(&self) -> Option<f32> {
+        let EnemyState::Strike { left } = self.state else {
+            return None;
+        };
+        let leaps = matches!(self.kind, EnemyKind::Slime | EnemyKind::Bragar);
+        (self.special && leaps && left > LANDING)
+            .then(|| (self.flown() * std::f32::consts::PI).sin())
+    }
+
+    /// Quanto do salto já passou, de 0 a 1.
+    pub fn flown(&self) -> f32 {
+        match self.state {
+            EnemyState::Strike { left } => {
+                1.0 - left.saturating_sub(LANDING) as f32 / self.air.max(1) as f32
+            }
+            _ => 0.0,
+        }
+    }
+
+    /// Quem está no ar não é atingido.
+    pub fn airborne(&self) -> bool {
+        self.height().is_some()
+    }
+
+    /// Salta para onde o jogador está agora. Devolve a duração do golpe, com a queda.
+    pub(crate) fn take_off(&mut self, target: Option<Vec2>, seconds: f32) -> u32 {
+        let way = target.map_or(Vec2::ZERO, |t| t - self.pos);
+        self.mark = self.pos + way.normalized() * way.length().min(LEAP_RANGE);
+        self.air = ticks(seconds);
+        self.air + LANDING
+    }
+
+    /// Um passo do salto, com `left` passos até o fim do golpe.
+    pub(crate) fn fly(&mut self, def: &EnemyDef, map: &Map, left: u32) {
+        if left > LANDING {
+            let step = (self.mark - self.pos) * (1.0 / (left - LANDING) as f32);
+            self.shift(def, map, step);
+        }
+    }
+
+    /// Continua atordoado até um golpe final chegar.
+    pub(crate) fn hold(&mut self) {
+        if let EnemyState::Stunned { left } = &mut self.state {
+            *left = (*left).max(HELD);
+        }
+    }
+
+    /// Volta a si depois de um golpe final.
+    pub(crate) fn stand_up(&mut self, def: &EnemyDef) {
+        self.posture = def.posture;
+        self.state = EnemyState::Recover {
+            left: ticks(def.rest_s),
+        };
+    }
+
+    /// O especial, se for a vez dele.
+    fn next_trick(&self, def: &EnemyDef) -> Option<TrickDef> {
+        def.trick
+            .filter(|_| self.attacks % TRICK_EVERY == TRICK_EVERY - 1)
+    }
+
+    /// O especial em andamento.
+    fn trick(&self, def: &EnemyDef) -> Option<TrickDef> {
+        def.trick.filter(|_| self.special)
+    }
+
+    /// Começa o corte e devolve quantos passos ele dura.
+    fn open(&mut self, def: &EnemyDef, target: Option<Vec2>) -> u32 {
+        match self.trick(def) {
+            Some(trick) if self.kind == EnemyKind::Slime => self.take_off(target, trick.strike_s),
+            Some(trick) => ticks(trick.strike_s),
+            None => ticks(def.lunge_s),
+        }
+    }
+
+    /// Anda no corte e diz se ele alcança quem está a `gap` pixels, já no lugar novo.
+    fn cut(
+        &mut self,
+        def: &EnemyDef,
+        (target, margin): (Option<Vec2>, f32),
+        map: &Map,
+        left: u32,
+    ) -> bool {
+        let trick = self.trick(def);
+        match (trick, self.kind) {
+            (Some(_), EnemyKind::Slime) => self.fly(def, map, left),
+            (Some(_), EnemyKind::Skeleton | EnemyKind::Duelist) => {}
+            _ => self.advance(def, map, def.lunge / ticks(def.lunge_s) as f32),
+        }
+        let gap = target.map_or(f32::INFINITY, |t| (t - self.pos).length()) - margin;
+        match (trick, self.kind) {
+            (Some(trick), EnemyKind::Slime) => left <= LANDING && gap < trick.reach,
+            (Some(trick), EnemyKind::Skeleton) => gap < trick.reach,
+            // O crescente dele voa sozinho.
+            (Some(_), EnemyKind::Duelist) => false,
+            _ => gap < def.size + PLAYER_RADIUS,
+        }
+    }
+
     /// Reage a um golpe, mesmo que ainda não tenha visto o jogador.
     pub(crate) fn alert(&mut self) {
         if matches!(self.state, EnemyState::Idle | EnemyState::Return { .. }) {
             self.state = EnemyState::Chase;
         }
+    }
+
+    pub fn bleeding(&self) -> bool {
+        self.bleed.is_some()
+    }
+
+    /// Deixa mais um ponto da Agulha.
+    pub(crate) fn stitch(&mut self) {
+        self.stitches = (self.stitches + 1).min(MAX_STITCHES);
+        self.stitch_left = ticks(STITCH_S);
+    }
+
+    /// Sangra por mais `roses` rosas, com `damage` em cada pulso.
+    pub(crate) fn cut_open(&mut self, roses: u8, damage: i32, sword: SwordId) {
+        let more = u32::from(roses) * PULSES_PER_ROSE * PULSE_EVERY;
+        let left = self.bleed.as_ref().map_or(0, |b| b.left) + more;
+        let most = u32::from(MAX_ROSES) * PULSES_PER_ROSE * PULSE_EVERY;
+        self.bleed = Some(Bleed {
+            left: left.min(most),
+            damage,
+            sword,
+        });
+    }
+
+    /// Prende quem atacou a Roseira. Bragar é forte demais e só descansa.
+    pub(crate) fn root(&mut self, def: &EnemyDef) {
+        self.stagger(def);
+        if self.kind != EnemyKind::Bragar && !self.stunned() {
+            self.rooted = ticks(ROOT_S);
+            self.state = EnemyState::Recover { left: self.rooted };
+        }
+    }
+
+    /// Passa o tempo do que as espadas deixaram nele. Devolve o pulso de sangue deste passo.
+    pub(crate) fn wear(&mut self) -> Option<(i32, SwordId)> {
+        self.rooted = self.rooted.saturating_sub(1);
+        self.stitch_left = self.stitch_left.saturating_sub(1);
+        if self.stitch_left == 0 {
+            self.stitches = 0;
+        }
+        let bleed = self.bleed.as_mut()?;
+        bleed.left -= 1;
+        let pulse = bleed
+            .left
+            .is_multiple_of(PULSE_EVERY)
+            .then_some((bleed.damage, bleed.sword));
+        if bleed.left == 0 {
+            self.bleed = None;
+        }
+        pulse
     }
 
     pub fn stunned(&self) -> bool {
@@ -141,7 +336,9 @@ impl Enemy {
     /// Empurrões e postura, que andam em qualquer estado.
     pub(crate) fn settle(&mut self, def: &EnemyDef, map: &Map) {
         let pushed = self.push.advance();
-        self.shift(def, map, pushed);
+        if self.rooted == 0 {
+            self.shift(def, map, pushed);
+        }
         self.recover_posture(def);
     }
 
@@ -154,12 +351,13 @@ impl Enemy {
         self.shift(def, map, self.dir * pixels);
     }
 
-    /// Avança um passo. `target` é o jogador, se estiver vivo. Sem `may_attack`, espera a vez.
+    /// Avança um passo. `target` é o jogador, se estiver vivo, e a folga em volta dele que ainda
+    /// conta como encostar. Sem `may_attack`, espera a vez.
     /// Devolve `true` quando um ataque ainda não recebido está encostando nele.
     pub(crate) fn step(
         &mut self,
         def: &EnemyDef,
-        target: Option<Vec2>,
+        (target, margin): (Option<Vec2>, f32),
         map: &Map,
         may_attack: bool,
     ) -> bool {
@@ -195,6 +393,8 @@ impl Enemy {
                     self.hp = def.hp;
                     self.posture = def.posture;
                     self.hit_by.clear();
+                    self.stitches = 0;
+                    self.bleed = None;
                     self.state = EnemyState::Idle;
                 } else {
                     self.dir = home.normalized();
@@ -209,23 +409,20 @@ impl Enemy {
                     0 | 1 => {
                         self.landed = false;
                         EnemyState::Strike {
-                            left: ticks(def.lunge_s),
+                            left: self.open(def, target),
                         }
                     }
                     _ => EnemyState::Windup { left: left - 1 },
                 };
             }
             EnemyState::Strike { left } => {
-                self.advance(def, map, def.lunge / ticks(def.lunge_s) as f32);
-                let gap = target.map_or(f32::INFINITY, |t| (t - self.pos).length());
-                touching = !self.landed && gap < def.size + PLAYER_RADIUS;
+                touching = self.cut(def, (target, margin), map, left) && !self.landed;
                 self.state = if left > 1 {
                     EnemyState::Strike { left: left - 1 }
                 } else if self.strikes_left > 1 && target.is_some() {
                     self.strikes_left -= 1;
-                    EnemyState::Windup {
-                        left: ticks(def.windup_s),
-                    }
+                    let again = if self.special { AGAIN_S } else { def.windup_s };
+                    EnemyState::Windup { left: ticks(again) }
                 } else {
                     EnemyState::Recover {
                         left: ticks(def.rest_s),
@@ -260,11 +457,9 @@ impl Enemy {
         let distance = target.map_or(f32::INFINITY, |t| (t - self.pos).length());
         self.wait = self.wait.saturating_sub(1);
         let ready = may_attack && self.wait == 0 && target.is_some_and(|t| map.clear(self.pos, t));
-        if ready && distance <= def.range {
-            self.strikes_left = def.strikes;
-            self.state = EnemyState::Windup {
-                left: ticks(def.windup_s),
-            };
+        let trick = self.next_trick(def);
+        if ready && distance <= trick.map_or(def.range, |t| t.range) {
+            self.attack(def, trick);
             return;
         }
         let ring = if def.circles { CIRCLE } else { def.range };
@@ -277,6 +472,24 @@ impl Enemy {
         } else {
             self.advance(def, map, speed);
         }
+    }
+
+    fn attack(&mut self, def: &EnemyDef, trick: Option<TrickDef>) {
+        self.attacks += 1;
+        self.special = trick.is_some();
+        self.strikes_left = match (trick, self.kind) {
+            (None, _) => def.strikes,
+            (Some(_), EnemyKind::Wolf) => 2,
+            (Some(_), _) => 1,
+        };
+        self.state = EnemyState::Windup {
+            left: ticks(trick.map_or(def.windup_s, |t| t.windup_s)),
+        };
+    }
+
+    /// Começa o ataque especial agora, para mostrá-lo sem esperar a vez.
+    pub fn show_trick(&mut self, def: &EnemyDef) {
+        self.attack(def, def.trick);
     }
 
     fn recover_posture(&mut self, def: &EnemyDef) {

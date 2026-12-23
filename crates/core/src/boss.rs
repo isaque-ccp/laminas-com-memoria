@@ -3,6 +3,7 @@ use crate::enemy::{Enemy, EnemyState};
 use crate::map::Map;
 use crate::math::{Rng, Vec2, ticks};
 use crate::player::PLAYER_RADIUS;
+use crate::trick::LANDING;
 
 /// Os golpes do Mestre Bragar.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -11,6 +12,8 @@ pub enum BossMove {
     Guard,
     Charge,
     Tremor,
+    /// Salta sobre o jogador e cai com um tremor.
+    Leap,
     Rest,
 }
 
@@ -20,11 +23,13 @@ const PHASE_ONE: [&[BossMove]; 3] = [
     &[BossMove::Guard, BossMove::TripleSlash],
     &[BossMove::Charge],
 ];
-const PHASE_TWO: [&[BossMove]; 4] = [
+const PHASE_TWO: [&[BossMove]; 6] = [
     &[BossMove::Charge, BossMove::Charge],
     &[BossMove::TripleSlash, BossMove::Tremor],
     &[BossMove::Guard, BossMove::Tremor],
     &[BossMove::Charge, BossMove::Tremor],
+    &[BossMove::Leap, BossMove::TripleSlash],
+    &[BossMove::Charge, BossMove::Leap],
 ];
 /// Se não alcançar o jogador nesse tempo, golpeia assim mesmo.
 const APPROACH_S: f32 = 2.5;
@@ -73,7 +78,7 @@ impl Boss {
         &mut self,
         body: &mut Enemy,
         (def, tuning): (&EnemyDef, &BossDef),
-        target: Option<Vec2>,
+        (target, margin): (Option<Vec2>, f32),
         map: &Map,
         rng: &mut Rng,
     ) -> BossStep {
@@ -130,7 +135,11 @@ impl Boss {
                     body.landed = false;
                     out.quake = self.move_ == BossMove::Tremor;
                     EnemyState::Strike {
-                        left: self.strike_steps(tuning),
+                        left: if self.move_ == BossMove::Leap {
+                            body.take_off(target, tuning.leap_s)
+                        } else {
+                            self.strike_steps(tuning)
+                        },
                     }
                 };
             }
@@ -140,12 +149,17 @@ impl Boss {
                     BossMove::Charge => tuning.charge_lunge,
                     _ => 0.0,
                 };
-                body.advance(def, map, lunge / self.strike_steps(tuning) as f32);
-                let gap = target.map_or(f32::INFINITY, |t| (t - body.pos).length());
+                if self.move_ == BossMove::Leap {
+                    body.fly(def, map, left);
+                } else {
+                    body.advance(def, map, lunge / self.strike_steps(tuning) as f32);
+                }
+                let gap = target.map_or(f32::INFINITY, |t| (t - body.pos).length()) - margin;
                 let close = def.size + PLAYER_RADIUS;
                 out.touching = !body.landed
                     && match self.move_ {
                         BossMove::Tremor => gap < tuning.tremor_radius,
+                        BossMove::Leap => left <= LANDING && gap < tuning.leap_radius,
                         BossMove::TripleSlash => {
                             gap < close
                                 || (gap < close + tuning.slash_reach && aim.dot(body.dir) > 0.3)
@@ -191,10 +205,12 @@ impl Boss {
         self.begin(next, body, tuning);
     }
 
-    fn begin(&mut self, next: BossMove, body: &mut Enemy, tuning: &BossDef) {
+    /// Começa um golpe agora.
+    pub fn begin(&mut self, next: BossMove, body: &mut Enemy, tuning: &BossDef) {
         self.move_ = next;
         self.t = 0;
         self.slash = 0;
+        body.special = next == BossMove::Leap;
         body.state = match next {
             BossMove::TripleSlash | BossMove::Guard => EnemyState::Chase,
             BossMove::Charge => EnemyState::Windup {
@@ -202,6 +218,9 @@ impl Boss {
             },
             BossMove::Tremor => EnemyState::Windup {
                 left: ticks(tuning.tremor_windup_s),
+            },
+            BossMove::Leap => EnemyState::Windup {
+                left: ticks(tuning.leap_windup_s),
             },
             BossMove::Rest => EnemyState::Recover {
                 left: ticks(tuning.rest_s[usize::from(self.phase) - 1]),

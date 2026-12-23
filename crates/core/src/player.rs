@@ -1,10 +1,13 @@
+use crate::branch::Branch;
 use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
+use crate::finish;
 use crate::input::Input;
 use crate::map::Map;
 use crate::math::{Dir8, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
+use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::technique::TechniqueId;
 use crate::world::Event;
 
@@ -13,6 +16,13 @@ const DODGE_DISTANCE: f32 = 56.0;
 const DODGE_S: f32 = 0.35;
 const DODGE_SAFE_S: f32 = 0.2;
 const DODGE_COST: f32 = 20.0;
+/// Primeiros passos da esquiva em que escapar de um golpe a torna perfeita.
+const DODGE_PERFECT: u32 = 8;
+/// Quanto dura o golpe afiado que a esquiva perfeita dá, e quanto ele vale.
+const FOCUS_S: f32 = 2.0;
+pub(crate) const FOCUS_POWER: f32 = 1.5;
+/// Soltar o pesado antes disso, no meio de um combo, solta o golpe do combo em vez da carga.
+const TAP: u32 = 10;
 const HEAVY_COST: f32 = 25.0;
 const BLOCK_COST: f32 = 15.0;
 const STAMINA_PER_S: f32 = 35.0;
@@ -38,6 +48,11 @@ const GLINT_FROM_S: f32 = 0.5;
 const GLINT_TO_S: f32 = 0.65;
 /// Segurar o corte carregado além disso solta o golpe.
 const CHARGE_MAX_S: f32 = 1.0;
+/// A carga da Quebra-Muro passa por três níveis antes de sair sozinha.
+const WALL_CHARGE_MAX_S: f32 = 1.5;
+/// Quantos Passos Cortantes cabem em uma carga, e a força do último.
+const LINKS: u8 = 3;
+const LAST_LINK_POWER: f32 = 2.4;
 const HURT_S: f32 = 0.25;
 const HURT_SAFE_S: f32 = 0.75;
 const HURT_PUSH: f32 = 12.0;
@@ -55,9 +70,11 @@ pub enum Action {
         t: u32,
         dir: Vec2,
     },
-    /// Segurando o golpe pesado da katana.
+    /// Segurando o golpe pesado da katana ou da Quebra-Muro.
     Charge {
         t: u32,
+        /// Golpes leves dados antes, que mudam o que sai em um toque.
+        lights: u8,
     },
     Attack(AttackState),
     Guard {
@@ -86,6 +103,10 @@ pub enum Move {
     /// Posição no combo, de 1 a 3.
     Light(u8),
     Heavy,
+    /// Pesado no meio de um combo.
+    Branch(Branch),
+    /// Golpe final em quem está com a postura quebrada.
+    Finisher,
     /// Resposta da katana a um golpe defendido.
     Counter,
     /// Golpe da espada que entra em uma troca.
@@ -96,12 +117,23 @@ pub enum Move {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AttackState {
     pub mv: Move,
+    pub sword: SwordId,
     pub kind: SwordKind,
     pub crit: bool,
     pub t: u32,
     pub total: u32,
     /// Quem este golpe já acertou.
     pub hit: Vec<EntityId>,
+    /// O único que uma finalização acerta.
+    pub target: Option<EntityId>,
+    /// O que a espada pôs a mais neste golpe pesado.
+    pub gift: Gift,
+    /// Qual dos passos seguidos do Passo Cortante é este, de 1 a 3.
+    pub link: u8,
+    /// Se a técnica foi apertada de novo para emendar.
+    chained: bool,
+    /// Quem a Investida já esmagou contra a parede.
+    pub(crate) smashed: Vec<EntityId>,
     /// Bônus dos impactos do Cavaleiro gastos neste golpe.
     pub(crate) impact_bonus: f32,
     /// Quanto o jogador anda na preparação e no corte.
@@ -120,21 +152,30 @@ impl AttackState {
         let total = match mv {
             Move::Light(_) | Move::Counter => ticks(sword.light_s),
             Move::Heavy => ticks(sword.light_s * HEAVY_TIME),
+            Move::Branch(branch) => ticks(sword.light_s * branch.time()),
+            Move::Finisher => ticks(finish::TIME_S),
             Move::Transition => ticks(TRANSITION_S),
             Move::Technique(id) => id.total(),
         };
         let advance = match (mv, sword.kind) {
             (Move::Heavy, SwordKind::Rapier) => [Vec2::ZERO, dir * RAPIER_CHARGE],
             (Move::Technique(id), _) => [Vec2::ZERO, dir * id.dash()],
+            (Move::Branch(branch), _) => branch.advance(dir),
             _ => [dir * ATTACK_ADVANCE, Vec2::ZERO],
         };
         AttackState {
             mv,
+            sword: sword.id,
             kind: sword.kind,
             crit: mv == Move::Transition && sword.kind == SwordKind::Katana,
             t: 0,
             total,
             hit: Vec::new(),
+            target: None,
+            gift: Gift::None,
+            link: 1,
+            chained: false,
+            smashed: Vec::new(),
             impact_bonus: 1.0,
             advance,
             queued: None,
@@ -146,12 +187,24 @@ impl AttackState {
         AttackState::new(Move::Technique(TechniqueId::Roseira), sword, Vec2::ZERO)
     }
 
+    /// Se é um golpe forte: pesado, do meio do combo ou final.
     pub fn heavy(&self) -> bool {
-        self.mv == Move::Heavy
+        matches!(self.mv, Move::Heavy | Move::Branch(_) | Move::Finisher)
+    }
+
+    /// Se neste passo uma nova estocada começa e pode acertar os mesmos alvos.
+    fn repeats(&self) -> bool {
+        match self.mv {
+            Move::Technique(id) => id.repeats(self.t),
+            Move::Branch(branch) => {
+                self.phase() == Phase::Active && branch.repeats(self.t - self.marks().0 - 1)
+            }
+            _ => false,
+        }
     }
 
     /// Passos feitos quando a preparação e o corte terminam: 30% e 60% do golpe.
-    fn marks(&self) -> (u32, u32) {
+    pub(crate) fn marks(&self) -> (u32, u32) {
         if let Move::Technique(id) = self.mv {
             return id.marks();
         }
@@ -194,8 +247,11 @@ impl AttackState {
         match self.mv {
             Move::Light(3) | Move::Counter => 1.5,
             Move::Light(_) => 1.0,
-            Move::Heavy => 1.8,
+            Move::Heavy => self.gift.power(),
+            Move::Branch(branch) => branch.power(),
+            Move::Finisher => finish::power(self.sword),
             Move::Transition => 1.2,
+            Move::Technique(TechniqueId::PassoCortante) if self.link == LINKS => LAST_LINK_POWER,
             Move::Technique(id) => id.power(),
         }
     }
@@ -203,10 +259,19 @@ impl AttackState {
     /// Quanto o golpe empurra, em pixels.
     pub(crate) fn push(&self) -> f32 {
         match self.mv {
-            Move::Heavy => 14.0,
+            Move::Heavy if matches!(self.gift, Gift::Oath(_)) => 30.0,
+            Move::Heavy | Move::Finisher => 14.0,
+            Move::Branch(branch) => branch.push(),
             Move::Technique(id) => id.push(),
             _ => 4.0,
         }
+    }
+
+    /// Se este passo cortante ainda pode emendar outro.
+    fn links(&self) -> bool {
+        self.mv == Move::Technique(TechniqueId::PassoCortante)
+            && self.link < LINKS
+            && !self.hit.is_empty()
     }
 
     /// Verdadeiro no primeiro passo do corte.
@@ -216,7 +281,15 @@ impl AttackState {
 
     pub(crate) fn posture(&self, sword: &SwordDef) -> PostureHit {
         match self.mv {
-            Move::Heavy | Move::Counter => PostureHit::Points(sword.posture * 2.0),
+            Move::Heavy => PostureHit::Points(
+                sword.posture
+                    * match self.gift {
+                        Gift::Charge(level) => 1.0 + f32::from(level),
+                        _ => 2.0,
+                    },
+            ),
+            Move::Branch(branch) => PostureHit::Points(sword.posture * branch.posture()),
+            Move::Counter => PostureHit::Points(sword.posture * 2.0),
             Move::Technique(id) => id.posture(sword),
             Move::Transition if self.kind == SwordKind::Greatsword => PostureHit::Break,
             _ => PostureHit::Points(sword.posture),
@@ -226,8 +299,34 @@ impl AttackState {
     /// O que o golpe alcança, ou `None` se ele não corta de perto.
     pub(crate) fn shape(&self, sword: &SwordDef) -> Option<Shape> {
         let reach = sword.reach;
+        match self.gift {
+            Gift::FullMoon => {
+                return Some(Shape::Arc {
+                    reach: reach + 14.0,
+                    cos: -1.1,
+                });
+            }
+            Gift::Charge(3) => {
+                return Some(Shape::Arc {
+                    reach: reach + 14.0,
+                    cos: 0.0,
+                });
+            }
+            Gift::Oath(_) => {
+                return Some(Shape::Arc {
+                    reach: reach + 12.0,
+                    cos: 0.5,
+                });
+            }
+            Gift::None | Gift::Charge(_) => {}
+        }
         Some(match (self.mv, self.kind) {
             (Move::Technique(id), _) => return id.shape(),
+            (Move::Branch(branch), _) => branch.shape(reach),
+            (Move::Finisher, _) => Shape::Arc {
+                reach: finish::REACH,
+                cos: 0.5,
+            },
             (Move::Counter, _) => Shape::Arc {
                 reach: reach + 8.0,
                 cos: 0.2,
@@ -276,6 +375,14 @@ struct Pressed {
     guard: bool,
 }
 
+/// Quem está em volta do jogador.
+#[derive(Clone, Copy)]
+pub(crate) struct Around {
+    pub nearest: Option<Vec2>,
+    /// O mais próximo com a postura quebrada, ao alcance de uma finalização.
+    pub broken: Option<(EntityId, Vec2)>,
+}
+
 /// Se soltar o corte carregado agora causa crítico.
 pub fn on_glint(t: u32) -> bool {
     (ticks(GLINT_FROM_S)..=ticks(GLINT_TO_S)).contains(&t)
@@ -308,12 +415,18 @@ pub struct Player {
     pub streak: u8,
     /// Impactos guardados pelo Cavaleiro.
     pub impacts: u8,
+    /// O que as espadas guardam durante a luta.
+    pub soul: Soul,
     pub owned: Vec<SwordId>,
     /// Técnica fixada, se não for a da espada na mão.
     pub pinned: Option<TechniqueId>,
     pub(crate) memories: [SwordProgress; SwordId::ALL.len()],
     /// Passos desde o último acerto.
     pub since_hit: u32,
+    /// Passos que faltam para o golpe afiado de uma esquiva perfeita perder o fio.
+    pub focus: u32,
+    /// Se a esquiva atual já foi perfeita.
+    rewarded: bool,
     /// Verdadeiro se o jogador andou no último passo.
     pub walking: bool,
     stamina_wait: u32,
@@ -348,10 +461,13 @@ impl Player {
             endurance: 0,
             streak: 0,
             impacts: 0,
+            soul: Soul::default(),
             owned: sword.into_iter().collect(),
             pinned: None,
             memories: Default::default(),
             since_hit: u32::MAX,
+            focus: 0,
+            rewarded: false,
             walking: false,
             stamina_wait: 0,
             safe: 0,
@@ -404,6 +520,8 @@ impl Player {
         self.hp = self.max_hp;
         self.stamina = self.max_stamina;
         self.streak = 0;
+        self.focus = 0;
+        self.soul = Soul::default();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -424,9 +542,39 @@ impl Player {
     pub fn invulnerable(&self) -> bool {
         let dodging = matches!(self.action, Action::Dodge { t, .. } if t <= ticks(DODGE_SAFE_S));
         let shielded = matches!(&self.action, Action::Attack(a)
-            if a.phase() != Phase::Recovery
-                && matches!(a.mv, Move::Technique(id) if id.protects()));
+        if a.phase() != Phase::Recovery
+            && match a.mv {
+                Move::Technique(id) => id.protects(),
+                mv => mv == Move::Finisher,
+            });
         dodging || shielded || self.recently_hurt() || !self.alive()
+    }
+
+    /// Se a esquiva acabou de começar e um golpe agora a tornaria perfeita.
+    pub(crate) fn fresh_dodge(&self) -> bool {
+        matches!(self.action, Action::Dodge { t, .. } if t <= DODGE_PERFECT)
+    }
+
+    /// Recompensa uma esquiva no último instante: devolve o fôlego e afia o próximo golpe.
+    /// Devolve `false` se esta esquiva já foi recompensada.
+    pub(crate) fn dodge_perfectly(&mut self) -> bool {
+        if self.rewarded {
+            return false;
+        }
+        self.rewarded = true;
+        self.stamina = (self.stamina + DODGE_COST).min(self.max_stamina);
+        self.focus = ticks(FOCUS_S);
+        true
+    }
+
+    /// O pesado da Quebra-Muro não para quando o jogador leva um golpe.
+    pub fn unstoppable(&self) -> bool {
+        self.sword() == Some(SwordId::QuebraMuro)
+            && match &self.action {
+                Action::Charge { .. } => true,
+                Action::Attack(a) => a.heavy() && a.phase() != Phase::Recovery,
+                _ => false,
+            }
     }
 
     /// Protegido por ter acabado de levar dano.
@@ -434,13 +582,13 @@ impl Player {
         self.safe > 0
     }
 
-    /// Avança um passo. `nearest` é o inimigo mais próximo.
+    /// Avança um passo.
     pub(crate) fn step(
         &mut self,
         input: &Input,
         data: &GameData,
         map: &Map,
-        nearest: Option<Vec2>,
+        around: Around,
         events: &mut Vec<Event>,
     ) {
         let pressed = Pressed {
@@ -454,8 +602,10 @@ impl Player {
             return;
         }
         self.recover_stamina();
+        self.soul.step();
         self.safe = self.safe.saturating_sub(1);
         self.since_hit = self.since_hit.saturating_add(1);
+        self.focus = self.focus.saturating_sub(1);
         self.transition_wait = self.transition_wait.saturating_sub(1);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, PLAYER_HALF, pushed);
@@ -466,11 +616,11 @@ impl Player {
             input.mv
         };
         if input.swap {
-            self.swap(data, nearest, events);
+            self.swap(data, around.nearest, events);
         }
         let sword = self.sword().map(|id| data.sword(id));
-        self.start_action(input, pressed, stick, sword, events);
-        self.advance_action(input, pressed, stick, sword, map);
+        self.start_action(input, pressed, stick, (sword, around), events);
+        self.advance_action(input, pressed, stick, sword, (map, around), events);
     }
 
     /// Troca de espada. Logo depois de um acerto, a que entra já sai golpeando.
@@ -517,7 +667,7 @@ impl Player {
         input: &Input,
         pressed: Pressed,
         stick: Vec2,
-        sword: Option<&SwordDef>,
+        (sword, around): (Option<&SwordDef>, Around),
         events: &mut Vec<Event>,
     ) {
         let free = matches!(self.action, Action::Free);
@@ -532,16 +682,20 @@ impl Player {
                 stick.normalized()
             };
             self.action = Action::Dodge { t: 0, dir };
+            self.rewarded = false;
             events.push(Event::Dodged);
             return;
         }
         let Some(sword) = sword else { return };
         // O bloqueio do montante vale enquanto segurado; as outras defesas, a cada toque.
         let holds = sword.kind == SwordKind::Greatsword;
-        if (free || recovering) && input.technique && self.charges > 0 {
+        let linking = matches!(&self.action, Action::Attack(a) if a.links());
+        if linking && input.technique {
+            // Continua o passo cortante, sem gastar outra carga.
+        } else if (free || recovering) && input.technique && self.charges > 0 {
             self.start_technique(stick, sword, events);
-        } else if free && pressed.heavy {
-            self.start_heavy(stick, sword);
+        } else if pressed.heavy && (free || (recovering && around.broken.is_some())) {
+            self.start_heavy(stick, sword, 0, around);
         } else if free && input.light {
             self.start_light(stick, sword, 1);
         } else if (free || recovering) && (pressed.guard || (holds && input.guard)) {
@@ -552,7 +706,8 @@ impl Player {
 
     fn start_light(&mut self, stick: Vec2, sword: &SwordDef, combo: u8) {
         self.face(stick);
-        let attack = AttackState::new(Move::Light(combo), sword, self.facing.vec());
+        let mut attack = AttackState::new(Move::Light(combo), sword, self.facing.vec());
+        attack.total = ticks(sword.light_s * self.soul.haste(sword.id));
         self.action = Action::Attack(attack);
     }
 
@@ -574,23 +729,90 @@ impl Player {
         events.push(Event::Technique(id));
     }
 
-    /// Cria um golpe pesado, que gasta os impactos do Cavaleiro mesmo se errar.
-    fn heavy_attack(&mut self, sword: &SwordDef) -> AttackState {
-        let mut attack = AttackState::new(Move::Heavy, sword, self.facing.vec());
+    /// Emenda outro passo cortante, para onde o jogador aponta ou para o inimigo mais próximo.
+    fn next_link(
+        &mut self,
+        link: u8,
+        stick: Vec2,
+        sword: &SwordDef,
+        nearest: Option<Vec2>,
+        events: &mut Vec<Event>,
+    ) {
+        let toward = nearest.map_or(Vec2::ZERO, |n| n - self.pos);
+        self.face(if stick == Vec2::ZERO { toward } else { stick });
+        let mv = Move::Technique(TechniqueId::PassoCortante);
+        let mut attack = AttackState::new(mv, sword, self.facing.vec());
+        attack.link = link;
+        self.action = Action::Attack(attack);
+        events.push(Event::Technique(TechniqueId::PassoCortante));
+    }
+
+    /// O golpe que um toque no pesado solta depois de `lights` leves. A lua cheia e a promessa
+    /// guardada têm prioridade.
+    fn branch(&self, sword: &SwordDef, lights: u8) -> Option<Branch> {
+        let saved = match sword.id {
+            SwordId::LuaPartida => self.soul.moon == FULL_MOON,
+            SwordId::Juramento => self.soul.oath > 0.0,
+            _ => false,
+        };
+        Branch::of(sword.kind, lights).filter(|_| !saved)
+    }
+
+    /// Um golpe forte, que gasta os impactos do Cavaleiro mesmo se errar.
+    fn strong_attack(&mut self, mv: Move, sword: &SwordDef) -> AttackState {
+        let mut attack = AttackState::new(mv, sword, self.facing.vec());
         attack.impact_bonus = self.class_mult(true);
         self.impacts = 0;
         attack
     }
 
-    fn start_heavy(&mut self, stick: Vec2, sword: &SwordDef) {
+    /// Cria um golpe pesado, depois de `held` passos de carga. Ele gasta o que a espada guardou,
+    /// mesmo se errar.
+    fn heavy_attack(&mut self, sword: &SwordDef, held: u32) -> AttackState {
+        let mut attack = self.strong_attack(Move::Heavy, sword);
+        attack.crit = sword.kind == SwordKind::Katana && on_glint(held);
+        match sword.id {
+            SwordId::QuebraMuro => attack.gift = Gift::Charge(charge_level(held)),
+            SwordId::LuaPartida if self.soul.moon == FULL_MOON => {
+                self.soul.moon = 0;
+                attack.gift = Gift::FullMoon;
+                attack.crit = true;
+            }
+            SwordId::Juramento if self.soul.oath > 0.0 => {
+                attack.gift = Gift::Oath(std::mem::take(&mut self.soul.oath));
+            }
+            _ => {}
+        }
+        attack
+    }
+
+    /// Avança até quem está com a postura quebrada e dá o golpe final.
+    fn start_finisher(&mut self, sword: &SwordDef, (id, at): (EntityId, Vec2)) {
+        let to = at - self.pos;
+        self.face(to);
+        let mut attack = self.strong_attack(Move::Finisher, sword);
+        attack.target = Some(id);
+        attack.advance = finish::advance(sword.id, to);
+        self.action = Action::Attack(attack);
+    }
+
+    /// O golpe pesado, depois de `lights` golpes leves do combo.
+    fn start_heavy(&mut self, stick: Vec2, sword: &SwordDef, lights: u8, around: Around) {
+        if let Some(target) = around.broken {
+            self.start_finisher(sword, target);
+            return;
+        }
         if !self.spend(HEAVY_COST) {
             return;
         }
         self.face(stick);
-        self.action = if sword.kind == SwordKind::Katana {
-            Action::Charge { t: 0 }
+        let holds = sword.kind == SwordKind::Katana || sword.id == SwordId::QuebraMuro;
+        self.action = if holds {
+            Action::Charge { t: 0, lights }
+        } else if let Some(branch) = self.branch(sword, lights) {
+            Action::Attack(self.strong_attack(Move::Branch(branch), sword))
         } else {
-            Action::Attack(self.heavy_attack(sword))
+            Action::Attack(self.heavy_attack(sword, 0))
         };
     }
 
@@ -600,13 +822,15 @@ impl Player {
         pressed: Pressed,
         stick: Vec2,
         sword: Option<&SwordDef>,
-        map: &Map,
+        (map, around): (&Map, Around),
+        events: &mut Vec<Event>,
     ) {
         match &mut self.action {
             Action::Free => {
                 if stick != Vec2::ZERO {
                     self.walking = true;
-                    self.pos = map.slide(self.pos, PLAYER_HALF, stick * (WALK_SPEED / TICK_RATE));
+                    let speed = WALK_SPEED * self.soul.stride(sword.map(|s| s.id)) / TICK_RATE;
+                    self.pos = map.slide(self.pos, PLAYER_HALF, stick * speed);
                     self.face(stick);
                 }
             }
@@ -622,32 +846,50 @@ impl Player {
                     self.action = Action::Free;
                 }
             }
-            Action::Charge { t } => {
-                if input.heavy && *t < ticks(CHARGE_MAX_S) {
+            Action::Charge { t, lights } => {
+                let levels = sword.is_some_and(|s| s.id == SwordId::QuebraMuro);
+                let limit = if levels {
+                    WALL_CHARGE_MAX_S
+                } else {
+                    CHARGE_MAX_S
+                };
+                if input.heavy && *t < ticks(limit) {
                     *t += 1;
+                    if levels && charge_level(*t) > charge_level(*t - 1) {
+                        events.push(Event::Charged(charge_level(*t)));
+                    }
                     self.face(stick);
                 } else if let Some(sword) = sword {
-                    let crit = on_glint(*t);
-                    let mut attack = self.heavy_attack(sword);
-                    attack.crit = crit;
+                    let (held, lights) = (*t, *lights);
+                    let branch = self.branch(sword, lights).filter(|_| held <= TAP);
+                    let mut attack = match branch {
+                        Some(branch) => self.strong_attack(Move::Branch(branch), sword),
+                        None => self.heavy_attack(sword, held),
+                    };
                     attack.t = 1;
                     self.action = Action::Attack(attack);
                 }
             }
             Action::Attack(attack) => {
                 attack.t += 1;
-                if matches!(attack.mv, Move::Technique(id) if id.repeats(attack.t)) {
+                if attack.repeats() {
                     attack.hit.clear();
                 }
                 self.pos = map.slide(self.pos, PLAYER_HALF, attack.movement());
                 if attack.phase() != Phase::Windup {
+                    attack.chained |= input.technique;
                     if pressed.heavy {
                         attack.queued = Some(Queued::Heavy);
                     } else if input.light {
                         attack.queued = Some(Queued::Light);
                     }
                 }
-                if attack.t >= attack.total {
+                if attack.chained && attack.links() && attack.phase() == Phase::Recovery {
+                    let link = attack.link + 1;
+                    if let Some(sword) = sword {
+                        self.next_link(link, stick, sword, around.nearest, events);
+                    }
+                } else if attack.t >= attack.total {
                     let (queued, mv) = (attack.queued, attack.mv);
                     self.action = Action::Free;
                     let combo = if let Move::Light(n) = mv {
@@ -657,7 +899,10 @@ impl Player {
                     };
                     match (queued, sword) {
                         (Some(Queued::Light), Some(sword)) => self.start_light(stick, sword, combo),
-                        (Some(Queued::Heavy), Some(sword)) => self.start_heavy(stick, sword),
+                        (Some(Queued::Heavy), Some(sword)) => {
+                            let lights = if let Move::Light(n) = mv { n } else { 0 };
+                            self.start_heavy(stick, sword, lights, around);
+                        }
                         _ => {}
                     }
                 }
@@ -689,9 +934,11 @@ impl Player {
         }
     }
 
-    /// Conta um acerto. Os de técnica não enchem cargas, para uma não pagar a outra.
+    /// Conta um acerto, que gasta o fio da esquiva perfeita. Os de técnica não enchem cargas, para
+    /// uma não pagar a outra.
     pub(crate) fn landed_hit(&mut self, technique: bool) {
         self.since_hit = 0;
+        self.focus = 0;
         if self.class == ClassId::Ronin {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
@@ -704,12 +951,17 @@ impl Player {
         }
     }
 
-    /// Começa o contra-ataque da katana contra quem já foi atingido por ele.
-    pub(crate) fn counter(&mut self, sword: &SwordDef, dir: Vec2, target: EntityId) -> AttackState {
+    /// Começa o contra-ataque da katana. `struck` é quem já foi atingido por ele.
+    pub(crate) fn counter(
+        &mut self,
+        sword: &SwordDef,
+        dir: Vec2,
+        struck: Option<EntityId>,
+    ) -> AttackState {
         self.face(dir);
         let mut attack = AttackState::new(Move::Counter, sword, Vec2::ZERO);
         attack.t = attack.marks().0;
-        attack.hit.push(target);
+        attack.hit.extend(struck);
         self.action = Action::Attack(attack.clone());
         attack
     }
@@ -732,9 +984,28 @@ impl Player {
         self.lose_hp(amount, events);
     }
 
+    /// Leva um golpe sem parar o que está fazendo.
+    pub(crate) fn endure(&mut self, amount: f32, events: &mut Vec<Event>) {
+        self.safe = ticks(HURT_SAFE_S);
+        events.push(Event::Endured {
+            amount: amount.round() as i32,
+        });
+        self.lose_hp(amount, events);
+    }
+
+    /// O que a espada guarda de um golpe que acertou. `first` vale para o primeiro alvo dele.
+    pub(crate) fn remember(&mut self, sword: SwordId, mv: Move, first: bool) {
+        match sword {
+            SwordId::VentoRaso => self.soul.blow_wind(),
+            SwordId::LuaPartida if first && mv == Move::Light(3) => self.soul.wax(),
+            _ => {}
+        }
+    }
+
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
         self.hp = (self.hp - amount).max(0.0);
         self.streak = 0;
+        self.soul.lose_wind();
         if self.hp == 0.0 {
             self.action = Action::Dead;
             events.push(Event::Died);

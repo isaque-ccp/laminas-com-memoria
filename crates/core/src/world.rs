@@ -1,16 +1,18 @@
 use serde::{Deserialize, Serialize};
 
 use crate::boss::Boss;
-use crate::combat::{DamageInput, PostureHit, Push, damage};
-use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId, SwordKind};
+use crate::branch::Branch;
+use crate::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use crate::enemy::{Enemy, EnemyState, EntityId};
+use crate::field::{Rampart, Thread, Wave};
+use crate::finish::BLEED_POWER;
 use crate::input::Input;
 use crate::map::{Map, Marker, TILE};
 use crate::math::{Rng, Vec2, ticks, vec2};
-use crate::player::{
-    Action, AttackState, GuardResult, Move, PLAYER_HALF, Phase, Player, resolve_guard,
-};
-use crate::technique::{TechniqueId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED};
+use crate::player::{Action, Move, PLAYER_HALF, Phase, Player};
+use crate::strike::{blow_of, receive, strike, wound};
+use crate::technique::TechniqueId;
+use crate::trick::Shot;
 
 const MAX_ATTACKERS: usize = 2;
 /// Nível que a pedra das ruínas exige.
@@ -19,10 +21,45 @@ pub const STONE_LEVEL: u32 = 5;
 const INTERACT_REACH: f32 = 24.0;
 const RESPAWN_S: f32 = 2.0;
 
+/// Danos que não vêm direto da lâmina.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Echo {
+    /// As rosas da Espinho da Rainha.
+    Blood,
+    /// O fio dos Mil Pontos.
+    Thread,
+}
+
 /// O que aconteceu em um passo, para a tela e o som reagirem.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Dodged,
+    /// Escapou de um golpe no último instante.
+    PerfectDodge {
+        pos: Vec2,
+    },
+    /// Um golpe final acertou.
+    Finished {
+        pos: Vec2,
+        sword: SwordId,
+    },
+    /// Um inimigo soltou o ataque especial.
+    Trick {
+        pos: Vec2,
+        kind: EnemyKind,
+    },
+    /// Um salto caiu no chão.
+    Landed {
+        pos: Vec2,
+        radius: f32,
+    },
+    /// O crescente do duelista voltou para ele, ou se desfez em uma parede.
+    Returned {
+        pos: Vec2,
+    },
+    ShotBroken {
+        pos: Vec2,
+    },
     /// Um golpe do jogador começou a cortar.
     Swung(Move),
     Hit {
@@ -31,6 +68,38 @@ pub enum Event {
         amount: i32,
         heavy: bool,
         crit: bool,
+    },
+    Echo {
+        id: EntityId,
+        pos: Vec2,
+        amount: i32,
+        echo: Echo,
+    },
+    /// O medidor da espada na mão acabou de encher.
+    SoulReady(SwordId),
+    /// A carga da Quebra-Muro chegou a este nível.
+    Charged(u8),
+    /// Um golpe que não interrompeu a Quebra-Muro.
+    Endured {
+        amount: i32,
+    },
+    /// Os pontos da Agulha estouraram.
+    Burst {
+        pos: Vec2,
+        stitches: u8,
+    },
+    Rooted {
+        pos: Vec2,
+    },
+    RampartRaised {
+        pos: Vec2,
+    },
+    RampartBroken {
+        pos: Vec2,
+    },
+    /// A Investida esmagou alguém contra a parede.
+    Smashed {
+        pos: Vec2,
     },
     PostureBroken {
         pos: Vec2,
@@ -92,8 +161,15 @@ pub struct World {
     pub map: Map,
     pub player: Player,
     pub enemies: Vec<Enemy>,
-    /// Cortes do Crescente em pleno voo.
+    /// Crescentes e estilhaços em pleno voo.
     pub waves: Vec<Wave>,
+    /// Os crescentes do duelista.
+    pub shots: Vec<Shot>,
+    /// Passos de tempo lento que faltam.
+    pub slow: u32,
+    /// O muro do Tremor e o fio dos Mil Pontos. Só existe um de cada.
+    pub rampart: Option<Rampart>,
+    pub thread: Option<Thread>,
     pub flags: Flags,
     pub last_campfire: u8,
     /// Passos jogados e mortes, para a tela final.
@@ -106,30 +182,6 @@ pub struct World {
     /// Passos desde que o jogador caiu.
     fallen: u32,
     next_id: EntityId,
-}
-
-/// Um golpe do jogador prestes a ser aplicado em um inimigo.
-#[derive(Clone, Debug)]
-struct Blow {
-    sword: SwordId,
-    damage: DamageInput,
-    posture: PostureHit,
-    heavy: bool,
-    light: bool,
-    technique: bool,
-    push: f32,
-    dir: Vec2,
-}
-
-/// Um corte que voa em linha reta.
-#[derive(Clone, Debug)]
-pub struct Wave {
-    pub pos: Vec2,
-    pub dir: Vec2,
-    /// Pixels que ainda faltam voar.
-    left: f32,
-    hit: Vec<EntityId>,
-    blow: Blow,
 }
 
 impl World {
@@ -156,6 +208,10 @@ impl World {
             player,
             enemies: Vec::new(),
             waves: Vec::new(),
+            shots: Vec::new(),
+            slow: 0,
+            rampart: None,
+            thread: None,
             flags: Flags::default(),
             last_campfire: 0,
             steps: 0,
@@ -172,6 +228,10 @@ impl World {
     pub(crate) fn populate(&mut self) {
         self.enemies.clear();
         self.waves.clear();
+        self.shots.clear();
+        self.slow = 0;
+        self.rampart = None;
+        self.thread = None;
         for (marker, at) in self.map.markers().to_vec() {
             match marker {
                 Marker::Spawn(EnemyKind::Duelist) if self.flags.duelist => {}
@@ -279,14 +339,13 @@ impl World {
                 return events;
             }
         }
-        let from = self.player.pos;
-        let nearest = self
-            .enemies
-            .iter()
-            .map(|e| e.pos)
-            .min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()));
+        let sword = self.player.sword();
+        let filled = sword.map_or(0.0, |id| self.player.soul.filled(id));
+        let around = self.around();
         self.player
-            .step(input, &self.data, &self.map, nearest, &mut events);
+            .step(input, &self.data, &self.map, around, &mut events);
+        self.hold_target();
+        self.drag(&mut events);
         if let Action::Attack(attack) = &self.player.action
             && attack.just_opened()
         {
@@ -298,10 +357,23 @@ impl World {
         self.guard_arena(&mut events);
         self.player_hits(&mut events);
         self.waves_fly(&mut events);
-        self.enemies_act(&mut events);
+        if !self.slowed() {
+            self.enemies_act(&mut events);
+            self.shots_fly(&mut events);
+        }
+        self.hold_rampart(&mut events);
         self.spread_out();
+        self.bleed(&mut events);
         self.reward(&mut events);
         self.enemies.retain(|e| e.hp > 0.0);
+        self.wear_thread();
+        let after = self.player.sword();
+        if sword == after
+            && filled < 1.0
+            && after.is_some_and(|id| self.player.soul.filled(id) >= 1.0)
+        {
+            events.extend(after.map(Event::SoulReady));
+        }
         if events.contains(&Event::Died) {
             self.deaths += 1;
             self.fallen = 0;
@@ -353,66 +425,75 @@ impl World {
     }
 
     fn player_hits(&mut self, events: &mut Vec<Event>) {
-        let Action::Attack(attack) = &self.player.action else {
+        let Action::Attack(attack) = self.player.action.clone() else {
             return;
         };
-        let Some(sword) = self.player.sword().map(|id| self.data.sword(id)) else {
+        let Some(sword) = self.player.sword().map(|id| self.data.sword(id).clone()) else {
             return;
         };
         if attack.phase() != Phase::Active {
             return;
         }
         let (from, dir) = (self.player.pos, self.player.facing.vec());
-        let blow = blow_of(attack, &self.player, sword, dir);
-        let Some(shape) = attack.shape(sword) else {
-            if attack.just_opened() {
-                self.waves.push(Wave {
-                    pos: from,
-                    dir,
-                    left: WAVE_RANGE,
-                    hit: Vec::new(),
-                    blow,
-                });
-            }
+        let blow = blow_of(&attack, &self.player, &sword, dir);
+        if attack.just_opened() {
+            self.unleash(attack.mv, &blow, events);
+        }
+        let blow = blow.sharpened(&self.player);
+        let Some(shape) = attack.shape(&sword) else {
             return;
         };
-        let mut reached = Vec::new();
+        let roses = match sword.id {
+            SwordId::EspinhoDaRainha if attack.mv != Move::Finisher => self.player.soul.roses,
+            _ => 0,
+        };
+        let (mut reached, mut landed) = (Vec::new(), Vec::new());
         for enemy in &mut self.enemies {
             let def = self.data.enemy(enemy.kind);
-            if !attack.hit.contains(&enemy.id) && shape.reaches(from, dir, enemy.pos, def.size) {
-                let landed = strike(enemy, def, &blow, events);
-                reached.push((enemy.id, landed));
-            }
-        }
-        for (id, landed) in reached {
-            if landed {
-                self.player.landed_hit(blow.technique);
-            }
-            if let Action::Attack(attack) = &mut self.player.action {
-                attack.hit.push(id);
-            }
-        }
-    }
-
-    fn waves_fly(&mut self, events: &mut Vec<Event>) {
-        for wave in &mut self.waves {
-            wave.pos += wave.dir * WAVE_SPEED;
-            wave.left -= WAVE_SPEED;
-            if self.map.solid_at(wave.pos) {
-                wave.left = 0.0;
+            let aimed = match attack.target {
+                Some(id) => id == enemy.id,
+                None => shape.reaches(from, dir, enemy.pos, def.size),
+            };
+            if !aimed || enemy.airborne() || attack.hit.contains(&enemy.id) {
                 continue;
             }
-            for enemy in &mut self.enemies {
-                let def = self.data.enemy(enemy.kind);
-                let near = (enemy.pos - wave.pos).length() <= WAVE_RADIUS + def.size;
-                if near && !wave.hit.contains(&enemy.id) {
-                    wave.hit.push(enemy.id);
-                    strike(enemy, def, &wave.blow, events);
-                    self.player.landed_hit(true);
-                }
+            reached.push(enemy.id);
+            let Some(amount) = strike(enemy, def, &blow, events) else {
+                continue;
+            };
+            landed.push((enemy.id, amount));
+            if roses > 0 {
+                let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, dir).amount();
+                enemy.cut_open(roses, pulse, sword.id);
+            }
+            if sword.id == SwordId::Agulha && (blow.light || blow.technique) {
+                enemy.stitch();
+            }
+            if attack.mv == Move::Branch(Branch::Shoulder) && enemy.kind != EnemyKind::Bragar {
+                enemy.stagger(def);
             }
         }
-        self.waves.retain(|w| w.left > 0.0);
+        if let Some(&(first, _)) = landed.first() {
+            if roses > 0 {
+                self.player.soul.roses = 0;
+            }
+            if attack.mv == Move::Technique(TechniqueId::MilPontos) {
+                self.sew(first);
+            }
+            if attack.mv == Move::Finisher {
+                self.finish(first, &blow, events);
+            }
+        }
+        for n in 0..landed.len() {
+            self.player.landed_hit(blow.technique);
+            self.player
+                .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
+        }
+        self.pull_thread(&landed, sword.id, events);
+        self.break_rampart(&attack, shape, &blow, events);
+        if let Action::Attack(attack) = &mut self.player.action {
+            attack.hit.extend(reached);
+        }
     }
 
     /// Dá a experiência dos inimigos caídos ao jogador e a cada espada que os acertou.
@@ -453,7 +534,11 @@ impl World {
     }
 
     fn enemies_act(&mut self, events: &mut Vec<Event>) {
-        let target = self.player.alive().then_some(self.player.pos);
+        let target = (
+            self.player.alive().then_some(self.player.pos),
+            self.margin(),
+        );
+        let mut escaped = false;
         let busy = |e: &&Enemy| e.attacking();
         let mut attackers = self.enemies.iter().filter(busy).count();
         let mut pouncing = self
@@ -467,6 +552,8 @@ impl World {
                 continue;
             }
             let def = self.data.enemy(enemy.kind);
+            let warned = matches!(enemy.state, EnemyState::Windup { .. });
+            let flying = enemy.airborne();
             let touching =
                 if enemy.kind == EnemyKind::Bragar && self.map.first(Marker::Arena).is_some() {
                     // Fora da luta, ele só espera.
@@ -497,9 +584,36 @@ impl World {
                     }
                     touching
                 };
-            if touching && !self.player.invulnerable() {
+            if warned && enemy.special && matches!(enemy.state, EnemyState::Strike { .. }) {
+                let (pos, kind) = (enemy.pos, enemy.kind);
+                events.push(Event::Trick { pos, kind });
+                if kind == EnemyKind::Duelist {
+                    self.shots.push(Shot::new(pos, enemy.dir, def.damage));
+                }
+            }
+            if flying && !enemy.airborne() {
+                events.push(Event::Landed {
+                    pos: enemy.pos,
+                    radius: def.trick.map_or(self.data.boss.leap_radius, |t| t.reach),
+                });
+            }
+            if touching && self.player.fresh_dodge() {
+                enemy.landed = true;
+                escaped = true;
+            } else if touching && !self.player.invulnerable() {
                 enemy.landed = true;
                 receive(&mut self.player, enemy, def, &self.data, events);
+            }
+        }
+        if escaped {
+            self.dodged(events);
+        }
+    }
+
+    fn bleed(&mut self, events: &mut Vec<Event>) {
+        for enemy in &mut self.enemies {
+            if let Some(pulse) = enemy.wear() {
+                wound(enemy, pulse, Echo::Blood, events);
             }
         }
     }
@@ -508,7 +622,7 @@ impl World {
     fn spread_out(&mut self) {
         const NUDGE: f32 = 0.5;
         let awake: Vec<usize> = (0..self.enemies.len())
-            .filter(|&i| self.enemies[i].state != EnemyState::Idle)
+            .filter(|&i| self.enemies[i].state != EnemyState::Idle && !self.enemies[i].airborne())
             .collect();
         for (n, &a) in awake.iter().enumerate() {
             for &b in &awake[..n] {
@@ -529,116 +643,5 @@ impl World {
                 self.enemies[b].shift(db, &self.map, way * -NUDGE);
             }
         }
-    }
-}
-
-fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, dir: Vec2) -> Blow {
-    let class_mult = match player.class {
-        ClassId::Knight => attack.impact_bonus,
-        ClassId::Ronin | ClassId::Berserker => player.class_mult(false),
-    };
-    Blow {
-        sword: sword.id,
-        damage: DamageInput {
-            base: sword.base,
-            mv: attack.power(),
-            level: player.level,
-            strength: player.strength,
-            sword_level: player.memory(sword.id).level,
-            class_mult,
-            posture_broken: false,
-            crit: attack.crit,
-        },
-        posture: attack.posture(sword),
-        heavy: attack.heavy(),
-        light: matches!(attack.mv, Move::Light(_)),
-        technique: matches!(attack.mv, Move::Technique(_)),
-        push: attack.push(),
-        dir,
-    }
-}
-
-/// Aplica um golpe do jogador em um inimigo. Devolve `false` se ele defendeu.
-fn strike(enemy: &mut Enemy, def: &EnemyDef, blow: &Blow, events: &mut Vec<Event>) -> bool {
-    enemy.alert();
-    if blow.light && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
-        events.push(Event::EnemyBlocked { pos: enemy.pos });
-        return false;
-    }
-    let amount = damage(&DamageInput {
-        posture_broken: enemy.stunned(),
-        ..blow.damage
-    });
-    enemy.hp -= amount as f32;
-    enemy.push = Push::new(blow.dir, blow.push);
-    if !enemy.hit_by.contains(&blow.sword) {
-        enemy.hit_by.push(blow.sword);
-    }
-    let (id, pos) = (enemy.id, enemy.pos);
-    events.push(Event::Hit {
-        id,
-        pos,
-        amount,
-        heavy: blow.heavy,
-        crit: blow.damage.crit,
-    });
-    if enemy.shake(def, blow.posture) {
-        events.push(Event::PostureBroken { pos });
-    }
-    if enemy.hp <= 0.0 {
-        events.push(Event::EnemyDefeated {
-            pos,
-            kind: enemy.kind,
-        });
-    }
-    true
-}
-
-/// O jogador recebe o golpe de um inimigo, com a defesa que tiver.
-fn receive(
-    player: &mut Player,
-    enemy: &mut Enemy,
-    def: &EnemyDef,
-    data: &GameData,
-    events: &mut Vec<Event>,
-) {
-    let toward = (enemy.pos - player.pos).normalized();
-    if let (Action::Thorns { .. }, Some(id)) = (&player.action, player.sword()) {
-        let sword = data.sword(id);
-        let thorn = AttackState::thorn(sword);
-        enemy.stagger(def);
-        strike(enemy, def, &blow_of(&thorn, player, sword, toward), events);
-        player.landed_hit(true);
-        return;
-    }
-    let facing_it = player.facing.vec().dot(toward) >= 0.0;
-    let sword = player
-        .sword()
-        .map(|id| data.sword(id))
-        .filter(|_| facing_it);
-    let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, def.damage));
-    match (guard, sword) {
-        (GuardResult::Blocked { taken }, _) => {
-            events.push(Event::Blocked);
-            player.defended();
-            player.chip(taken, enemy.dir, events);
-        }
-        (GuardResult::Parried, _) => {
-            events.push(Event::Parried);
-            player.defended();
-            player.release();
-            enemy.stagger(def);
-            if enemy.shake(def, PostureHit::Fraction(0.5)) {
-                events.push(Event::PostureBroken { pos: enemy.pos });
-            }
-        }
-        (GuardResult::Countered, Some(sword)) => {
-            player.defended();
-            let attack = player.counter(sword, toward, enemy.id);
-            enemy.stagger(def);
-            strike(enemy, def, &blow_of(&attack, player, sword, toward), events);
-            player.landed_hit(false);
-        }
-        _ => player.hurt(def.damage, enemy.dir, events),
     }
 }

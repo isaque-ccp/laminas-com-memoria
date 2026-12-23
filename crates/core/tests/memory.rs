@@ -73,7 +73,7 @@ fn a_technique_is_learned_at_level_five_and_used_with_any_sword() {
         Some(TechniqueId::PassoCortante)
     );
     dummy(&mut w, vec2(30.0, 0.0));
-    assert_eq!(hits(&tap(&mut w, TECHNIQUE, 40)), [18]);
+    assert_eq!(hits(&tap(&mut w, TECHNIQUE, 40)), [13]);
 
     assert!(w.player.pin_technique(None));
     assert_eq!(w.player.current_technique(), Some(TechniqueId::MilPontos));
@@ -97,7 +97,7 @@ fn passo_cortante_crosses_the_enemy_unharmed() {
     striking_skeleton(&mut w, 1.0, 4);
     let from = w.player.pos;
     let events = tap(&mut w, TECHNIQUE, 30);
-    assert!(hits(&events).iter().all(|a| *a >= 22) && hits(&events).len() == 2);
+    assert!(hits(&events).iter().all(|a| *a >= 16) && hits(&events).len() == 2);
     assert_eq!(hurts(&events), 0);
     assert!(w.player.pos.x - from.x > 60.0);
 }
@@ -135,15 +135,15 @@ fn mil_pontos_stabs_eight_times() {
 }
 
 #[test]
-fn crescente_flies_120_pixels_and_cuts_each_enemy_once() {
+fn crescente_flies_120_pixels_and_cuts_again_on_the_way_back() {
     let mut w = charged(SwordId::LuaPartida);
     w.player.pos = vec2(40.0, 88.0);
     dummy(&mut w, vec2(60.0, 0.0));
     dummy(&mut w, vec2(110.0, 0.0));
     dummy(&mut w, vec2(160.0, 0.0));
     let events = tap(&mut w, TECHNIQUE, 90);
-    assert_eq!(hits(&events).len(), 2);
-    assert_eq!(hits(&events)[0], 22);
+    assert_eq!(hits(&events).len(), 4, "dois na ida e os mesmos na volta");
+    assert_eq!(hits(&events)[0], 15);
     assert!(w.waves.is_empty());
 }
 
