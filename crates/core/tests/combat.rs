@@ -151,6 +151,17 @@ fn mashing_chains_the_combo_and_the_third_hit_is_stronger() {
 }
 
 #[test]
+fn a_combo_started_at_the_edge_of_the_reach_keeps_connecting() {
+    let mut w = arena();
+    dummy(&mut w, vec2(27.0, 0.0));
+    let mut events = Vec::new();
+    for step in 0..54 {
+        events.extend(w.step(if step % 6 == 0 { &LIGHT } else { &NONE }));
+    }
+    assert_eq!(hits(&events), [10, 10, 15]);
+}
+
+#[test]
 fn a_pause_starts_the_combo_over() {
     let mut w = arena();
     dummy(&mut w, vec2(12.0, 0.0));

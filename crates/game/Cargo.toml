@@ -1,0 +1,8 @@
+[package]
+name = "laminas-com-memoria"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+laminas-core = { path = "../core" }
+macroquad = "0.4"

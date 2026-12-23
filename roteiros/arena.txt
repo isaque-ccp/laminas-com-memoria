@@ -1,0 +1,26 @@
+# Anda até o slime, esquiva através do salto, revida e termina com o corte carregado no brilho.
+68 direita
+38 direita cima
+foto 01-aviso
+19
+1 esquiva direita
+5
+foto 02-esquiva-no-salto
+16
+1 leve esquerda baixo
+7
+foto 03-corte
+9
+1 leve esquerda baixo
+9
+foto 04-segundo-corte
+14
+1 esquiva direita cima
+24
+34 pesado esquerda baixo
+foto 05-brilho
+12
+foto 06-corte-critico
+foto janela
+60
+foto 07-nova-leva

@@ -14,6 +14,7 @@ const HEAVY_PUSH: f32 = 14.0;
 pub enum Event {
     Dodged,
     Hit {
+        id: EntityId,
         pos: Vec2,
         amount: i32,
         heavy: bool,
@@ -101,6 +102,7 @@ impl World {
             enemy.hp -= amount as f32;
             enemy.push = Push::new(dir, if attack.heavy { HEAVY_PUSH } else { LIGHT_PUSH });
             events.push(Event::Hit {
+                id: enemy.id,
                 pos: enemy.pos,
                 amount,
                 heavy: attack.heavy,

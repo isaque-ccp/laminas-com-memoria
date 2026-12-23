@@ -16,6 +16,8 @@ const STAMINA_PER_S: f32 = 35.0;
 const STAMINA_WAIT_S: f32 = 0.5;
 /// O pesado dura mais que o leve da mesma espada.
 const HEAVY_TIME: f32 = 1.6;
+/// Quanto o jogador avança durante a preparação de um golpe, para acompanhar o empurrão no alvo.
+const ATTACK_ADVANCE: f32 = 4.5;
 const GLINT_FROM_S: f32 = 0.5;
 const GLINT_TO_S: f32 = 0.65;
 /// Segurar o corte carregado além disso solta o golpe.
@@ -284,7 +286,11 @@ impl Player {
             }
             Action::Attack(attack) => {
                 attack.t += 1;
-                if attack.phase() != Phase::Windup {
+                if attack.phase() == Phase::Windup {
+                    let steps = (attack.total as f32 * 0.3).floor();
+                    let advance = self.facing.vec() * (ATTACK_ADVANCE / steps);
+                    self.pos = map.slide(self.pos, PLAYER_HALF, advance);
+                } else {
                     if heavy_pressed {
                         attack.queued = Some(Queued::Heavy);
                     } else if input.light {
