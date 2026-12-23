@@ -3,7 +3,7 @@ use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::input::Input;
 use laminas_core::math::{Dir8, Vec2, vec2};
-use laminas_core::player::Action;
+use laminas_core::player::{Action, Move};
 use laminas_core::world::{Event, World};
 
 fn arena() -> World {
@@ -341,4 +341,16 @@ fn dying_stops_the_player_and_is_reported_once() {
     let at = w.player.pos;
     run(&mut w, DODGE_RIGHT, 30);
     assert_eq!(w.player.pos, at);
+}
+
+#[test]
+fn each_swing_is_announced_once_even_when_it_misses() {
+    let mut w = arena();
+    w.step(&LIGHT);
+    let events = run(&mut w, NONE, 40);
+    let swings: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, Event::Swung(_)))
+        .collect();
+    assert_eq!(swings, [&Event::Swung(Move::Light(1))]);
 }

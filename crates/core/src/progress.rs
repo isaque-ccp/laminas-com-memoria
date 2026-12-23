@@ -70,6 +70,12 @@ impl Player {
         gained
     }
 
+    /// Refaz vida e fôlego a partir do nível e dos pontos, ao abrir um jogo salvo.
+    pub(crate) fn apply_growth(&mut self) {
+        self.max_hp += HP_PER_LEVEL * (self.level - 1) as f32 + HP_PER_VIGOR * self.vigor as f32;
+        self.max_stamina += STAMINA_PER_POINT * self.endurance as f32;
+    }
+
     /// Gasta um ponto. Devolve `false` se não houver nenhum.
     pub fn spend_point(&mut self, stat: Stat) -> bool {
         if self.points == 0 {

@@ -4,12 +4,21 @@ use std::path::PathBuf;
 
 use laminas_core::input::Input;
 
+use crate::screens::MenuAction;
+
 /// Uma linha do roteiro.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cue {
     /// Repete os comandos por alguns passos. Toques valem só no primeiro.
     Steps(u32, Input),
     Photo(String),
+    Menu(MenuAction),
+    /// Leva o jogador a um bloco do mapa.
+    Place(i32, i32),
+    /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
+    Everything,
+    /// Joga em tempo real por alguns segundos e mede os quadros.
+    Measure(u32),
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -44,13 +53,34 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
         let mut words = line.split('#').next().unwrap_or("").split_whitespace();
         let Some(first) = words.next() else { continue };
         let fail = |what: &str| format!("roteiro, linha {}: {what}", i + 1);
-        if first == "foto" {
-            cues.push(Cue::Photo(
-                words
-                    .next()
-                    .ok_or_else(|| fail("falta o nome da foto"))?
-                    .into(),
-            ));
+        let mut word = |what: &str| words.next().ok_or_else(|| fail(&format!("falta {what}")));
+        let number = |text: &str| {
+            text.parse::<i32>()
+                .map_err(|_| fail(&format!("\"{text}\" não é um número")))
+        };
+        let special = match first {
+            "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
+            "tudo" => Some(Cue::Everything),
+            "lugar" => Some(Cue::Place(
+                number(word("a coluna")?)?,
+                number(word("a linha")?)?,
+            )),
+            "medir" => Some(Cue::Measure(number(word("a duração")?)?.unsigned_abs())),
+            "menu" => Some(Cue::Menu(match word("o comando")? {
+                "cima" => MenuAction::Up,
+                "baixo" => MenuAction::Down,
+                "esquerda" => MenuAction::Left,
+                "direita" => MenuAction::Right,
+                "confirma" => MenuAction::Confirm,
+                "volta" => MenuAction::Back,
+                "inventario" => MenuAction::Inventory,
+                "pausa" => MenuAction::Pause,
+                other => return Err(fail(&format!("não conheço \"{other}\""))),
+            })),
+            _ => None,
+        };
+        if let Some(cue) = special {
+            cues.push(cue);
             continue;
         }
         let steps = first
@@ -66,6 +96,10 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "leve" => input.light = true,
                 "pesado" => input.heavy = true,
                 "esquiva" => input.dodge = true,
+                "defesa" => input.guard = true,
+                "tecnica" => input.technique = true,
+                "troca" => input.swap = true,
+                "usa" => input.interact = true,
                 _ => return Err(fail(&format!("não conheço \"{word}\""))),
             }
         }
@@ -92,6 +126,19 @@ mod tests {
         assert!(matches!(&actions[1], Cue::Steps(1, i) if i.light));
         assert_eq!(actions[2], Cue::Photo("golpe".into()));
         assert_eq!(actions[3], Cue::Steps(3, Default::default()));
+    }
+
+    #[test]
+    fn a_script_can_use_menus_and_move_around() {
+        let cues = parse("menu confirma\nlugar 12 40\ntudo\nmedir 5").unwrap();
+        let expected = [
+            Cue::Menu(MenuAction::Confirm),
+            Cue::Place(12, 40),
+            Cue::Everything,
+            Cue::Measure(5),
+        ];
+        assert_eq!(cues, expected);
+        assert!(parse("lugar 12").unwrap_err().contains("falta a linha"));
     }
 
     #[test]

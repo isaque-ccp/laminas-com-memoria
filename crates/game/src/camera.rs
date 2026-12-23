@@ -9,9 +9,31 @@ pub fn fit(window_w: f32, window_h: f32) -> (f32, f32, f32) {
     (scale, margin(window_w, VIEW_W), margin(window_h, VIEW_H))
 }
 
+/// Canto da vista, em pixels inteiros, com o jogador no meio e sem passar das bordas do mundo.
+pub fn corner(player: (f32, f32), world: (f32, f32)) -> (f32, f32) {
+    let along = |at: f32, view: f32, size: f32| {
+        (at.round() - view / 2.0)
+            .clamp(0.0, (size - view).max(0.0))
+            .round()
+    };
+    (
+        along(player.0, VIEW_W, world.0),
+        along(player.1, VIEW_H, world.1),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_follows_the_player_and_stops_at_the_edges() {
+        let world = (2560.0, 1920.0);
+        assert_eq!(corner((1000.4, 900.0), world), (840.0, 810.0));
+        assert_eq!(corner((10.0, 20.0), world), (0.0, 0.0));
+        assert_eq!(corner((2550.0, 1910.0), world), (2240.0, 1740.0));
+        assert_eq!(corner((50.0, 50.0), (100.0, 100.0)), (0.0, 0.0));
+    }
 
     #[test]
     fn the_picture_grows_only_in_whole_multiples_and_stays_centered() {

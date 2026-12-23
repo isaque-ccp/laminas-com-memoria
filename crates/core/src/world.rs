@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 use crate::boss::Boss;
 use crate::combat::{DamageInput, PostureHit, Push, damage};
 use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId, SwordKind};
@@ -21,6 +23,8 @@ const RESPAWN_S: f32 = 2.0;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Dodged,
+    /// Um golpe do jogador começou a cortar.
+    Swung(Move),
     Hit {
         id: EntityId,
         pos: Vec2,
@@ -73,7 +77,7 @@ pub enum Event {
 }
 
 /// O que só acontece uma vez por partida.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Flags {
     pub chests: [bool; 2],
     pub stone: bool,
@@ -283,6 +287,11 @@ impl World {
             .min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()));
         self.player
             .step(input, &self.data, &self.map, nearest, &mut events);
+        if let Action::Attack(attack) = &self.player.action
+            && attack.just_opened()
+        {
+            events.push(Event::Swung(attack.mv));
+        }
         if input.interact && self.player.action == Action::Free {
             self.interact(&mut events);
         }

@@ -14,10 +14,20 @@ pub enum Sheet {
     Fx,
     Slash,
     Digits,
+    Wolf,
+    Skeleton,
+    Duelist,
+    Bragar,
+    People,
+    Terrain,
+    Trees,
+    Props,
+    Quake,
+    Thrust,
 }
 
 impl Sheet {
-    const FILES: [&str; 7] = [
+    const FILES: [&str; 17] = [
         "player.png",
         "slime.png",
         "swords.png",
@@ -25,6 +35,16 @@ impl Sheet {
         "fx.png",
         "slash.png",
         "digits.png",
+        "wolf.png",
+        "skeleton.png",
+        "duelist.png",
+        "bragar.png",
+        "people.png",
+        "terrain.png",
+        "trees.png",
+        "props.png",
+        "quake.png",
+        "thrust.png",
     ];
 }
 
@@ -66,6 +86,8 @@ pub struct Look {
     /// Silhueta toda branca, para o clarão dos acertos.
     pub white: bool,
     pub tint: Color,
+    /// Ampliação em volta do centro, para efeitos e armas grandes.
+    pub scale: f32,
 }
 
 impl Default for Look {
@@ -76,6 +98,7 @@ impl Default for Look {
             turn: 0.0,
             white: false,
             tint: WHITE,
+            scale: 1.0,
         }
     }
 }
@@ -131,14 +154,21 @@ impl Sprites {
             Rect::new(col as f32 * size, row as f32 * size, size, size)
         };
         let params = DrawTextureParams {
-            dest_size: Some(vec2(size, size)),
+            dest_size: Some(vec2(size, size) * look.scale),
             source: Some(source),
             rotation: look.turn,
             flip_x: look.flip_x,
             flip_y: look.flip_y,
             pivot: None,
         };
-        draw_texture_ex(texture, x.round(), y.round(), look.tint, params);
+        let grow = size * (look.scale - 1.0) / 2.0;
+        draw_texture_ex(
+            texture,
+            (x - grow).round(),
+            (y - grow).round(),
+            look.tint,
+            params,
+        );
     }
 }
 

@@ -9,5 +9,6 @@ pub mod map;
 pub mod math;
 pub mod player;
 pub mod progress;
+pub mod save;
 pub mod technique;
 pub mod world;

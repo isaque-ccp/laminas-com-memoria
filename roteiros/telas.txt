@@ -1,0 +1,86 @@
+# Passa por todas as telas, do título ao inventário cheio.
+40
+foto 01-titulo
+menu confirma
+12
+foto 02-classes
+menu direita
+menu confirma
+foto 03-abertura
+menu confirma
+30
+foto 04-vila
+# Ferreiro (51, 103) e primeira espada.
+lugar 51 104
+10
+foto 05-ferreiro
+1 usa
+foto 06-escolha-da-espada
+menu direita
+menu confirma
+foto 07-fala
+menu confirma
+5
+menu pausa
+menu baixo
+foto 08-pausa
+menu volta
+# Moradores, floresta, baús, ponte e cemitério.
+lugar 43 107
+5
+foto 09-moradora
+1 usa
+foto 10-dica
+menu confirma
+lugar 21 79
+5
+foto 11-bau
+1 usa
+40
+foto 12-espada-encontrada
+lugar 79 44
+5
+foto 13-ponte
+lugar 77 68
+5
+1 usa
+30
+foto 14-fogueira
+lugar 27 56
+60
+foto 15-cemiterio
+lugar 35 14
+5
+foto 16-pedra
+tudo
+menu inventario
+foto 17-inventario
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+foto 18-atributos
+menu volta
+5
+foto 19-tudo
+lugar 85 36
+5
+foto 20-ruinas
+lugar 125 15
+40
+foto 21-bragar
+80
+foto 22-bragar
+60
+foto 23-bragar
+60
+foto 24-bragar
+menu pausa
+menu cima
+menu confirma
+foto 25-titulo-com-save
+menu baixo
+menu confirma
+foto 26-confirmar

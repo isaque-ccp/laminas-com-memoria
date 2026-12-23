@@ -173,6 +173,12 @@ impl AttackState {
         }
     }
 
+    /// Andamento do corte: negativo na preparação, de 0 a 1 enquanto corta e acima de 1 depois.
+    pub fn cut(&self) -> f32 {
+        let (windup, active) = self.marks();
+        (self.t as f32 - windup as f32) / (active - windup).max(1) as f32
+    }
+
     /// Quanto o jogador anda neste passo do golpe.
     fn movement(&self) -> Vec2 {
         let (windup, active) = self.marks();

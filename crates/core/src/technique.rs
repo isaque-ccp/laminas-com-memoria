@@ -1,9 +1,11 @@
+use serde::{Deserialize, Serialize};
+
 use crate::combat::{PostureHit, Shape};
 use crate::data::{SwordDef, SwordId};
 use crate::math::ticks;
 
 /// As técnicas guardadas nas espadas.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TechniqueId {
     PassoCortante,
     Tremor,

@@ -1,5 +1,7 @@
 //! Desenhos iniciais, feitos com letras: cada letra é uma cor da paleta.
 
+use crate::{creatures, font, world};
+
 type Rgba = [u8; 4];
 
 const PALETTE: &[(char, u32)] = &[
@@ -29,6 +31,12 @@ const PALETTE: &[(char, u32)] = &[
     ('o', 0xf09a3e), // laranja
     ('Y', 0xf9de6b), // amarelo
     ('z', 0x2f4a35), // sombra na grama
+    ('m', 0xa9794f), // terra e madeira clara
+    ('n', 0xcfa574),
+    ('q', 0x2b5d3a), // folhas
+    ('Q', 0x3f7d45),
+    ('u', 0x7d58b0), // manto do duelista
+    ('U', 0x4f3a80),
 ];
 
 fn color(c: char) -> Rgba {
@@ -51,7 +59,7 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    fn new(w: usize, h: usize) -> Self {
+    pub fn new(w: usize, h: usize) -> Self {
         Sheet {
             w,
             h,
@@ -59,7 +67,7 @@ impl Sheet {
         }
     }
 
-    fn art(rows: &[&str]) -> Self {
+    pub fn art(rows: &[&str]) -> Self {
         let w = rows[0].len();
         let mut sheet = Sheet::new(w, rows.len());
         for (y, row) in rows.iter().enumerate() {
@@ -71,7 +79,7 @@ impl Sheet {
         sheet
     }
 
-    fn set(&mut self, x: i32, y: i32, c: char) {
+    pub fn set(&mut self, x: i32, y: i32, c: char) {
         self.put(x, y, color(c));
     }
 
@@ -85,7 +93,7 @@ impl Sheet {
         self.pixels[y * self.w + x]
     }
 
-    fn paste(&mut self, other: &Sheet, x: i32, y: i32) {
+    pub fn paste(&mut self, other: &Sheet, x: i32, y: i32) {
         for oy in 0..other.h {
             for ox in 0..other.w {
                 self.put(x + ox as i32, y + oy as i32, other.get(ox, oy));
@@ -103,8 +111,23 @@ impl Sheet {
         out
     }
 
+    /// Troca cores da paleta por outras.
+    pub fn recolored(&self, swaps: &[(char, char)]) -> Sheet {
+        let swap = |p: &Rgba| {
+            swaps
+                .iter()
+                .find(|(from, _)| color(*from) == *p)
+                .map_or(*p, |(_, to)| color(*to))
+        };
+        Sheet {
+            w: self.w,
+            h: self.h,
+            pixels: self.pixels.iter().map(swap).collect(),
+        }
+    }
+
     /// Achata ou estica, mantendo os pés no chão e o corpo no meio.
-    fn stretched(&self, sx: f32, sy: f32) -> Sheet {
+    pub fn stretched(&self, sx: f32, sy: f32) -> Sheet {
         let mut out = Sheet::new(self.w, self.h);
         let (cx, floor) = (self.w as f32 / 2.0, self.h as f32);
         for y in 0..self.h {
@@ -146,10 +169,21 @@ pub fn all() -> Vec<(&'static str, Sheet)> {
         ("fx", fx()),
         ("slash", slash()),
         ("digits", digits()),
+        ("wolf", creatures::wolf()),
+        ("skeleton", creatures::skeleton()),
+        ("duelist", creatures::duelist()),
+        ("bragar", creatures::bragar()),
+        ("people", creatures::people()),
+        ("terrain", world::terrain()),
+        ("trees", world::trees()),
+        ("props", world::props()),
+        ("quake", world::quake()),
+        ("thrust", world::thrust()),
+        ("font", font::font()),
     ]
 }
 
-const FRONT: [&str; 12] = [
+pub const FRONT: [&str; 12] = [
     "................",
     ".....kkkkkk.....",
     "....kKKhhKKk....",
@@ -163,7 +197,7 @@ const FRONT: [&str; 12] = [
     "...kbbbrRbbbk...",
     "...ksbbBBbbsk...",
 ];
-const FRONT_LEGS: [[&str; 4]; 2] = [
+pub const FRONT_LEGS: [[&str; 4]; 2] = [
     [
         "....kBBBBBBk....",
         "....kBBkkBBk....",
@@ -238,9 +272,36 @@ const ROLL: [&str; 16] = [
     "................",
 ];
 
+/// As três classes, uma embaixo da outra: Ronin, Cavaleiro e Berserker.
+fn player() -> Sheet {
+    let ronin = swordsman();
+    // Aço e plumas; depois, cabelo de fogo e couro.
+    let knight = ronin.recolored(&[
+        ('K', 'E'),
+        ('h', 'L'),
+        ('b', 'e'),
+        ('B', 'D'),
+        ('r', 'b'),
+        ('R', 'B'),
+    ]);
+    let berserker = ronin.recolored(&[
+        ('K', 'R'),
+        ('h', 'o'),
+        ('b', 't'),
+        ('B', 'T'),
+        ('r', 'Y'),
+        ('R', 'o'),
+    ]);
+    let mut sheet = Sheet::new(ronin.w, ronin.h * 3);
+    for (i, class) in [&ronin, &knight, &berserker].into_iter().enumerate() {
+        sheet.paste(class, 0, (i * ronin.h) as i32);
+    }
+    sheet
+}
+
 /// Linhas: frente, lado direito e costas. Colunas: parado, 4 de caminhada, preparo, golpe,
 /// defesa, esquiva e dano.
-fn player() -> Sheet {
+fn swordsman() -> Sheet {
     let mut sheet = Sheet::new(16 * 10, 16 * 3);
     let views = [
         (FRONT, FRONT_LEGS, false),
@@ -317,21 +378,53 @@ fn slime() -> Sheet {
     sheet
 }
 
-/// Espadas apontando para a direita, com o cabo à esquerda.
+/// Uma espada por linha, na ordem dos dados do jogo, apontando para a direita.
 fn swords() -> Sheet {
-    let mut sheet = Sheet::new(16, 16);
-    let katana = Sheet::art(&[
-        "....kkkkkkkkkkk.",
-        "krRrYwwwwwwwwwwk",
-        "krRrYLLLLLLLLLk.",
-        "....kkkkkkkkkk..",
-    ]);
-    sheet.paste(&katana, 0, 6);
+    let katana = |cloth: &str, blade: &str| {
+        Sheet::art(&[
+            "....kkkkkkkkkkk.",
+            &format!("k{cloth}Y{}k", "w".repeat(10)),
+            &format!("k{cloth}Y{}k.", blade.repeat(9)),
+            "....kkkkkkkkkk..",
+        ])
+    };
+    let broad = |grip: &str, face: &str, edge: &str| {
+        Sheet::art(&[
+            "...kkkkkkkkkkk..",
+            &format!("..kYk{}k.", "w".repeat(9)),
+            &format!("k{grip}Yk{}k", face.repeat(11)),
+            &format!("k{grip}Yk{}k", edge.repeat(11)),
+            &format!("..kYk{}k.", edge.repeat(9)),
+            "...kkkkkkkkkkk..",
+        ])
+    };
+    let rapier = |guard: char, grip: &str| {
+        let g = guard;
+        Sheet::art(&[
+            "..kkk...........",
+            &format!(".k{g}{g}{g}kkkkkkkkkk."),
+            &format!("k{grip}{g}{g}{}k", "w".repeat(11)),
+            &format!(".k{g}{g}{g}kkkkkkkkkk."),
+            "..kkk...........",
+        ])
+    };
+    let all = [
+        katana("rRr", "L"),
+        broad("t", "L", "e"),
+        rapier('Y', "R"),
+        katana("bBb", "l"),
+        rapier('r', "G"),
+        broad("R", "o", "R"),
+    ];
+    let mut sheet = Sheet::new(16, 16 * all.len());
+    for (i, sword) in all.iter().enumerate() {
+        sheet.paste(sword, 0, i as i32 * 16 + (16 - sword.h as i32) / 2);
+    }
     sheet
 }
 
 /// Número fixo por posição, para o chão variar sem parecer repetido.
-fn noise(x: i32, y: i32) -> u32 {
+pub fn noise(x: i32, y: i32) -> u32 {
     let mut n = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
     n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
     n ^ (n >> 16)

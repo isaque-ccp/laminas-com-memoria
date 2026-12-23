@@ -1,18 +1,24 @@
 use std::collections::HashMap;
 
-use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
+use laminas_core::data::EnemyKind;
 use laminas_core::enemy::EntityId;
-use laminas_core::math::{Vec2, vec2};
+use laminas_core::math::Vec2;
+use laminas_core::player::Move;
+use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
 use laminas_core::world::{Event, World};
 
+use crate::audio::{Sfx, sound_for};
 use crate::controls::Latch;
+use crate::texts::Texts;
 
-/// Passos em que tudo congela depois de um acerto.
+/// Passos em que tudo congela depois de um acerto, e depois de um golpe pesado.
 const HIT_STOP: u32 = 3;
+const HEAVY_STOP: u32 = 5;
 const FLASH: u32 = 6;
-const NEXT_WAVE: u32 = 60;
-const RESTART: u32 = 120;
-const MAX_SLIMES: usize = 3;
+const SHAKE: u32 = 10;
+const TOAST: u32 = 170;
+/// Espera entre a queda de Bragar e a tela final.
+const VICTORY_WAIT: u32 = 150;
 
 /// Um efeito que só existe na tela.
 pub struct Fx {
@@ -26,6 +32,8 @@ pub enum FxKind {
     Spark,
     Dust,
     Number { amount: i32, crit: bool },
+    Word(&'static str),
+    Quake { radius: f32 },
 }
 
 impl FxKind {
@@ -34,11 +42,22 @@ impl FxKind {
             FxKind::Spark => 10,
             FxKind::Dust => 18,
             FxKind::Number { .. } => 36,
+            FxKind::Word(_) => 40,
+            FxKind::Quake { .. } => 18,
         }
     }
 }
 
-/// Uma partida na arena, com o que a tela precisa além das regras.
+/// Uma conversa ou acontecimento que muda de tela.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// O ferreiro oferece a primeira espada.
+    Offer,
+    Say(String),
+    Victory,
+}
+
+/// Uma partida em andamento, com o que a tela precisa além das regras.
 pub struct Session {
     pub world: World,
     pub fx: Vec<Fx>,
@@ -46,32 +65,52 @@ pub struct Session {
     pub flash: HashMap<EntityId, u32>,
     /// Passos desde o começo, para animar.
     pub clock: u32,
+    /// Passos de tremor que faltam.
+    pub shake: u32,
+    /// Avisos no alto da tela, com a idade em passos.
+    pub toasts: Vec<(String, u32)>,
+    /// Para quem cuida de som, arquivos e telas. Quem lê esvazia.
+    pub sounds: Vec<Sfx>,
+    pub save_due: bool,
+    pub moment: Option<Moment>,
     frozen: u32,
-    wave: usize,
-    /// Passos desde que a arena ficou vazia ou o jogador caiu.
-    waiting: u32,
+    talks: usize,
+    victory_in: Option<u32>,
 }
 
 impl Session {
-    pub fn arena(data: GameData) -> Self {
-        let mut world = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
-        world.player.pos = vec2(96.0, 96.0);
-        let mut session = Session {
+    pub fn new(world: World) -> Self {
+        Session {
             world,
             fx: Vec::new(),
             flash: HashMap::new(),
             clock: 0,
+            shake: 0,
+            toasts: Vec::new(),
+            sounds: Vec::new(),
+            save_due: false,
+            moment: None,
             frozen: 0,
-            wave: 0,
-            waiting: 0,
-        };
-        session.next_wave();
-        session
+            talks: 0,
+            victory_in: None,
+        }
+    }
+
+    pub fn toast(&mut self, text: impl Into<String>) {
+        self.toasts.push((text.into(), 0));
+        if self.toasts.len() > 3 {
+            self.toasts.remove(0);
+        }
     }
 
     /// Avança um passo. Enquanto a ação está congelada, os comandos ficam guardados.
-    pub fn tick(&mut self, latch: &mut Latch) {
+    pub fn tick(&mut self, latch: &mut Latch, texts: &Texts) {
         self.clock += 1;
+        self.shake = self.shake.saturating_sub(1);
+        for (_, age) in &mut self.toasts {
+            *age += 1;
+        }
+        self.toasts.retain(|(_, age)| *age < TOAST);
         if self.frozen > 0 {
             self.frozen -= 1;
             return;
@@ -86,79 +125,143 @@ impl Session {
         });
 
         for event in self.world.step(&latch.take()) {
-            self.react(event);
+            self.sounds.extend(sound_for(&event));
+            self.react(event, texts);
         }
-        self.keep_going();
+        if let Some(left) = &mut self.victory_in {
+            *left -= 1;
+            if *left == 0 {
+                self.victory_in = None;
+                self.moment = Some(Moment::Victory);
+            }
+        }
     }
 
-    fn react(&mut self, event: Event) {
-        let mut show = |kind, pos| self.fx.push(Fx { kind, pos, age: 0 });
+    fn show(&mut self, kind: FxKind, pos: Vec2) {
+        self.fx.push(Fx { kind, pos, age: 0 });
+    }
+
+    fn react(&mut self, event: Event, texts: &Texts) {
+        let player = self.world.player.pos;
         match event {
             Event::Hit {
                 id,
                 pos,
                 amount,
+                heavy,
                 crit,
-                ..
             } => {
-                show(FxKind::Spark, pos);
-                show(FxKind::Number { amount, crit }, pos);
+                self.show(FxKind::Spark, pos);
+                self.show(FxKind::Number { amount, crit }, pos);
                 self.flash.insert(id, FLASH);
+                self.frozen = if heavy { HEAVY_STOP } else { HIT_STOP };
+                if heavy {
+                    self.shake = SHAKE;
+                }
+            }
+            Event::Swung(Move::Technique(TechniqueId::Tremor)) => {
+                let radius = TREMOR_RADIUS;
+                self.show(FxKind::Quake { radius }, player);
+                self.shake = SHAKE;
+            }
+            Event::Quake { pos } => {
+                let radius = self.world.data.boss.tremor_radius;
+                self.show(FxKind::Quake { radius }, pos);
+                self.shake = SHAKE;
+            }
+            Event::EnemyDefeated { pos, kind } => {
+                self.show(FxKind::Dust, pos);
+                if kind == EnemyKind::Bragar {
+                    self.shake = SHAKE * 3;
+                }
+            }
+            Event::PostureBroken { pos } => self.show(FxKind::Word("Quebrou!"), pos),
+            Event::EnemyBlocked { pos } => {
+                self.show(FxKind::Spark, pos);
+                self.show(FxKind::Word("Defendeu"), pos);
+            }
+            Event::Dodged => self.show(FxKind::Dust, player),
+            Event::Blocked => {
+                self.show(FxKind::Spark, player);
                 self.frozen = HIT_STOP;
             }
-            Event::EnemyDefeated { pos, .. } => show(FxKind::Dust, pos),
-            Event::Dodged => show(FxKind::Dust, self.world.player.pos),
+            Event::Parried => {
+                self.show(FxKind::Spark, player);
+                self.show(FxKind::Word("Aparou!"), player);
+                self.frozen = HEAVY_STOP;
+            }
             Event::PlayerHurt { .. } => self.frozen = HIT_STOP,
-            _ => {}
-        }
-    }
-
-    /// Traz a próxima leva quando a arena esvazia e recomeça depois de uma derrota.
-    fn keep_going(&mut self) {
-        let alive = self.world.player.alive();
-        if alive && !self.world.enemies.is_empty() {
-            self.waiting = 0;
-            return;
-        }
-        self.waiting += 1;
-        if !alive && self.waiting >= RESTART {
-            *self = Session::arena(self.world.data.clone());
-        } else if alive && self.waiting >= NEXT_WAVE {
-            self.next_wave();
-        }
-    }
-
-    fn next_wave(&mut self) {
-        self.waiting = 0;
-        self.wave += 1;
-        // Longe do jogador, para ninguém nascer em cima dele.
-        let mut spots = [
-            vec2(264.0, 96.0),
-            vec2(56.0, 48.0),
-            vec2(264.0, 48.0),
-            vec2(56.0, 136.0),
-            vec2(264.0, 136.0),
-        ];
-        let player = self.world.player.pos;
-        spots.sort_by(|a, b| (*b - player).length().total_cmp(&(*a - player).length()));
-        for spot in spots.into_iter().take(self.wave.min(MAX_SLIMES)) {
-            self.world.spawn(EnemyKind::Slime, spot);
+            Event::LevelUp(level) => {
+                self.toast(format!("Nível {level}! Você tem pontos no inventário"));
+                self.save_due = true;
+            }
+            Event::SwordLevel { id, level } => {
+                let name = &self.world.data.sword(id).name;
+                let text = if self.world.player.mastered(id) {
+                    format!("{name} dominada! {} é sua", texts.sword(id).technique)
+                } else {
+                    format!("{name} subiu ao nível {level}")
+                };
+                self.toast(text);
+            }
+            Event::SwordFound(id) => {
+                let name = self.world.data.sword(id).name.clone();
+                self.toast(format!("Você encontrou {name}"));
+                self.save_due = true;
+            }
+            Event::Rested => {
+                self.toast("Você descansou. Os monstros voltaram");
+                self.save_due = true;
+            }
+            Event::Respawned => {
+                self.fx.clear();
+                self.flash.clear();
+            }
+            Event::Talk(0) if self.world.player.owned.is_empty() => {
+                self.moment = Some(Moment::Offer);
+            }
+            Event::Talk(who) => {
+                self.moment = Some(Moment::Say(texts.speech(who, self.talks).into()));
+                self.talks += 1;
+            }
+            Event::ChestClosed => self.moment = Some(Moment::Say(texts.chest_closed.clone())),
+            Event::StoneRefused => self.moment = Some(Moment::Say(texts.stone_refused.clone())),
+            Event::ArenaLocked => {
+                self.toast("A saída se fechou");
+                self.shake = SHAKE;
+            }
+            Event::BossPhase(_) => {
+                self.toast("Bragar bate no chão com fúria");
+                self.shake = SHAKE;
+            }
+            Event::BossDefeated => {
+                self.victory_in = Some(VICTORY_WAIT);
+                self.save_due = true;
+            }
+            Event::Swung(_) | Event::Transition { .. } | Event::Technique(_) | Event::Died => {}
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use laminas_core::data::EnemyKind;
+    use laminas_core::data::{ClassId, SwordId};
     use laminas_core::enemy::EnemyState;
     use laminas_core::input::Input;
     use laminas_core::math::{Dir8, vec2};
-    use laminas_core::player::{Action, Move};
+    use laminas_core::player::Action;
 
     use super::*;
 
-    fn session() -> Session {
-        Session::arena(crate::load_data(&crate::root()).unwrap())
+    fn session() -> (Session, Texts) {
+        let root = crate::root();
+        let data = crate::load_data(&root).unwrap();
+        let mut world = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
+        world.player.facing = Dir8::Right;
+        let pos = world.player.pos + vec2(18.0, 0.0);
+        world.spawn(EnemyKind::Slime, pos);
+        world.enemies[0].state = EnemyState::Recover { left: 1000 };
+        (Session::new(world), crate::load_texts(&root).unwrap())
     }
 
     fn light() -> Input {
@@ -170,30 +273,25 @@ mod tests {
 
     #[test]
     fn a_hit_freezes_three_steps_without_losing_the_next_command() {
-        let mut s = session();
-        s.world.enemies.clear();
-        s.world.player.facing = Dir8::Right;
-        let pos = s.world.player.pos + vec2(18.0, 0.0);
-        s.world.spawn(EnemyKind::Slime, pos);
-        s.world.enemies[0].state = EnemyState::Recover { left: 1000 };
-
+        let (mut s, texts) = session();
         let mut latch = Latch::default();
         latch.read(light());
         while s.world.enemies[0].hp == 30.0 {
-            s.tick(&mut latch);
+            s.tick(&mut latch, &texts);
             latch.read(Input::default());
         }
+        assert_eq!(s.sounds, [Sfx::Swing, Sfx::Hit]);
         let Action::Attack(at_hit) = s.world.player.action.clone() else {
             panic!("sem golpe")
         };
         latch.read(light());
         latch.read(Input::default());
         for _ in 0..3 {
-            s.tick(&mut latch);
+            s.tick(&mut latch, &texts);
             assert_eq!(s.world.player.action, Action::Attack(at_hit.clone()));
         }
         for _ in 0..18 {
-            s.tick(&mut latch);
+            s.tick(&mut latch, &texts);
         }
         let Action::Attack(next) = &s.world.player.action else {
             panic!("perdeu o comando")
@@ -202,37 +300,53 @@ mod tests {
     }
 
     #[test]
-    fn a_cleared_arena_brings_more_slimes() {
-        let mut s = session();
-        assert_eq!(s.world.enemies.len(), 1);
-        for expected in [2, 3, 3] {
-            s.world.enemies.clear();
-            for _ in 0..120 {
-                s.tick(&mut Latch::default());
-            }
-            assert_eq!(s.world.enemies.len(), expected);
+    fn only_heavy_hits_shake_the_screen() {
+        for (heavy, shakes) in [(false, false), (true, true)] {
+            let (mut s, texts) = session();
+            let hit = Event::Hit {
+                id: 0,
+                pos: Vec2::ZERO,
+                amount: 5,
+                heavy,
+                crit: false,
+            };
+            s.react(hit, &texts);
+            assert_eq!(s.shake > 0, shakes);
         }
     }
 
     #[test]
-    fn dying_starts_the_arena_over() {
-        let mut s = session();
-        s.world.player.hp = 1.0;
-        s.world.player.pos = s.world.enemies[0].pos + vec2(-40.0, 0.0);
-        for _ in 0..600 {
-            s.tick(&mut Latch::default());
-            if !s.world.player.alive() {
-                break;
-            }
+    fn important_moments_ask_to_be_saved() {
+        for event in [
+            Event::Rested,
+            Event::LevelUp(2),
+            Event::SwordFound(SwordId::LuaPartida),
+            Event::BossDefeated,
+        ] {
+            let (mut s, texts) = session();
+            s.react(event.clone(), &texts);
+            assert!(s.save_due, "{event:?}");
         }
-        assert!(
-            !s.world.player.alive(),
-            "o slime deveria ter vencido um jogador parado"
-        );
-        for _ in 0..125 {
-            s.tick(&mut Latch::default());
+    }
+
+    #[test]
+    fn beating_bragar_leads_to_the_final_screen() {
+        let (mut s, texts) = session();
+        s.react(Event::BossDefeated, &texts);
+        for _ in 0..VICTORY_WAIT {
+            assert_eq!(s.moment, None);
+            s.tick(&mut Latch::default(), &texts);
         }
-        assert_eq!(s.world.player.hp, 100.0);
-        assert_eq!(s.world.enemies.len(), 1);
+        assert_eq!(s.moment, Some(Moment::Victory));
+    }
+
+    #[test]
+    fn the_smith_offers_a_sword_only_to_who_has_none() {
+        let (mut s, texts) = session();
+        s.react(Event::Talk(0), &texts);
+        assert!(matches!(s.moment, Some(Moment::Say(_))));
+        s.world.player.owned.clear();
+        s.react(Event::Talk(0), &texts);
+        assert_eq!(s.moment, Some(Moment::Offer));
     }
 }

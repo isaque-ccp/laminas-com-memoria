@@ -1,20 +1,29 @@
-//! Cria as imagens iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
+//! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
+mod creatures;
+mod font;
+mod sounds;
 mod sprites;
+mod world;
 
 use std::path::Path;
 use std::process::ExitCode;
 use std::{fs, io};
 
 fn main() -> ExitCode {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/sprites");
-    for (name, sheet) in sprites::all() {
-        let path = dir.join(format!("{name}.png"));
-        match write_if_missing(&path, &sheet.png()) {
-            Ok(true) => println!("criada    {name}.png"),
-            Ok(false) => println!("mantida   {name}.png (já existia)"),
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let images = sprites::all()
+        .into_iter()
+        .map(|(name, sheet)| (format!("sprites/{name}.png"), sheet.png()));
+    let sounds = sounds::all()
+        .into_iter()
+        .map(|(name, samples)| (format!("sounds/{name}.wav"), sounds::wav(&samples)));
+    for (name, bytes) in images.chain(sounds) {
+        match write_if_missing(&assets.join(&name), &bytes) {
+            Ok(true) => println!("criado    {name}"),
+            Ok(false) => println!("mantido   {name} (já existia)"),
             Err(e) => {
-                eprintln!("não consegui gravar {}: {e}", path.display());
+                eprintln!("não consegui gravar {name}: {e}");
                 return ExitCode::FAILURE;
             }
         }

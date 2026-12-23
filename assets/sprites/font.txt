@@ -1,0 +1,7 @@
+ABCDEFGHIJKLMNOP
+QRSTUVWXYZabcdef
+ghijklmnopqrstuv
+wxyz0123456789.,
+!?:;-–'"()/+%×…←
+→↑↓ÁÀÂÃÉÊÍÓÔÕÚÇá
+àâãéêíóôõúç
