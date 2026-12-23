@@ -186,7 +186,7 @@ impl Screen {
             Action::Free if player.walking => 1 + session.clock / 7 % 4,
             Action::Free => 0,
             Action::Charge { .. } => 5,
-            Action::Guard { .. } => 7,
+            Action::Guard { .. } | Action::Thorns { .. } => 7,
             Action::Attack(a) if a.phase() == Phase::Windup => 5,
             Action::Attack(_) => 6,
             Action::Dodge { t, .. } => {
@@ -363,10 +363,17 @@ fn sword_angle(player: &Player) -> Option<f32> {
         Action::Attack(a) => {
             let swing = ((a.t as f32 / a.total as f32 - 0.25) / 0.3).clamp(0.0, 1.0);
             let angle = from + (to - from) * swing;
-            Some(facing + if a.mv == Move::Light(2) { -angle } else { angle })
+            Some(
+                facing
+                    + if a.mv == Move::Light(2) {
+                        -angle
+                    } else {
+                        angle
+                    },
+            )
         }
         Action::Charge { .. } => Some(facing + from),
-        Action::Guard { .. } => Some(facing - 0.4 * PI),
+        Action::Guard { .. } | Action::Thorns { .. } => Some(facing - 0.4 * PI),
         Action::Free => Some(match view_of(player.facing) {
             (1, true) => 0.75 * PI,
             (2, _) => -0.25 * PI,

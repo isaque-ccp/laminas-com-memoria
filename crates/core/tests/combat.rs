@@ -148,7 +148,7 @@ fn mashing_chains_the_combo_and_the_third_hit_is_stronger() {
     for step in 0..72 {
         events.extend(w.step(if step % 6 == 0 { &LIGHT } else { &NONE }));
     }
-    assert_eq!(hits(&events), [10, 10, 15, 10]);
+    assert_eq!(hits(&events), [10, 10, 16, 11]);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn a_combo_started_at_the_edge_of_the_reach_keeps_connecting() {
     for step in 0..54 {
         events.extend(w.step(if step % 6 == 0 { &LIGHT } else { &NONE }));
     }
-    assert_eq!(hits(&events), [10, 10, 15]);
+    assert_eq!(hits(&events), [10, 10, 16]);
 }
 
 #[test]
@@ -171,7 +171,7 @@ fn a_pause_starts_the_combo_over() {
         events.extend(w.step(&LIGHT));
         events.extend(run(&mut w, NONE, 40));
     }
-    assert_eq!(hits(&events), [10, 10, 10]);
+    assert_eq!(hits(&events), [10, 10, 11]);
 }
 
 #[test]
@@ -224,7 +224,7 @@ fn three_light_hits_defeat_a_slime() {
     for step in 0..54 {
         events.extend(w.step(if step % 6 == 0 { &LIGHT } else { &NONE }));
     }
-    assert_eq!(hits(&events), [10, 10, 15]);
+    assert_eq!(hits(&events), [10, 10, 16]);
     assert!(w.enemies.is_empty());
     assert_eq!(
         events

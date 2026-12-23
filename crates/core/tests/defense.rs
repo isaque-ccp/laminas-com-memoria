@@ -1,7 +1,7 @@
 mod common;
 
 use common::*;
-use laminas_core::data::{EnemyKind, SwordId};
+use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::math::vec2;
 use laminas_core::player::Action;
@@ -102,9 +102,9 @@ fn light_and_heavy_hits_wear_down_posture() {
 
 #[test]
 fn a_broken_posture_stuns_for_90_steps_and_hurts_more() {
-    let mut w = arena(SwordId::VentoRaso);
+    let mut w = arena_with(ClassId::Knight, SwordId::VentoRaso);
     dummy_of(&mut w, EnemyKind::Skeleton, vec2(16.0, 0.0));
-    w.enemies[0].posture = 5.0;
+    w.enemies[0].posture = 80.0;
     let mut events = Vec::new();
     while !matches!(w.enemies[0].state, EnemyState::Stunned { .. }) {
         events = w.step(&LIGHT);

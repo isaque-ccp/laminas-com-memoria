@@ -31,6 +31,11 @@ impl Map {
         self.solid[y as usize * self.w + x as usize]
     }
 
+    /// Se o bloco sob um ponto do mundo é sólido.
+    pub fn solid_at(&self, p: Vec2) -> bool {
+        self.solid((p.x / TILE).floor() as i32, (p.y / TILE).floor() as i32)
+    }
+
     pub fn center(&self) -> Vec2 {
         vec2(self.w as f32 * TILE / 2.0, self.h as f32 * TILE / 2.0)
     }

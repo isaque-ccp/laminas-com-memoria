@@ -86,7 +86,7 @@ fn the_katana_transition_is_always_critical() {
             e,
             Event::Hit {
                 crit: true,
-                amount: 24,
+                amount: 25,
                 ..
             }
         )),

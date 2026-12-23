@@ -1,5 +1,5 @@
 use crate::combat::{PostureHit, Push};
-use crate::data::{EnemyDef, EnemyKind};
+use crate::data::{EnemyDef, EnemyKind, SwordId};
 use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
@@ -41,6 +41,8 @@ pub struct Enemy {
     /// Para onde olha e ataca.
     pub dir: Vec2,
     pub(crate) push: Push,
+    /// As espadas que já o acertaram, para dividirem a experiência.
+    pub(crate) hit_by: Vec<SwordId>,
     /// Se o ataque atual já foi recebido ou defendido.
     pub(crate) landed: bool,
     /// Passos que faltam para a postura voltar.
@@ -58,6 +60,7 @@ impl Enemy {
             state: EnemyState::Idle,
             dir: vec2(0.0, 1.0),
             push: Push::default(),
+            hit_by: Vec::new(),
             landed: false,
             posture_wait: 0,
         }
