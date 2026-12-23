@@ -92,6 +92,20 @@ pub struct EnemyDef {
     pub damage: f32,
     pub posture: f32,
     pub xp: u32,
+    /// Raio do corpo, em pixels.
+    pub size: f32,
+    /// Pixels por segundo.
+    pub speed: f32,
+    /// Distância em que percebe o jogador.
+    pub sight: f32,
+    /// Distância em que prepara o ataque.
+    pub range: f32,
+    pub windup_s: f32,
+    pub lunge_s: f32,
+    /// Quanto avança durante o ataque.
+    pub lunge: f32,
+    /// Pausa depois do ataque.
+    pub rest_s: f32,
 }
 
 /// Os números do jogo, com exatamente uma entrada para cada espada, classe e inimigo.

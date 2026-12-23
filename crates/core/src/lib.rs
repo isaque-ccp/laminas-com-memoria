@@ -1,6 +1,8 @@
 //! Regras do jogo, sem tela, relógio ou arquivos.
 
+pub mod combat;
 pub mod data;
+pub mod enemy;
 pub mod input;
 pub mod map;
 pub mod math;
