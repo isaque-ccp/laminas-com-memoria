@@ -1,0 +1,102 @@
+# Os golpes de cada espada e as técnicas, na praça da vila.
+menu confirma
+menu confirma
+menu confirma
+lugar 51 104
+2
+1 usa
+menu confirma
+menu confirma
+lugar 55 111
+tudo
+menu volta
+2 direita
+1 leve
+8
+foto 01-katana
+10
+1 leve
+9
+foto 02-katana-volta
+20
+34 pesado
+foto 03-brilho
+10
+foto 04-critico
+30
+1 tecnica
+10
+foto 05-passo-cortante
+40
+menu inventario
+menu baixo
+menu esquerda
+menu volta
+2 direita
+1 leve
+16
+foto 06-montante
+40
+1 pesado
+26
+foto 07-montante-pesado
+60
+1 tecnica
+18
+foto 08-tremor
+40
+menu inventario
+menu baixo
+menu baixo
+menu esquerda
+menu volta
+2 direita
+1 leve
+6
+foto 09-rapieira
+20
+1 pesado
+11
+foto 10-rapieira-pesado
+40
+1 tecnica
+15
+foto 11-mil-pontos
+60
+menu inventario
+menu baixo
+menu baixo
+menu baixo
+menu esquerda
+menu volta
+tudo
+2 direita
+1 tecnica
+18
+foto 12-crescente
+40
+menu inventario
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu esquerda
+menu volta
+1 tecnica
+25
+foto 13-roseira
+60
+menu inventario
+menu cima
+menu cima
+menu cima
+menu cima
+menu esquerda
+menu volta
+2 direita
+1 tecnica
+14
+foto 14-investida
+40
+10 defesa
+foto 15-bloqueio

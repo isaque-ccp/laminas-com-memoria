@@ -1,0 +1,11 @@
+[package]
+name = "laminas-com-memoria"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+laminas-core = { path = "../core" }
+macroquad = { version = "0.4", features = ["audio"] }
+gilrs = "0.11"
+ron = "0.12"
+serde = { version = "1", features = ["derive"] }

@@ -134,14 +134,14 @@ Um mapa contínuo de 160×120 blocos, sem telas de carregamento e sem portões: 
 |---|---|---|---|
 | Slime | Floresta | Pula em linha reta. Ensina a esquivar. | 30 / 8 / 20 / 12 |
 | Lobo | Floresta | Rodeia o jogador e dá o bote. Ataca um por vez. | 45 / 14 / 35 / 22 |
-| Esqueleto guerreiro | Ruínas | Bloqueia golpes leves. Pede golpe pesado ou aparo. | 110 / 24 / 80 / 55 |
-| Duelista do cemitério | Floresta | Esqueleto mais forte, de katana. Aparece uma vez. | 220 / 22 / 120 / 150 |
+| Esqueleto guerreiro | Ruínas | Bloqueia golpes leves. Pede golpe pesado ou aparo. | 125 / 24 / 80 / 55 |
+| Duelista do cemitério | Floresta | Esqueleto mais forte, de katana. Aparece uma vez. | 260 / 22 / 120 / 150 |
 
 No máximo dois inimigos atacam ao mesmo tempo. Quem perde o jogador de vista volta ao seu lugar.
 
 ### Mestre Bragar
 
-Vida 700, dano 30, postura 250, nível recomendado 7. A luta começa ao entrar na arena, e a saída fecha até alguém vencer.
+Vida 850, dano 30, postura 250, nível recomendado 7. A luta começa ao entrar na arena, e a saída fecha até alguém vencer.
 
 - **Fase 1:** três golpes lentos de montante, bloqueio e investida.
 - **Fase 2, com metade da vida:** ganha o Tremor e emenda investidas. Há uma pausa clara depois de cada sequência.

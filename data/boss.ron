@@ -1,0 +1,22 @@
+// Mestre Bragar. Tempos em segundos, distâncias em pixels. O dano e a vida ficam em enemies.ron.
+(
+    // Parte da vida em que começa a segunda fase.
+    phase_two_at: 0.5,
+    // Três golpes: aviso de cada um, duração, avanço e alcance além do corpo.
+    slash_windups: (0.65, 0.62, 0.62),
+    slash_s: 0.20,
+    slash_lunge: 26,
+    slash_reach: 12,
+    guard_s: 0.90,
+    charge_windup_s: 0.70,
+    charge_s: 0.42,
+    charge_lunge: 130,
+    tremor_windup_s: 0.80,
+    tremor_radius: 58,
+    // O salto da segunda fase: aviso, tempo no ar e alcance da queda.
+    leap_windup_s: 0.75,
+    leap_s: 0.55,
+    leap_radius: 46,
+    // Pausa depois de cada sequência, na primeira e na segunda fase.
+    rest_s: (1.40, 1.15),
+)

@@ -1,0 +1,210 @@
+//! Joga um roteiro gravado e salva fotos da tela, para conferir o jogo sem jogar.
+
+use std::path::PathBuf;
+
+use laminas_core::data::EnemyKind;
+use laminas_core::input::Input;
+
+use crate::screens::MenuAction;
+
+/// Uma linha do roteiro.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cue {
+    /// Repete os comandos por alguns passos. Toques valem só no primeiro.
+    Steps(u32, Input),
+    Photo(String),
+    Menu(MenuAction),
+    /// Leva o jogador a um bloco do mapa.
+    Place(i32, i32),
+    /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
+    Everything,
+    /// Põe na mão a espada de número 1 a 6 e enche o que ela guarda.
+    Sword(usize),
+    /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
+    Foe {
+        x: i32,
+        y: i32,
+        strikes: bool,
+    },
+    /// Cria um inimigo avisando o ataque especial. Bragar usa o corpo que já está na arena.
+    Special {
+        kind: EnemyKind,
+        x: i32,
+        y: i32,
+    },
+    /// Cria um esqueleto com a postura quebrada.
+    Broken {
+        x: i32,
+        y: i32,
+    },
+    /// Mostra a tela final.
+    Finish,
+    /// Joga em tempo real por alguns segundos e mede os quadros.
+    Measure(u32),
+}
+
+/// Pasta das fotos e roteiro, vindos da linha de comando.
+pub struct Capture {
+    pub dir: PathBuf,
+    pub cues: Vec<Cue>,
+}
+
+impl Capture {
+    /// Lê `--captura <pasta> --roteiro <arquivo>`. Sem `--captura`, o jogo abre normalmente.
+    pub fn from_args(args: &[String]) -> Result<Option<Capture>, String> {
+        let value = |flag: &str| {
+            let at = args.iter().position(|a| a == flag)?;
+            args.get(at + 1).cloned()
+        };
+        let Some(dir) = value("--captura") else {
+            return Ok(None);
+        };
+        let script = value("--roteiro").ok_or("--captura precisa de --roteiro <arquivo>")?;
+        let text = std::fs::read_to_string(&script).map_err(|e| format!("{script}: {e}"))?;
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
+        Ok(Some(Capture {
+            dir: dir.into(),
+            cues: parse(&text)?,
+        }))
+    }
+}
+
+pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
+    let mut cues = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let mut words = line.split('#').next().unwrap_or("").split_whitespace();
+        let Some(first) = words.next() else { continue };
+        let fail = |what: &str| format!("roteiro, linha {}: {what}", i + 1);
+        let mut word = |what: &str| words.next().ok_or_else(|| fail(&format!("falta {what}")));
+        let number = |text: &str| {
+            text.parse::<i32>()
+                .map_err(|_| fail(&format!("\"{text}\" não é um número")))
+        };
+        let special = match first {
+            "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
+            "tudo" => Some(Cue::Everything),
+            "espada" => match number(word("o número da espada")?)? {
+                n @ 1..=6 => Some(Cue::Sword(n as usize - 1)),
+                _ => return Err(fail("as espadas vão de 1 a 6")),
+            },
+            "alvo" | "ataque" => Some(Cue::Foe {
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+                strikes: first == "ataque",
+            }),
+            "especial" => Some(Cue::Special {
+                kind: match word("o inimigo")? {
+                    "slime" => EnemyKind::Slime,
+                    "lobo" => EnemyKind::Wolf,
+                    "esqueleto" => EnemyKind::Skeleton,
+                    "duelista" => EnemyKind::Duelist,
+                    "bragar" => EnemyKind::Bragar,
+                    other => return Err(fail(&format!("não conheço o inimigo \"{other}\""))),
+                },
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+            }),
+            "quebrado" => Some(Cue::Broken {
+                x: number(word("a distância para o lado")?)?,
+                y: number(word("a distância para baixo")?)?,
+            }),
+            "vitoria" => Some(Cue::Finish),
+            "lugar" => Some(Cue::Place(
+                number(word("a coluna")?)?,
+                number(word("a linha")?)?,
+            )),
+            "medir" => Some(Cue::Measure(number(word("a duração")?)?.unsigned_abs())),
+            "menu" => Some(Cue::Menu(match word("o comando")? {
+                "cima" => MenuAction::Up,
+                "baixo" => MenuAction::Down,
+                "esquerda" => MenuAction::Left,
+                "direita" => MenuAction::Right,
+                "confirma" => MenuAction::Confirm,
+                "volta" => MenuAction::Back,
+                "inventario" => MenuAction::Inventory,
+                "pausa" => MenuAction::Pause,
+                other => return Err(fail(&format!("não conheço \"{other}\""))),
+            })),
+            _ => None,
+        };
+        if let Some(cue) = special {
+            cues.push(cue);
+            continue;
+        }
+        let steps = first
+            .parse()
+            .map_err(|_| fail(&format!("\"{first}\" não é um número")))?;
+        let mut input = Input::default();
+        for word in words {
+            match word {
+                "direita" => input.mv.x = 1.0,
+                "esquerda" => input.mv.x = -1.0,
+                "baixo" => input.mv.y = 1.0,
+                "cima" => input.mv.y = -1.0,
+                "leve" => input.light = true,
+                "pesado" => input.heavy = true,
+                "esquiva" => input.dodge = true,
+                "defesa" => input.guard = true,
+                "tecnica" => input.technique = true,
+                "troca" => input.swap = true,
+                "usa" => input.interact = true,
+                _ => return Err(fail(&format!("não conheço \"{word}\""))),
+            }
+        }
+        cues.push(Cue::Steps(steps, input));
+    }
+    Ok(cues)
+}
+
+#[cfg(test)]
+mod tests {
+    use laminas_core::math::vec2;
+
+    use super::*;
+
+    #[test]
+    fn a_script_becomes_steps_and_photos() {
+        let script = "# comentário\n2 direita baixo\n1 leve\nfoto golpe\n3\n";
+        let actions = parse(script).unwrap();
+        assert_eq!(actions.len(), 4);
+        let Cue::Steps(2, walk) = &actions[0] else {
+            panic!("{:?}", actions[0])
+        };
+        assert_eq!(walk.mv, vec2(1.0, 1.0));
+        assert!(matches!(&actions[1], Cue::Steps(1, i) if i.light));
+        assert_eq!(actions[2], Cue::Photo("golpe".into()));
+        assert_eq!(actions[3], Cue::Steps(3, Default::default()));
+    }
+
+    #[test]
+    fn a_script_can_use_menus_and_move_around() {
+        let cues = parse("menu confirma\nlugar 12 40\ntudo\nmedir 5").unwrap();
+        let expected = [
+            Cue::Menu(MenuAction::Confirm),
+            Cue::Place(12, 40),
+            Cue::Everything,
+            Cue::Measure(5),
+        ];
+        assert_eq!(cues, expected);
+        let foe = Cue::Foe {
+            x: -20,
+            y: 4,
+            strikes: true,
+        };
+        let cues = parse("espada 6\nataque -20 4").unwrap();
+        assert_eq!(cues, [Cue::Sword(5), foe]);
+        assert!(parse("espada 7").is_err());
+        assert!(parse("especial gato 1 1").is_err());
+        assert_eq!(
+            parse("quebrado 20 0").unwrap(),
+            [Cue::Broken { x: 20, y: 0 }]
+        );
+        assert!(parse("lugar 12").unwrap_err().contains("falta a linha"));
+    }
+
+    #[test]
+    fn an_unknown_word_is_reported_with_its_line() {
+        let err = parse("1 leve\n4 pular\n").unwrap_err();
+        assert!(err.contains("linha 2") && err.contains("pular"), "{err}");
+    }
+}

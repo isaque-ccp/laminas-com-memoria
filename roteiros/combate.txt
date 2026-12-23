@@ -1,0 +1,198 @@
+# Esquiva perfeita, golpes finais, combos com o pesado e ataques especiais.
+menu confirma
+menu confirma
+menu confirma
+lugar 51 104
+2
+1 usa
+menu confirma
+menu confirma
+menu confirma
+lugar 53 111
+tudo
+menu volta
+2 direita
+# Esquiva perfeita
+espada 1
+ataque 12 0
+1 cima esquiva
+9
+foto 01-esquiva-perfeita
+24
+foto 02-fio-na-lamina
+90
+# Golpes finais
+espada 1
+lugar 53 111
+2 direita
+quebrado 30 0
+2
+foto 03-dica
+1 pesado
+16
+foto 04-ultima-carta
+60
+espada 2
+lugar 53 111
+2 direita
+quebrado 26 0
+alvo 40 24
+1 pesado
+18
+foto 05-queda-do-muro
+60
+espada 3
+lugar 53 111
+2 direita
+quebrado 26 0
+alvo 40 24
+1 pesado
+24
+foto 06-arremate
+60
+espada 5
+lugar 53 111
+2 direita
+quebrado 26 0
+1 pesado
+18
+foto 07-coroa
+60
+espada 6
+lugar 53 111
+2 direita
+quebrado 26 0
+1 pesado
+18
+foto 08-palavra
+60
+espada 4
+lugar 53 111
+2 direita
+quebrado 26 0
+1 pesado
+18
+foto 08b-eclipse
+60
+# Pesado depois de um e de dois golpes leves
+espada 1
+lugar 53 111
+2 direita
+alvo 20 0
+1 leve
+14
+1 pesado
+11
+foto 09-saque
+40
+espada 1
+alvo 20 0
+1 leve
+14
+1 leve
+16
+1 pesado
+16
+foto 10-giro
+50
+espada 2
+lugar 53 111
+2 direita
+1 leve
+26
+1 pesado
+18
+foto 11-ombrada
+60
+espada 2
+1 leve
+26
+1 leve
+28
+1 pesado
+20
+foto 12-salto-no-ar
+9
+foto 13-salto
+60
+espada 3
+lugar 53 111
+2 direita
+alvo 30 0
+1 leve
+12
+1 pesado
+12
+foto 14-recuo
+50
+espada 3
+lugar 53 111
+2 direita
+alvo 22 0
+1 leve
+12
+1 leve
+14
+1 pesado
+18
+foto 15-trinca
+60
+# Ataques especiais
+espada 2
+lugar 53 111
+2 direita
+especial slime 50 0
+12
+foto 16-aviso-especial
+36
+foto 17-salto-do-slime
+50
+espada 2
+lugar 53 111
+2 direita
+especial lobo 50 0
+14
+foto 17b-aviso-do-lobo
+24
+foto 17c-bote-do-lobo
+60
+espada 2
+lugar 53 111
+2 direita
+especial esqueleto 30 0
+30
+foto 18-aviso-do-giro
+22
+foto 19-giro-do-esqueleto
+60
+espada 3
+lugar 53 111
+2 direita
+especial duelista 90 0
+52
+foto 20-crescente-do-duelista
+60
+espada 3
+lugar 53 111
+2 direita
+especial duelista 90 0
+61
+1 defesa
+9
+foto 21-devolvido
+60
+# Bragar salta na segunda fase, e a pausa lembra os golpes
+espada 2
+lugar 122 16
+4
+especial bragar 80 0
+60
+foto 22-salto-do-bragar
+19
+foto 23-queda-do-bragar
+menu pausa
+foto 24-pausa
+menu volta
+espada 5
+menu pausa
+foto 25-pausa-espinho
