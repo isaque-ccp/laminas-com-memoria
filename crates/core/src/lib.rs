@@ -2,4 +2,7 @@
 
 pub mod data;
 pub mod input;
+pub mod map;
 pub mod math;
+pub mod player;
+pub mod world;

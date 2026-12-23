@@ -69,24 +69,18 @@ fn enemies_have_the_designed_numbers() {
 #[test]
 fn a_missing_sword_is_reported_by_name() {
     let without = SWORDS.replace("id: Agulha", "id: VentoRaso");
-    let err = GameData::parse(&without, CLASSES, ENEMIES)
-        .err()
-        .expect("deveria falhar");
+    let err = GameData::parse(&without, CLASSES, ENEMIES).expect_err("deveria falhar");
     assert!(err.contains("VentoRaso"), "deve citar a repetida: {err}");
 
     let start = SWORDS.find("(id: Agulha").expect("Agulha nos dados");
     let end = start + SWORDS[start..].find("),").expect("fim da entrada") + 2;
     let removed = format!("{}{}", &SWORDS[..start], &SWORDS[end..]);
-    let err = GameData::parse(&removed, CLASSES, ENEMIES)
-        .err()
-        .expect("deveria falhar");
+    let err = GameData::parse(&removed, CLASSES, ENEMIES).expect_err("deveria falhar");
     assert!(err.contains("Agulha"), "deve citar a que falta: {err}");
 }
 
 #[test]
 fn a_broken_file_is_reported_by_file_name() {
-    let err = GameData::parse(SWORDS, "[(id: Ronin", ENEMIES)
-        .err()
-        .expect("deveria falhar");
+    let err = GameData::parse(SWORDS, "[(id: Ronin", ENEMIES).expect_err("deveria falhar");
     assert!(err.contains("classes.ron"), "{err}");
 }
