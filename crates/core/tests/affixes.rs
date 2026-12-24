@@ -297,18 +297,19 @@ fn a_transition_uses_the_keen_of_the_weapon_coming_in() {
 }
 
 #[test]
-fn softening_and_cheaper_dodges_never_go_below_zero() {
+fn softening_and_cheaper_dodges_stop_at_their_limits() {
     let mut w = armed_with(SwordId::VentoRaso, Some((AffixKind::Guard, 90)));
     w.player.bonus.shield = 0.9;
     w.player.hp = 50.0;
     striking_skeleton(&mut w, 1.0, 1);
     run(&mut w, NONE, 3);
-    assert_eq!(w.player.hp, 50.0);
+    // Metade dos 24 do esqueleto.
+    assert_eq!(w.player.hp, 38.0);
 
     let mut w = armed_with(SwordId::VentoRaso, Some((AffixKind::Light, 90)));
     w.player.bonus.light = 0.9;
     w.player.stamina = 50.0;
     w.step(&DODGE_RIGHT);
-    // Só o que o fôlego recupera em um passo, sem nada de volta pela esquiva.
-    assert!((w.player.stamina - (50.0 + 35.0 / 60.0)).abs() < 0.001);
+    // 40% dos 20 da esquiva, mais o que o fôlego recupera em um passo.
+    assert!((w.player.stamina - (50.0 + 35.0 / 60.0 - 8.0)).abs() < 0.001);
 }

@@ -4,11 +4,16 @@ mod common;
 
 use common::*;
 use laminas_core::blades::EDGE;
+use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, SwordId};
+use laminas_core::enemy::EnemyState;
+use laminas_core::gear::{Affix, AffixKind, Effect, Family, Slot};
 use laminas_core::input::Input;
 use laminas_core::lands::Realm;
-use laminas_core::math::vec2;
+use laminas_core::loot::{CharmKind, Rarity};
+use laminas_core::math::{Dir8, vec2};
 use laminas_core::player::{Action, Move};
+use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 const SECONDS: u32 = 30;
@@ -182,5 +187,107 @@ fn repeating_one_combo_never_beats_playing_the_sword_well() {
             assert!(same < well * 1.15, "{id:?} com {lights}");
             assert!(same > well * 0.5, "{id:?} com {lights} não vale nada");
         }
+    }
+}
+
+/// O maior valor que um status alcança fora das espadas, ou `None` se ele não sai nesta peça.
+fn top(w: &World, kind: AffixKind, item: Item) -> Option<Affix> {
+    let (def, fits) = match item.slot() {
+        Some(slot) => {
+            let def = &w.data.loot.wear.affixes[kind as usize];
+            (def.tiers, def.slots.contains(&slot))
+        }
+        None => (w.data.loot.affixes[kind as usize].tiers, true),
+    };
+    let value = def[4].1;
+    fits.then_some(Affix {
+        kind,
+        tier: 5,
+        value,
+    })
+}
+
+/// Guarda e veste uma celestial só com o que dá dano.
+fn don_best(w: &mut World, item: Item, effect: Option<Effect>) {
+    let mut gear = w.roll_gear(item, Rarity::Celestial);
+    let kinds = [AffixKind::Edge, AffixKind::Keen].into_iter();
+    gear.affixes = kinds.filter_map(|kind| top(w, kind, item)).collect();
+    gear.effect = effect;
+    let id = gear.id;
+    w.collect_gear(gear, &mut Vec::new());
+    if item.slot().is_some() {
+        assert!(w.wear(id));
+    } else {
+        assert!(w.player.equip_gear(0, id));
+    }
+}
+
+/// O dano médio de um golpe leve de verdade: o sem crítico, mais a parte que o crítico soma.
+fn mean_blow(w: &mut World, ready: fn(&mut World)) -> f32 {
+    dummy(w, vec2(14.0, 0.0));
+    let found = (0..40).map(|_| {
+        ready(w);
+        w.enemies[0].hp = 100_000_000.0;
+        w.enemies[0].state = EnemyState::Recover { left: 100_000 };
+        w.player.pos = w.map.center();
+        w.player.facing = Dir8::Right;
+        w.enemies[0].pos = w.player.pos + vec2(14.0, 0.0);
+        hits(&tap(w, LIGHT, 40))[0]
+    });
+    let plain = found.min().unwrap() as f32;
+    let sword = w.player.affix(AffixKind::Keen);
+    plain * (1.0 + w.player.bonus.keen + sword)
+}
+
+/// Deixa o efeito aceso antes de cada golpe.
+type Ready = fn(&mut World);
+
+#[test]
+fn the_best_gear_stays_under_the_ceiling() {
+    let sword = SwordId::VentoRaso;
+    let start = || {
+        let mut w = real_arena(sword);
+        // Com muita força, os arredondamentos somem.
+        w.player.strength = 10_000;
+        w
+    };
+    // O teto da etapa 1: a espada celestial, os bônus de dano e a Precisão.
+    let before = 1.25 * 1.48 * 1.09;
+    let bare = mean_blow(&mut start(), |_| {});
+
+    let best = |kind, effect| {
+        let mut w = start();
+        don_best(&mut w, Item::Weapon(sword), effect);
+        for slot in Slot::ALL {
+            if slot != Slot::Amulet {
+                don_best(&mut w, Item::Wear(slot, Family::Blood), None);
+            }
+        }
+        don_best(&mut w, Item::Amulet(kind), None);
+        w.flags.bragar = true;
+        assert!(w.choose_boon(Boon::AnvilArm));
+        w
+    };
+    let steady: [(Option<Effect>, Ready, f32); 3] = [
+        (None, |_| {}, 1.16),
+        (
+            Some(Effect::Harvest),
+            |w| w.player.relic.harvest = 240,
+            1.28,
+        ),
+        (
+            Some(Effect::LastThread),
+            |w| w.player.hp = w.player.max_hp * 0.2,
+            1.28,
+        ),
+    ];
+    for (effect, ready, most) in steady {
+        let found = CharmKind::ALL
+            .map(|kind| mean_blow(&mut best(kind, effect), ready) / bare)
+            .into_iter()
+            .fold(0.0, f32::max);
+        println!("{effect:?}: {} do teto da etapa 1", found / before);
+        assert!(found > before, "o melhor equipamento não valeu: {found}");
+        assert!(found <= before * most, "{effect:?}: {}", found / before);
     }
 }

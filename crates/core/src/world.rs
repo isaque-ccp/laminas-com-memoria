@@ -822,6 +822,7 @@ impl World {
         self.hold_rampart(&mut events);
         self.spread_out();
         self.bleed(&mut events);
+        self.charms_react(&mut events);
         self.relics_react(&mut events);
         self.reward(&mut events);
         self.watch_trial(&mut events);

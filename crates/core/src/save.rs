@@ -100,6 +100,9 @@ struct SaveFile {
     in_use: Vec<(SwordId, GearId)>,
     next_gear: GearId,
     ground: Vec<SavedDrop>,
+    /// A Segunda Chance já foi usada desde o último descanso.
+    #[serde(default)]
+    second_chance_used: bool,
 }
 
 pub fn to_text(world: &World) -> String {
@@ -158,6 +161,8 @@ pub fn to_text(world: &World) -> String {
                 })
             })
             .collect(),
+        // Quem fecha o jogo caído acorda ao abrir, e acordar a devolve.
+        second_chance_used: p.charmed.spent && p.alive(),
     };
     ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .expect("os dados do jogo sempre viram texto")
@@ -224,6 +229,8 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
     let bed = world.wake();
     world.player.revive(bed);
+    // Abrir o jogo não é descansar.
+    world.player.charmed.spent = file.second_chance_used;
     world.seen.look(bed);
     Ok(world)
 }

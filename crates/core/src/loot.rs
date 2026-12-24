@@ -262,6 +262,7 @@ impl Player {
         for boon in &self.boons {
             boon.add_to(&mut bonus);
         }
+        self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
         self.max_hp += self.bonus.hp - before.hp;
         if self.alive() {

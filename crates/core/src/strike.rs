@@ -103,6 +103,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             class_mult: class_mult
                 * (1.0 + bonus.damage + edge)
                 * player.edge(sword.id)
+                * attack.swap_power
                 * player.relic_power(),
             posture_broken: false,
             crit: attack.crit,

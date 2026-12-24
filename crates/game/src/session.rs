@@ -633,7 +633,13 @@ impl Session {
                     Effect::Echo => FxKind::Spark,
                     Effect::Ruin => FxKind::Quake { radius: RUIN_REACH },
                     Effect::Harvest | Effect::LastThread | Effect::Bastion => FxKind::Ring,
-                    _ => return,
+                    Effect::RedDrop | Effect::LiveStep | Effect::SteelBreath => FxKind::Ring,
+                    Effect::SharpSwap | Effect::ThickHide => FxKind::Spark,
+                    Effect::SecondChance => {
+                        // Fechar o jogo depois não a devolve.
+                        self.save_due = true;
+                        FxKind::Word("Segunda Chance!")
+                    }
                 };
                 self.show(kind, pos);
             }

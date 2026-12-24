@@ -194,7 +194,10 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
             Effect::Echo => Sfx::Burst,
             Effect::Ruin => Sfx::Shatter,
             Effect::Harvest | Effect::LastThread | Effect::Bastion => Sfx::Ready,
-            _ => return None,
+            Effect::RedDrop | Effect::LiveStep | Effect::SteelBreath => Sfx::Ready,
+            Effect::SharpSwap => Sfx::Burst,
+            Effect::ThickHide => Sfx::Block,
+            Effect::SecondChance => Sfx::Rise,
         },
         Event::Spat { .. }
         | Event::Breathed { .. }

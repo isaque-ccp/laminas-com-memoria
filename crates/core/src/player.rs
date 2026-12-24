@@ -1,10 +1,11 @@
 use crate::boon::Boon;
 use crate::branch::Branch;
+use crate::charmed::CharmedState;
 use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
 use crate::finish;
-use crate::gear::{AffixKind, Gear, GearId};
+use crate::gear::{AffixKind, Effect, Gear, GearId};
 use crate::input::Input;
 use crate::loot::Bonus;
 use crate::map::Map;
@@ -66,6 +67,9 @@ const LAST_LINK_POWER: f32 = 2.4;
 const HURT_S: f32 = 0.25;
 const HURT_SAFE_S: f32 = 0.75;
 const HURT_PUSH: f32 = 12.0;
+/// Até onde vão, somados, a redução de dano recebido e o desconto da esquiva.
+const MAX_SHIELD: f32 = 0.5;
+const MAX_LIGHT: f32 = 0.6;
 
 /// Metade do corpo do jogador que bate nas paredes.
 pub const PLAYER_HALF: Vec2 = vec2(5.0, 4.0);
@@ -150,6 +154,8 @@ pub struct AttackState {
     pub(crate) outfit: Option<Bonus>,
     /// O número deste ataque, para o Bastião valer em um só.
     pub(crate) stamp: Option<u32>,
+    /// Quanto a Troca Afiada multiplica este golpe, decidido quando ele começa.
+    pub(crate) swap_power: f32,
     /// Se o Eco já contou este golpe, e se o repete.
     pub(crate) echoing: Option<bool>,
     /// Quanto o jogador anda na preparação e no corte.
@@ -196,6 +202,7 @@ impl AttackState {
             impact_bonus: 1.0,
             outfit: None,
             stamp: None,
+            swap_power: 1.0,
             echoing: None,
             advance,
             queued: None,
@@ -472,6 +479,8 @@ pub struct Player {
     pub soul: Soul,
     /// E o que os efeitos das peças guardam.
     pub relic: RelicState,
+    /// E o que os do anel e do amuleto guardam.
+    pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
     /// Técnica fixada, se não for a da espada na mão.
     pub pinned: Option<TechniqueId>,
@@ -536,6 +545,7 @@ impl Player {
             impacts: 0,
             soul: Soul::default(),
             relic: RelicState::default(),
+            charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
             pinned: None,
             memories: Default::default(),
@@ -626,6 +636,7 @@ impl Player {
         self.clean_venom();
         self.soul = Soul::default();
         self.end_relic();
+        self.charmed = CharmedState::default();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -719,6 +730,7 @@ impl Player {
         self.since_hit = self.since_hit.saturating_add(1);
         self.focus = self.focus.saturating_sub(1);
         self.wear_relic();
+        self.wear_charms();
         self.transition_wait = self.transition_wait.saturating_sub(1);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, PLAYER_HALF, pushed);
@@ -772,6 +784,12 @@ impl Player {
         }
         self.transition_wait = ticks(TRANSITION_WAIT_S);
         self.begin(attack);
+        if self.swap_power() > 1.0 {
+            events.push(Event::Relic {
+                effect: Effect::SharpSwap,
+                pos: self.pos,
+            });
+        }
         events.push(Event::Transition { kind: sword.kind });
     }
 
@@ -823,7 +841,8 @@ impl Player {
 
     /// Com a Escama e a Leveza. Nunca devolve fôlego.
     fn dodge_cost(&self) -> f32 {
-        DODGE_COST * (1.0 - self.bonus.light - self.affix(AffixKind::Light)).max(0.0)
+        let off = self.bonus.light + self.affix(AffixKind::Light);
+        DODGE_COST * (1.0 - off.min(MAX_LIGHT))
     }
 
     fn start_light(&mut self, stick: Vec2, sword: &SwordDef, combo: u8) {
@@ -1107,6 +1126,9 @@ impl Player {
     /// peças.
     fn keen(&mut self, mut attack: AttackState) -> AttackState {
         attack.outfit = Some(self.bonus);
+        if attack.mv == Move::Transition {
+            attack.swap_power = self.swap_power();
+        }
         if !attack.crit {
             let chance = self.bonus.keen + self.affix_of(attack.sword, AffixKind::Keen);
             attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
@@ -1120,6 +1142,7 @@ impl Player {
             self.impacts = (self.impacts + 1).min(MAX_IMPACTS);
         }
         self.brace();
+        self.charmed.defended = true;
     }
 
     /// Volta a ficar livre, por exemplo depois de aparar.
@@ -1129,14 +1152,14 @@ impl Player {
 
     /// Perde vida sem ser interrompido, atrás do bloqueio.
     pub(crate) fn chip(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
-        let amount = self.softened(amount);
+        let amount = self.softened(amount, events);
         self.push = Push::new(dir, HURT_PUSH / 2.0);
         self.lose_hp(amount, events);
     }
 
     /// Leva um golpe sem parar o que está fazendo.
     pub(crate) fn endure(&mut self, amount: f32, events: &mut Vec<Event>) {
-        let amount = self.softened(amount);
+        let amount = self.softened(amount, events);
         self.safe = ticks(HURT_SAFE_S);
         events.push(Event::Endured {
             amount: amount.round() as i32,
@@ -1178,13 +1201,20 @@ impl Player {
         }
     }
 
-    /// O que sobra de um golpe depois da Costela antiga e da Guarda.
-    fn softened(&self, amount: f32) -> f32 {
-        amount * (1.0 - self.bonus.shield - self.affix(AffixKind::Guard)).max(0.0)
+    /// O que sobra de um golpe depois da Costela antiga, da Guarda e da Casca Grossa. O limite é do
+    /// que vale sempre; a Casca tira do que sobra.
+    fn softened(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
+        let held = self.bonus.shield + self.affix(AffixKind::Guard);
+        self.thick_hide(amount * (1.0 - held.min(MAX_SHIELD)), events)
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
-        self.hp = (self.hp - amount).max(0.0);
+        let left = self.hp - amount;
+        self.hp = if left <= 0.0 && self.second_chance(events) {
+            1.0
+        } else {
+            left.max(0.0)
+        };
         self.streak = 0;
         self.soul.lose_wind();
         if self.hp == 0.0 {
@@ -1196,7 +1226,7 @@ impl Player {
 
     /// Recebe um golpe vindo da direção `dir`. Quem chama confere a invencibilidade.
     pub(crate) fn hurt(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
-        let amount = self.softened(amount);
+        let amount = self.softened(amount, events);
         self.push = Push::new(dir, HURT_PUSH);
         self.safe = ticks(HURT_SAFE_S);
         self.action = Action::Hurt { t: 0 };
