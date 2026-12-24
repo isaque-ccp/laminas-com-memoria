@@ -19,6 +19,7 @@ mod souls;
 mod sounds;
 mod sprites;
 mod venom;
+mod wear;
 
 use std::path::Path;
 use std::process::ExitCode;

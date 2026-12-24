@@ -90,6 +90,10 @@ pub enum Sheet {
     Works,
     /// Amuletos e a gota de vida.
     Loot,
+    /// Armadura e anéis: capacete, luva, cinto, bota e anel.
+    // Ainda não desenhada em tela até as tarefas de loot no chão e menu de equipamento.
+    #[allow(dead_code)]
+    Wear,
     /// Os bônus dos chefes.
     Boons,
     /// Os sinais do mapa.
@@ -101,7 +105,7 @@ pub enum Sheet {
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 72] = [
+    const FILES: [(&str, u16, u16); 73] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -169,6 +173,7 @@ impl Sheet {
         ("souls.png", 32, 32),
         ("works.png", 64, 64),
         ("loot.png", 32, 32),
+        ("wear.png", 32, 32),
         ("boons.png", 32, 32),
         ("pins.png", 16, 16),
         ("title.png", 640, 360),
