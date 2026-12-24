@@ -15,6 +15,7 @@ mod loot;
 mod pins;
 mod scenes;
 mod serpent;
+mod skills;
 mod souls;
 mod sounds;
 mod sprites;

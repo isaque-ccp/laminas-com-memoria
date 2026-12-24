@@ -94,6 +94,9 @@ pub enum Sheet {
     Wear,
     /// Os bônus dos chefes.
     Boons,
+    /// Os ícones das skills e dos modificadores.
+    #[allow(dead_code)]
+    Skills,
     /// Os sinais do mapa.
     Pins,
     Title,
@@ -103,7 +106,7 @@ pub enum Sheet {
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 73] = [
+    const FILES: [(&str, u16, u16); 74] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -173,6 +176,7 @@ impl Sheet {
         ("loot.png", 32, 32),
         ("wear.png", 32, 32),
         ("boons.png", 32, 32),
+        ("skills.png", 32, 32),
         ("pins.png", 16, 16),
         ("title.png", 640, 360),
         ("portraits.png", 192, 112),
@@ -420,5 +424,13 @@ mod tests {
         let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
         assert!(warnings.is_empty(), "{warnings:?}");
         assert_eq!(images.len(), Sheet::Logo as usize + 1);
+    }
+
+    #[test]
+    fn skills_sheet_has_twenty_icons() {
+        let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let skills = &images[Sheet::Skills as usize];
+        assert_eq!((skills.width, skills.height), (32 * 20, 32));
     }
 }
