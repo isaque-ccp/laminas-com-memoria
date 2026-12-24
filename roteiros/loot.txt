@@ -1,4 +1,4 @@
-# Amuletos no chão, a segunda página do inventário e as áreas de caça.
+# Amuletos no chão, o amuleto no menu de equipamento e as áreas de caça.
 menu confirma
 menu confirma
 menu confirma
@@ -49,13 +49,15 @@ foto 09-chao
 amuletos
 200
 menu inventario
-foto 10-espadas
+foto 10-mochila
+# O amuleto fica embaixo, na coluna da direita.
 menu inventario
+menu direita
+menu cima
 foto 11-amuleto
-menu baixo
-menu baixo
-foto 12-coracao
-menu baixo
-menu baixo
 menu confirma
-foto 13-frasco
+menu direita
+menu direita
+foto 12-lista
+menu confirma
+foto 13-trocado

@@ -24,7 +24,7 @@ A praça ao norte da vila tem quatro portais, e cada mundo tem um portal de volt
 
 Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra qual chefe falta vencer.
 
-**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma e um amuleto daquele mundo. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Na Floresta, a arma é cópia de uma que você já conquistou. Descansar traz o campeão e o baú de volta.
+**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel daquele mundo. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Na Floresta, a arma é cópia de uma que você já conquistou. Descansar traz o campeão e o baú de volta.
 
 | Mundo | Campeões |
 |---|---|
@@ -95,7 +95,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Ninho de Escamas | Guardas de Escamas | Boticária, dos frascos, e Capitã Escamada, das estocadas longas | Murasaki |
 
 - **Checkpoint:** a porta de cada chefe guarda o seu lugar. Quem cai na luta acorda ali, de vida cheia, e escolhe: enfrentar de novo ou sair do castelo. Sair leva até a fogueira mais próxima do lado de fora, e os guardas continuam vencidos.
-- **Bônus:** cada chefe vencido oferece três presentes pequenos, e você fica com um. A escolha não muda depois. Os seus aparecem na página dos amuletos.
+- **Bônus:** cada chefe vencido oferece três presentes pequenos, e você fica com um. A escolha não muda depois. Os seus aparecem no menu de equipamento.
 - **Missões das espadas:** as espadas que não são de chefe têm guardião. Os dois baús do ferreiro e a espada na pedra chamam três ondas de monstros, e se afastar desfaz a provação. A pedra pede nível 5 e termina com a Jardineira de Espinhos. O duelista do cemitério guarda a Lua Partida. Falar com os moradores da vila marca tudo isso no mapa.
 - **Jardim Carmesim:** a primeira fogueira fica no caminho, a leste do portal.
 - **Poças de sangue:** quem cai no Jardim deixa uma poça por 12 segundos. Ela não machuca, mas a sanguessuga e Akane a usam para se curar. Qualquer golpe de espada a desfaz.
@@ -120,7 +120,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
-- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso, e M (LT) fixa a técnica de uma arma dominada. Tab passa para os amuletos.
+- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso, e M (LT) fixa a técnica de uma arma dominada. Tab passa para o equipamento.
 
 ## Músicas
 
@@ -160,8 +160,8 @@ As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe
 
 - Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Fora dos reinos, só caem cópias de armas da vila e das missões já conquistadas.
 - Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
-- Cada chefe concede uma arma pelo menos rara, um amuleto e até dois equipamentos extras. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
-- O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, mais 1 a 3 peças do reino, os extras e 12 a 25 fragmentos. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada.
+- Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel do reino pelo menos raro e até um equipamento extra. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
+- O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças do reino, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
 - O domínio e a técnica são da arma, e não da cópia: reciclar uma cópia não os apaga.
 
 ### Status das espadas
@@ -191,8 +191,8 @@ Míticas e celestiais trazem também um destes efeitos:
 
 ### Pegar, deixar ou reciclar
 
-- Armas e amuletos ficam no chão. Chegue perto para ver a ficha, que compara a peça com a que você usa. **Um toque em E** pega. **Segurar E** por meio segundo recicla ali mesmo. Só as gotas de vida vêm sozinhas.
-- Uma arma que você nunca teve não pode ser reciclada do chão.
+- Armas, armaduras, anéis e amuletos ficam no chão. Chegue perto para ver a ficha, que compara a peça com a que você usa. **Um toque em E** pega. **Segurar E** por meio segundo recicla ali mesmo. Só as gotas de vida vêm sozinhas.
+- Uma arma ou um tipo de amuleto que você nunca teve não pode ser reciclado do chão.
 - Da épica para cima, a peça tem uma aura no chão e um som próprio, mais forte a cada grau.
 - O que você deixar fica naquele mundo até fechar o jogo. As peças dos guardas de castelo, do Duelista e da Jardineira de Espinhos ficam salvas no chão.
 
@@ -200,15 +200,74 @@ Míticas e celestiais trazem também um destes efeitos:
 
 Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jogo. No controle, use Select, Select e LT. Escolha a peça com ← e → e a ação com ↑ e ↓. Confirme com E ou Enter. Os sete contadores seguem a ordem de cores da tabela.
 
-- **← e →** passam por cada espada e, depois, pelos tipos de amuleto. **X** (Y no controle) protege ou libera a peça escolhida.
-- **Reciclar sobras** leva só espadas comuns, incomuns e raras, além das sobras dos amuletos. A peça na mão, as protegidas e a última cópia de cada arma sempre ficam. Épicas ou melhores, só à mão, na mochila.
-- **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A espada mantém os status e ganha o que faltar: um status novo, o efeito ao virar mítica e um tier V ao virar celestial.
+- **← e →** passam por cada espada e, depois, por armaduras, anéis e amuletos, da melhor à pior. **X** (Y no controle) protege ou libera a peça escolhida.
+- **Reciclar sobras** leva só peças comuns, incomuns e raras. As que estão em uso, as protegidas e a última cópia de cada arma ou tipo de amuleto sempre ficam. Épicas ou melhores, só à mão, na mochila.
+- **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A peça mantém os status e ganha o que faltar: um status novo, o efeito ao virar mítica (só espada, anel e amuleto) e um tier V ao virar celestial.
 - **Criar cópia** custa 5 fragmentos e dá uma comum, com status sorteado, de uma arma já descoberta.
-- **Mochila** (Tab): E em uma peça abre as ações: pôr em uma das mãos, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
+- **Mochila** (Tab): F (X no controle) filtra por armas, armadura, anéis e amuletos ou recicláveis. E em uma peça abre as ações: pôr em uma das mãos ou vestir, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
 
-O jogo lê os saves anteriores. Cada cópia antiga vira uma peça do mesmo grau, com status sorteados. De cada arma ficam as 20 melhores, e o resto vira fragmentos. As armas de antes das raridades continuam raras. O próximo salvamento grava a versão 4, que requer o jogo atualizado, e guarda ao lado uma cópia do arquivo antigo, como `save.versao-3.ron`. Em um save de antes dos mundos, você acorda na vila com nível, armas, amuletos e chefes vencidos; só o mapa explorado recomeça.
+## Equipamento
+
+Além das duas espadas, você veste seis peças: capacete, luva, cinto, bota, anel e amuleto. Elas caem com raridade e status sorteados, como as espadas, e valem o tempo todo.
+
+**O menu:** aperte Tab duas vezes. As setas andam pelos oito espaços, E abre a lista do que cabe ali, comparado com o que você usa, e E de novo veste. X (Y no controle) tira, F (X no controle) mostra os conjuntos e a soma completa, M (LT) abre a Forja e Esc volta. A primeira peça de um espaço vazio já vem vestida. Trocar de peça não cura.
+
+Cada peça tem um poder fixo, que cresce com o grau:
+
+| Peça | Poder | Comum | Incomum | Rara | Épica | Lendária | Mítica | Celestial |
+|---|---|---|---|---|---|---|---|---|
+| Capacete | Vida | 8 | 12 | 17 | 23 | 30 | 38 | 46 |
+| Luva | Dano | 1% | 1,5% | 2% | 3% | 4% | 5% | 6% |
+| Cinto | Fôlego | 6 | 9 | 12 | 16 | 20 | 25 | 30 |
+| Bota | Esquiva mais barata | 1% | 2% | 2% | 3% | 4% | 5% | 6% |
+| Anel | Chance de crítico | 1% | 1% | 1% | 2% | 2% | 3% | 3% |
+
+O amuleto tem o poder do seu tipo, na tabela mais abaixo. O número de status e o tier máximo são os da tabela das raridades, mas os valores são menores que os das espadas, porque são seis peças:
+
+| Status | I | II | III | IV | V | Onde sai |
+|---|---|---|---|---|---|---|
+| Fio | 1% | 1% | 2% | 2% | 3% | Luva, anel |
+| Precisão | 1% | 1% | 1% | 2% | 2% | Anel, amuleto |
+| Peso | 1–2% | 2–3% | 4% | 5–6% | 7–8% | Luva, anel |
+| Ritmo | 1% | 2% | 3% | 4–5% | 6–7% | Luva, cinto, bota |
+| Guarda | 1% | 1% | 2% | 2% | 3% | Capacete, cinto, amuleto |
+| Sede | 1 | 2 | 3 | 4 | 5 | Capacete, luva, anel |
+| Leveza | 1% | 1% | 2% | 3% | 4% | Bota, amuleto |
+| Vida | 2–3 | 4–5 | 6–7 | 8–10 | 11–14 | Capacete, cinto, bota, amuleto |
+| Fôlego | 2 | 3–4 | 5–6 | 7–8 | 9–11 | Luva, cinto, bota, amuleto |
+| Cura | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% | Capacete, cinto, amuleto |
+| Sorte | 3–4% | 5–6% | 7–9% | 10–12% | 13–16% | Capacete, bota, anel, amuleto |
+
+Somando tudo, o dano recebido cai no máximo 50%, e o custo da esquiva, 60%.
+
+Anéis e amuletos míticos e celestiais trazem um efeito:
+
+| Peça | Efeito | O que faz |
+|---|---|---|
+| Anel | Gota Rubra | Um crítico cura 2% da vida máxima, no máximo uma vez a cada 3 segundos |
+| Anel | Troca Afiada | O golpe de troca de espada causa 50% a mais |
+| Anel | Fôlego de Aço | Aparar ou bloquear devolve 20 de fôlego, no máximo uma vez a cada 3 segundos |
+| Amuleto | Segunda Chance | Um golpe que derrubaria deixa você com 1 de vida, uma vez por descanso |
+| Amuleto | Passo Vivo | A esquiva perfeita cura 3% da vida máxima, no máximo uma vez a cada 3 segundos |
+| Amuleto | Casca Grossa | Depois de levar um golpe, o próximo em até 3 segundos tira 30% menos |
+
+### Conjuntos
+
+O capacete, a luva, o cinto, a bota, o anel e o amuleto do mesmo reino formam um conjunto. As peças do Andarilho, que caem na Floresta, não têm conjunto.
+
+| Conjunto | Amuletos | Com 2 peças | Com 4 peças |
+|---|---|---|---|
+| Forja | Costela antiga, Pena do vento, Brasa eterna | 4% menos dano recebido | Aparar solta brasas em volta |
+| Sangue | Presa rubra, Frasco de sangue, Lágrima carmesim | 3% mais dano | Muito mais gotas de vida, e quebrar a postura de um chefe solta uma |
+| Veneno | Coração de musgo, Moeda da sorte, Escama roxa | 8 de fôlego | O pesado envenena |
+
+### De onde caem
+
+- Inimigos comuns têm de 12% a 18% de chance de deixar uma armadura ou um anel do lugar onde caem. Um em cada cinco é anel.
+- Guardas de castelo, o Duelista e a Jardineira têm 50%, sempre raro ou melhor, e a peça fica salva no chão.
+- Covis e baús de chefe sempre trazem uma. A Sorte e a Moeda da sorte também aumentam essas chances nos inimigos.
 
 ## Amuletos
 
@@ -221,21 +280,13 @@ Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto
 | Coração de musgo | Mais vida | 12 | 18 | 26 | 35 | 45 | 56 | 68 | Slimes e Sapos de Esporos |
 | Pena do vento | Mais fôlego | 10 | 15 | 20 | 27 | 35 | 44 | 54 | Lobos |
 | Frasco de sangue | Vida a cada inimigo derrotado | 2 | 3 | 5 | 7 | 9 | 11 | 14 | Sanguessugas |
-| Moeda da sorte | Mais chance de amuleto e de arma | 20% | 30% | 40% | 55% | 70% | 85% | 100% | Akane |
+| Moeda da sorte | Mais chance de cair equipamento | 20% | 30% | 40% | 55% | 70% | 85% | 100% | Akane |
 | Brasa eterna | Mais dano na postura | 10% | 14% | 18% | 24% | 30% | 37% | 45% | Guardas da Forja e Fole |
 | Lágrima carmesim | Toda cura rende mais | 12% | 17% | 22% | 28% | 35% | 43% | 52% | Sumo Acólito |
 | Escama roxa | Esquiva gasta menos fôlego | 8% | 11% | 14% | 18% | 22% | 26% | 30% | Guardas de Escamas, Víboras e Boticária |
 
-Cada reino tem três amuletos, e os do mesmo reino formam um conjunto:
-
-| Conjunto | Amuletos | Com dois | Com três |
-|---|---|---|---|
-| Forja | Costela antiga, Pena do vento, Brasa eterna | 4% menos dano recebido | Aparar solta brasas em volta |
-| Sangue | Presa rubra, Frasco de sangue, Lágrima carmesim | 3% mais dano | Muito mais gotas de vida |
-| Veneno | Coração de musgo, Moeda da sorte, Escama roxa | 8 de fôlego | O pesado envenena |
-
 - Metade dos amuletos de um inimigo é do tipo preferido dele. A outra metade é do reino onde ele caiu: cace no reino do conjunto que você quer.
-- Aperte Tab duas vezes para ver os seus. Cabem três em uso, de tipos diferentes, e vale sempre o melhor de cada tipo.
+- Só um fica em uso. No menu de equipamento, a lista mostra também os que faltam e de onde vêm.
 - Para subir o grau de um amuleto, use **Melhorar peça** na Forja.
 - As gotas curam 10% da vida e somem depois de 25 segundos. Os amuletos esperam no chão até você pegar ou sair do jogo.
 
@@ -259,11 +310,11 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
 
-O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. Se um arquivo estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 5 e não abre saves de versões anteriores. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, chances, status e efeitos).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
