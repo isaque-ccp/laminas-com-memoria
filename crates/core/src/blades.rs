@@ -217,7 +217,7 @@ impl World {
         let id = ids[self.luck.below(ids.len())];
         let rarity = rarity_of(rare, legendary, &mut self.luck).max(Rarity::Rare);
         let rarity = self.lucky_grade(rarity, fortune, events);
-        events.push(Event::Dropped{item:crate::workshop::Item::Weapon(id),rarity,pos,automatic:true});
+        events.push(Event::Dropped{item:crate::workshop::Item::Weapon(id),rarity,pos,automatic:true,kept:false});
         self.collect_blade(Blade { id, rarity }, events);
     }
 }

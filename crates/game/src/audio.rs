@@ -181,6 +181,7 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::SwordFound(_) => Sfx::SwordFound,
         // O toque é do instante da queda. A coleta não o repete.
         Event::Dropped { rarity, .. } => prize_sound(*rarity),
+        Event::Scrapped { .. } => Sfx::Shatter,
         Event::Promoted(_) => Sfx::Return,
         Event::Treasure(_) => Sfx::Block,
         Event::Rematch | Event::TrialWave(_) => Sfx::Rise,

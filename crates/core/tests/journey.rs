@@ -10,8 +10,10 @@ use common::*;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::enemy::{Enemy, EnemyState, EntityId};
+use laminas_core::ground::Focus;
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
+use laminas_core::loot::{Drop, Prize};
 use laminas_core::map::{Map, Marker, TILE, tile_of};
 use laminas_core::math::{Vec2, vec2};
 use laminas_core::player::Action;
@@ -71,6 +73,33 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
         .filter(|e| Some(e.id) != shunned)
         .filter(|e| (e.pos - from).length() < 90.0 && w.map.clear(from, e.pos))
         .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))
+}
+
+/// Vai até a peça que interessa e a pega: arma nova ou de grau maior, e amuleto melhor que o seu.
+fn plunder(w: &World) -> Option<Input> {
+    let wanted = |drop: &&Drop| match &drop.prize {
+        Prize::Orb => false,
+        Prize::Charm(c) => w.player.bag.best(c.kind).is_none_or(|best| c.rarity > best),
+        Prize::Blade(gear) => gear.sword().is_some_and(|id| {
+            !w.player.owned.contains(&id) || gear.rarity > w.player.rarity(id)
+        }),
+    };
+    let from = w.player.pos;
+    let pieces = w.drops.iter().filter(wanted);
+    let near = pieces
+        .filter(|d| w.map.reachable(from, d.pos))
+        .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))?;
+    let close = (near.pos - from).length() < 20.0;
+    Some(match w.focus() {
+        // Com duas peças juntas, um toque leva a da frente e o próximo, a outra.
+        Some(Focus::Drop(_)) if close => INTERACT,
+        // No mesmo bloco, o caminho já acabou: chega mais perto em linha reta.
+        _ if tile_of(from) == tile_of(near.pos) => Input {
+            mv: (near.pos - from).normalized(),
+            ..NONE
+        },
+        _ => walk(w, near.pos),
+    })
 }
 
 /// Quem está distraído ignora um terço dos avisos.
@@ -275,6 +304,8 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             input
         } else if let Some(foe) = threat(&w, shunned) {
             fight(&w, foe, distracted)
+        } else if let Some(input) = plunder(&w).filter(|_| !w.arena_locked) {
+            input
         } else {
             let place = if resting && !w.arena_locked {
                 let from = w.player.pos;

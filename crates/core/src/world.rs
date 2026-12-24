@@ -11,6 +11,7 @@ use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
 use crate::gear::Effect;
+use crate::ground::Picking;
 use crate::input::Input;
 use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
 use crate::loot::{Charm, Drop, Rarity};
@@ -29,7 +30,7 @@ const MAX_ATTACKERS: usize = 2;
 /// Nível que a pedra das ruínas exige.
 pub const STONE_LEVEL: u32 = 5;
 /// Distância para falar, abrir e descansar.
-const INTERACT_REACH: f32 = 24.0;
+pub(crate) const INTERACT_REACH: f32 = 24.0;
 const RESPAWN_S: f32 = 2.0;
 /// Passos entre uma olhada em volta e outra, para o mapa.
 const LOOK_EVERY: u64 = 6;
@@ -260,7 +261,12 @@ pub enum Event {
     /// Um chefe voltou para mais uma luta.
     Rematch,
     /// A peça apareceu no mundo. Os prêmios automáticos não ficam no chão.
-    Dropped { item:crate::workshop::Item, rarity:Rarity, pos:Vec2, automatic:bool },
+    Dropped { item:crate::workshop::Item, rarity:Rarity, pos:Vec2, automatic:bool, kept:bool },
+    /// Reciclou uma peça do chão.
+    Scrapped {
+        fragments: u32,
+        pos: Vec2,
+    },
     /// Pegou um amuleto.
     Looted(Charm),
     Promoted(crate::loot::Rarity),
@@ -357,7 +363,7 @@ pub struct World {
     pub place: Place,
     pub map: Map,
     /// Os outros lugares. O espaço do lugar atual fica vago.
-    lands: Lands,
+    pub(crate) lands: Lands,
     pub player: Player,
     pub enemies: Vec<Enemy>,
     /// Crescentes e estilhaços em pleno voo.
@@ -370,6 +376,9 @@ pub struct World {
     pub shots: Vec<Shot>,
     /// O que os inimigos deixaram no chão.
     pub drops: Vec<Drop>,
+    pub(crate) next_drop: u32,
+    /// A peça em que o botão E está apertado.
+    pub picking: Option<Picking>,
     /// Passos de tempo lento que faltam.
     pub slow: u32,
     /// O muro do Tremor e o fio dos Mil Pontos. Só existe um de cada.
@@ -445,6 +454,8 @@ impl World {
             venom: Venom::default(),
             shots: Vec::new(),
             drops: Vec::new(),
+            next_drop: 0,
+            picking: None,
             slow: 0,
             rampart: None,
             thread: None,
@@ -540,6 +551,7 @@ impl World {
         if from == to || !self.move_to(to) {
             return;
         }
+        self.picking = None;
         // Quem sai a pé do castelo deixa o checkpoint para trás.
         self.doorstep = self.doorstep.filter(|place| *place == to);
         self.populate();
@@ -630,6 +642,11 @@ impl World {
 
     /// O que dá para usar perto do jogador.
     pub fn nearby(&self) -> Option<Marker> {
+        self.nearest_marker().map(|(marker, _)| marker)
+    }
+
+    /// O mesmo, com a distância até ele.
+    pub(crate) fn nearest_marker(&self) -> Option<(Marker, f32)> {
         let from = self.player.pos;
         self.map
             .markers()
@@ -651,8 +668,8 @@ impl World {
                 };
                 usable && (*at - from).length() <= INTERACT_REACH
             })
-            .min_by(|a, b| (a.1 - from).length().total_cmp(&(b.1 - from).length()))
-            .map(|(marker, _)| *marker)
+            .map(|(marker, at)| (*marker, (*at - from).length()))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     /// O chefe daqui já foi vencido e pode ser chamado de novo no meio da arena.
@@ -674,8 +691,8 @@ impl World {
         })
     }
 
-    fn interact(&mut self, events: &mut Vec<Event>) {
-        match self.nearby() {
+    pub(crate) fn interact(&mut self, marker: Option<Marker>, events: &mut Vec<Event>) {
+        match marker {
             Some(Marker::Smith) => events.push(Event::Talk(0)),
             Some(Marker::Villager(n)) => {
                 self.flags.told[usize::from(n)] = true;
@@ -819,9 +836,7 @@ impl World {
         {
             events.push(Event::Swung(attack.mv));
         }
-        if input.interact && self.player.action == Action::Free {
-            self.interact(&mut events);
-        }
+        self.use_hands(input, &mut events);
         self.guard_arena(&mut events);
         self.player_hits(&mut events);
         self.waves_fly(&mut events);
@@ -849,6 +864,13 @@ impl World {
             && after.is_some_and(|id| self.player.soul.filled(id) >= 1.0)
         {
             events.extend(after.map(Event::SoulReady));
+        }
+        // Apanhar solta a peça.
+        if events
+            .iter()
+            .any(|e| matches!(e, Event::PlayerHurt { .. } | Event::Died))
+        {
+            self.picking = None;
         }
         if events.contains(&Event::Died) {
             self.deaths += 1;

@@ -14,13 +14,8 @@ use crate::world::{Event, World};
 
 /// Quantos amuletos dá para usar ao mesmo tempo.
 pub const WORN: usize = 3;
-/// Passos até o jogador poder pegar o que acabou de cair.
-const POP: u32 = 22;
 /// Uma gota de vida some depois disto. Amuletos ficam até serem pegos.
 pub const ORB_STEPS: u32 = 1500;
-const PULL_REACH: f32 = 42.0;
-const PULL_SPEED: f32 = 2.6;
-const PICK_REACH: f32 = 9.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum CharmKind {
@@ -307,9 +302,13 @@ pub struct Treasure {
 /// Algo caído no chão, à espera do jogador.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
+    /// Só vale enquanto o jogo está aberto.
+    pub id: u32,
     pub pos: Vec2,
     pub prize: Prize,
     pub age: u32,
+    /// A peça vai para o jogo salvo.
+    pub kept: bool,
 }
 
 pub(crate) fn roll(luck: &mut Rng) -> f32 {
@@ -409,11 +408,11 @@ impl World {
             let realm = realm.unwrap_or(def.likes.realm());
             let mut charm = draw(&def, realm, &mut self.luck);
             charm.rarity = self.lucky_grade(charm.rarity, fortune, events);
-            if kind.elite() {
-                events.push(Event::Dropped{item:Item::Amulet(charm.kind),rarity:charm.rarity,pos,automatic:true});
+            if kind.boss() {
+                events.push(Event::Dropped{item:Item::Amulet(charm.kind),rarity:charm.rarity,pos,automatic:true,kept:false});
                 self.collect(charm, events);
             } else {
-                self.let_fall(Prize::Charm(charm), pos);
+                self.leave(Prize::Charm(charm), pos, kind.elite());
             }
         }
         if kind.boss() {
@@ -421,14 +420,9 @@ impl World {
             self.treasure(kind, fortune, events);
         } else if let Some(mut blade) = self.draw_blade(kind, realm) {
             blade.rarity = self.lucky_grade(blade.rarity, fortune, events);
-            if kind.elite() {
-                events.push(Event::Dropped{item:Item::Weapon(blade.id),rarity:blade.rarity,pos,automatic:true});
-                self.collect_blade(blade, events);
-            } else {
-                let aside = Vec2 { x: 0.0, y: -7.0 };
-                let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
-                self.let_fall(Prize::Blade(gear), pos + aside);
-            }
+            let aside = Vec2 { x: 0.0, y: -7.0 };
+            let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
+            self.leave(Prize::Blade(gear), pos + aside, kind.elite());
         }
         let feast = if self.player.bonus.feast { FEAST } else { 0.0 };
         if roll(&mut self.luck) < def.orb + feast {
@@ -439,51 +433,11 @@ impl World {
         self.player.heal(thirst, events);
     }
 
-    pub fn let_fall(&mut self, prize: Prize, pos: Vec2) {
-        self.drops.push(Drop { pos, prize, age: 0 });
-    }
-
     /// Guarda um amuleto.
     pub fn collect(&mut self, charm: Charm, events: &mut Vec<Event>) {
         self.player.bag.add(charm);
         self.player.dress(&self.data);
         events.push(Event::Looted(charm));
-    }
-
-    /// O que está no chão vai até o jogador quando ele chega perto.
-    pub(crate) fn gather(&mut self, events: &mut Vec<Event>) {
-        let (at, alive) = (self.player.pos, self.player.alive());
-        let hurt = self.player.hp < self.player.max_hp;
-        let mut taken = Vec::new();
-        self.drops.retain_mut(|drop| {
-            drop.age += 1;
-            if drop.age==1 && let Some((item,rarity))=drop.prize.equipment() {
-                events.push(Event::Dropped{item,rarity,pos:drop.pos,automatic:false});
-            }
-            let orb = drop.prize == Prize::Orb;
-            // Com a vida cheia, a gota fica no chão para depois.
-            if alive && drop.age > POP && (hurt || !orb) {
-                let way = at - drop.pos;
-                if way.length() <= PICK_REACH {
-                    taken.push(drop.prize.clone());
-                    return false;
-                }
-                if way.length() <= PULL_REACH {
-                    drop.pos += way.normalized() * PULL_SPEED;
-                }
-            }
-            !orb || drop.age < ORB_STEPS
-        });
-        for prize in taken {
-            match prize {
-                Prize::Orb => {
-                    let amount = self.player.max_hp * self.data.loot.orb_heal;
-                    self.player.heal(amount, events);
-                }
-                Prize::Charm(charm) => self.collect(charm, events),
-                Prize::Blade(gear) => self.collect_gear(gear, events),
-            }
-        }
     }
 
     /// Põe ou tira um amuleto. Devolve `false` se não deu.

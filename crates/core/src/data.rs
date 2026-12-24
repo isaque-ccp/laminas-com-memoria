@@ -180,8 +180,8 @@ impl EnemyKind {
         EnemyKind::VASSALS.iter().position(|k| *k == self)
     }
 
-    /// Chefes, guardas de castelo e guardiões de espada: nada os prende, e o prêmio deles vai
-    /// direto para a mão do jogador.
+    /// Chefes, guardas de castelo e guardiões de espada: nada os prende, e o que eles deixam não
+    /// se perde.
     pub fn elite(self) -> bool {
         self.boss()
             || self.vassal().is_some()

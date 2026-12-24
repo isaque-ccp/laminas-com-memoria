@@ -99,7 +99,8 @@ fn guards_give_a_good_charm_and_a_closed_seal_answers() {
     w.player.pos = vec2(x as f32 - 0.4, y as f32 + 0.5) * TILE;
     w.player.facing = laminas_core::math::Dir8::Right;
     assert!(w.step(&INTERACT).contains(&Event::SealTouched(0)));
-    let events = fell(&mut w, EnemyKind::Warden);
+    fell(&mut w, EnemyKind::Warden);
+    let events = pick_up(&mut w);
     let charm =
         |e: &Event| matches!(e, Event::Looted(c) if c.rarity >= laminas_core::loot::Rarity::Rare);
     assert!(events.iter().any(charm), "{events:?}");

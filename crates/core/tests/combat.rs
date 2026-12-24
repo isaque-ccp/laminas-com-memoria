@@ -41,6 +41,7 @@ const NONE: Input = Input {
     guard: false,
     swap: false,
     interact: false,
+    interact_held: false,
 };
 const LIGHT: Input = Input {
     light: true,

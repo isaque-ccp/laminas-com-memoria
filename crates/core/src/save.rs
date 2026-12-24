@@ -8,8 +8,9 @@ use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
 use crate::gear::{Gear, GearId, MAX_AFFIX_VALUE};
 use crate::lands::{Lands, Place, Realm};
-use crate::loot::{CharmKind, LootDef, Rarity, WORN};
-use crate::math::Rng;
+use crate::loot::{Charm, CharmKind, LootDef, Prize, Rarity, WORN};
+use crate::map::TILE;
+use crate::math::{Rng, vec2};
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::technique::TechniqueId;
 use crate::workshop::{Item, Workshop};
@@ -97,6 +98,20 @@ struct SavedCharm {
     counts: [u32; 7],
 }
 
+/// Uma peça que ficou no chão de um lugar.
+#[derive(Serialize, Deserialize)]
+struct SavedDrop {
+    place: Place,
+    pos: (f32, f32),
+    prize: SavedPrize,
+}
+
+#[derive(Serialize, Deserialize)]
+enum SavedPrize {
+    Charm { kind: CharmKind, rarity: Rarity },
+    Blade(Gear),
+}
+
 #[derive(Serialize, Deserialize)]
 struct SaveFile {
     version: u32,
@@ -143,6 +158,8 @@ struct SaveFile {
     in_use: Vec<(SwordId, GearId)>,
     #[serde(default)]
     next_gear: GearId,
+    #[serde(default)]
+    ground: Vec<SavedDrop>,
 }
 
 pub fn to_text(world: &World) -> String {
@@ -200,6 +217,24 @@ pub fn to_text(world: &World) -> String {
             .filter_map(|id| p.in_use[id as usize].map(|gear| (id, gear)))
             .collect(),
         next_gear: p.next_gear,
+        ground: world
+            .kept_drops()
+            .filter_map(|(place, drop)| {
+                let prize = match &drop.prize {
+                    Prize::Orb => return None,
+                    Prize::Charm(Charm { kind, rarity }) => SavedPrize::Charm {
+                        kind: *kind,
+                        rarity: *rarity,
+                    },
+                    Prize::Blade(gear) => SavedPrize::Blade(gear.clone()),
+                };
+                Some(SavedDrop {
+                    place,
+                    pos: (drop.pos.x, drop.pos.y),
+                    prize,
+                })
+            })
+            .collect(),
     };
     ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .expect("os dados do jogo sempre viram texto")
@@ -224,8 +259,11 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     let mut melted = 0;
     if version < PIECES {
         melted = forge_pieces(&mut file, &data.loot);
+        file.ground.clear();
     } else {
-        check_gear(&file).map_err(|why| SaveError::Unreadable(why.into()))?;
+        check_gear(&file)
+            .and_then(|()| check_ground(&file, &lands))
+            .map_err(|why| SaveError::Unreadable(why.into()))?;
     }
 
     let mut world = World::new_game(data, lands, file.class, file.steps);
@@ -277,6 +315,13 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
         if let Some(seen) = world.seen_of_mut(*place) {
             seen.restore(rows);
         }
+    }
+    for saved in file.ground {
+        let prize = match saved.prize {
+            SavedPrize::Charm { kind, rarity } => Prize::Charm(Charm { kind, rarity }),
+            SavedPrize::Blade(gear) => Prize::Blade(gear),
+        };
+        world.lay_back(saved.place, vec2(saved.pos.0, saved.pos.1), prize);
     }
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
     let bed = world.wake();
@@ -337,34 +382,22 @@ fn forge_pieces(file: &mut SaveFile, loot: &LootDef) -> u32 {
 fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
     rule(file.next_gear <= LAST_GEAR, "próximo número impossível")?;
+    // Os números não se repetem nem entre a mochila e o chão.
     let mut numbers = HashSet::new();
-    for gear in &file.gear {
+    let dropped = file.ground.iter().filter_map(|drop| match &drop.prize {
+        SavedPrize::Blade(gear) => Some(gear),
+        SavedPrize::Charm { .. } => None,
+    });
+    for gear in file.gear.iter().chain(dropped) {
         rule(numbers.insert(gear.id), "número de peça repetido")?;
         rule(gear.id < file.next_gear, "próximo número já usado")?;
+        check_piece(gear)?;
+    }
+    for gear in &file.gear {
         let known = gear
             .sword()
             .is_some_and(|id| file.swords.iter().any(|s| s.id == id));
         rule(known, "peça de arma que o jogador não tem")?;
-        rule(
-            gear.affixes.len() <= gear.rarity.affixes(),
-            "status demais para o grau",
-        )?;
-        for (i, affix) in gear.affixes.iter().enumerate() {
-            let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
-            rule(!again, "status repetido")?;
-            rule(
-                (1..=gear.rarity.top_tier()).contains(&affix.tier),
-                "tier acima do grau",
-            )?;
-            rule(
-                (1..=MAX_AFFIX_VALUE).contains(&affix.value),
-                "valor de status impossível",
-            )?;
-        }
-        rule(
-            gear.effect.is_none() || gear.rarity >= Rarity::Mythic,
-            "efeito abaixo da mítica",
-        )?;
     }
     let mut used = HashSet::new();
     for &(sword, id) in &file.in_use {
@@ -374,6 +407,49 @@ fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
             pieces.any(|g| g.id == id && g.sword() == Some(sword)),
             "peça em uso que não existe",
         )?;
+    }
+    Ok(())
+}
+
+/// O que vale para qualquer peça, na mochila ou no chão.
+fn check_piece(gear: &Gear) -> Result<(), &'static str> {
+    let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
+    rule(
+        gear.affixes.len() <= gear.rarity.affixes(),
+        "status demais para o grau",
+    )?;
+    for (i, affix) in gear.affixes.iter().enumerate() {
+        let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
+        rule(!again, "status repetido")?;
+        rule(
+            (1..=gear.rarity.top_tier()).contains(&affix.tier),
+            "tier acima do grau",
+        )?;
+        rule(
+            (1..=MAX_AFFIX_VALUE).contains(&affix.value),
+            "valor de status impossível",
+        )?;
+    }
+    rule(
+        gear.effect.is_none() || gear.rarity >= Rarity::Mythic,
+        "efeito abaixo da mítica",
+    )
+}
+
+/// Recusa peças no chão fora do mapa, ou que não são armas nem amuletos.
+fn check_ground(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
+    for drop in &file.ground {
+        let inside = lands.map(drop.place).is_some_and(|map| {
+            let (x, y) = drop.pos;
+            let fits = |v: f32, blocks: usize| v >= 0.0 && v < blocks as f32 * TILE;
+            fits(x, map.w) && fits(y, map.h)
+        });
+        if !inside {
+            return Err("peça no chão fora do mapa");
+        }
+        if matches!(&drop.prize, SavedPrize::Blade(gear) if gear.sword().is_none()) {
+            return Err("peça de arma que não é arma");
+        }
     }
     Ok(())
 }

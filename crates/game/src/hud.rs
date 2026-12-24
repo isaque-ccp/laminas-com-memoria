@@ -3,6 +3,7 @@ use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
 use laminas_core::gear::Effect;
+use laminas_core::ground::{Focus, RECYCLE_HOLD};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::Marker;
@@ -163,12 +164,33 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
             "A fogueira guarda o seu progresso"
         };
         font.centered(bed, VIEW_W / 2.0, 91.0, PAPER);
+    } else if let Some(picking) = session.world.picking {
+        piece(&session.world, picking.drop, font, sprites);
+    } else if let Some(focus) = session.world.focus() {
+        match focus {
+            Focus::Marker(marker) => tag(font, sprites, prompt(marker), 132.0, PAPER),
+            Focus::Drop(id) => piece(&session.world, id, font, sprites),
+        }
     } else if session.world.seal_ahead().is_some() {
         tag(font, sprites, "E  Tocar a grade", 132.0, PAPER);
-    } else if let Some(marker) = session.world.nearby() {
-        tag(font, sprites, prompt(marker), 132.0, PAPER);
     } else if session.world.finishable().is_some() {
         tag(font, sprites, "K  Golpe final", 132.0, GOLD);
+    }
+}
+
+/// O que E faz com uma peça do chão, e quanto falta para reciclar.
+fn piece(world: &World, id: u32, font: &Font, sprites: &Sprites) {
+    let Some(drop) = world.drops.iter().find(|drop| drop.id == id) else {
+        return;
+    };
+    if !world.can_scrap(drop) {
+        tag(font, sprites, "E  pegar", 132.0, PAPER);
+        return;
+    }
+    tag(font, sprites, "E  pegar   segure E  reciclar", 132.0, PAPER);
+    if let Some(picking) = world.picking {
+        let part = picking.held as f32 / RECYCLE_HOLD as f32;
+        bar(VIEW_W / 2.0 - 40.0, 148.0, 80.0, 5.0, part, GOLD);
     }
 }
 

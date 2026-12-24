@@ -71,14 +71,13 @@ fn enemies_drop_charms_and_orbs_at_the_written_chance() {
 }
 
 #[test]
-fn a_charm_waits_on_the_ground_and_flies_to_whoever_comes_close() {
+fn a_charm_waits_on_the_ground_until_it_is_picked_up() {
     let mut w = arena(SwordId::VentoRaso);
     let prize = Prize::Charm(charm(CharmKind::Fang, Rarity::Rare));
     w.let_fall(prize, w.player.pos + vec2(100.0, 0.0));
     run(&mut w, NONE, ORB_STEPS * 2);
     assert_eq!(w.drops.len(), 1);
-    w.player.pos += vec2(65.0, 0.0);
-    let events = run(&mut w, NONE, 30);
+    let events = pick_up(&mut w);
     let expected = charm(CharmKind::Fang, Rarity::Rare);
     assert!(events.contains(&Event::Looted(expected)) && w.drops.is_empty());
     assert!(

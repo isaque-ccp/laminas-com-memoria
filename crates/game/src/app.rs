@@ -207,6 +207,10 @@ impl App {
         if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
             self.backpack=Default::default();
         }
+        // Segurar E em uma peça não atravessa um menu: o toque precisa começar no mundo.
+        if !screen.runs_world() && let Some(session) = &mut self.session {
+            session.world.picking = None;
+        }
         self.screen = screen;
     }
 
@@ -732,6 +736,43 @@ mod tests {
         app.act(Confirm);
         assert!(matches!(app.screen, Screen::Dialog(_)));
         app.act(Confirm);
+    }
+
+    #[test]
+    fn holding_a_piece_does_not_cross_a_menu() {
+        use laminas_core::input::Input;
+        use laminas_core::loot::Prize;
+        use laminas_core::workshop::Item;
+        let dir = folder("segurar");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        world.drops.clear();
+        let sword = world.player.sword().unwrap();
+        let gear = world.roll_gear(Item::Weapon(sword), Rarity::Rare);
+        world.let_fall(Prize::Blade(gear), world.player.pos);
+        let step = |app: &mut App, interact, interact_held| {
+            let mut latch = Latch::default();
+            latch.read(Input { interact, interact_held, ..Input::default() });
+            app.tick(&mut latch);
+        };
+        for _ in 0..30 {
+            step(&mut app, false, false);
+        }
+        step(&mut app, true, true);
+        for _ in 0..19 {
+            step(&mut app, false, true);
+        }
+        let picking = |app: &App| app.session.as_ref().unwrap().world.picking;
+        assert!(picking(&app).is_some());
+        app.act(MenuAction::Pause);
+        assert_eq!((&app.screen, picking(&app)), (&Screen::Paused, None));
+        app.act(MenuAction::Confirm);
+        for _ in 0..60 {
+            step(&mut app, false, true);
+        }
+        step(&mut app, false, false);
+        assert_eq!(app.session.as_ref().unwrap().world.drops.len(), 1);
     }
 
     #[test]

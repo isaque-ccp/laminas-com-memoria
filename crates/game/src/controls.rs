@@ -42,6 +42,7 @@ pub fn read_input() -> Input {
         guard: down(&[KeyCode::LeftShift, KeyCode::RightShift]),
         swap: is_key_pressed(KeyCode::Q),
         interact: is_key_pressed(KeyCode::E),
+        interact_held: is_key_down(KeyCode::E),
     }
 }
 
@@ -102,6 +103,7 @@ pub fn merge(keyboard: Input, pad: Input) -> Input {
         guard: keyboard.guard || pad.guard,
         swap: keyboard.swap || pad.swap,
         interact: keyboard.interact || pad.interact,
+        interact_held: keyboard.interact_held || pad.interact_held,
     }
 }
 
@@ -197,6 +199,7 @@ impl Pad {
                 mv: if cross == Vec2::ZERO { stick } else { cross },
                 heavy: pad.is_pressed(Button::North),
                 guard: pad.is_pressed(Button::LeftTrigger),
+                interact_held: pad.is_pressed(Button::East),
                 ..Input::default()
             };
             frame.input = merge(frame.input, held);
@@ -254,6 +257,8 @@ impl Latch {
             mv: self.now.mv,
             heavy: self.now.heavy || tapped.heavy,
             guard: self.now.guard || tapped.guard,
+            // Só o botão de agora: um toque que já soltou pega a peça na hora.
+            interact_held: self.now.interact_held,
             ..tapped
         }
     }
@@ -305,6 +310,28 @@ mod tests {
         let second = latch.take();
         assert!(!second.light && !second.heavy);
         assert_eq!(second.mv, vec2(1.0, 0.0));
+    }
+
+    #[test]
+    fn interact_is_held_only_while_the_button_is_down() {
+        let down = Input {
+            interact: true,
+            interact_held: true,
+            ..Input::default()
+        };
+        // Um toque que começou e acabou entre dois passos chega sem estar segurado.
+        let mut latch = Latch::default();
+        latch.read(down);
+        latch.read(Input::default());
+        let tap = latch.take();
+        assert!(tap.interact && !tap.interact_held);
+
+        latch.read(down);
+        let first = latch.take();
+        assert!(first.interact && first.interact_held);
+        let second = latch.take();
+        assert!(!second.interact && second.interact_held);
+        assert!(merge(Input::default(), down).interact_held);
     }
 
     #[test]

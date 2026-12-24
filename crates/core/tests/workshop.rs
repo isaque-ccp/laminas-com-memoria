@@ -330,7 +330,8 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
         let mut w = inside(place, ClassId::Knight, 17);
         for guard in &EnemyKind::VASSALS[index * 2..index * 2 + 2] {
             w.enemies.iter_mut().find(|e| e.kind == *guard).unwrap().hp = 0.0;
-            let drops = armed(&w.step(&NONE));
+            w.step(&NONE);
+            let drops = armed(&pick_up(&mut w));
             assert_eq!(drops.len(), 1);
             assert!(drops[0].rarity >= Rarity::Rare);
             assert!(!drops[0].id.exclusive());

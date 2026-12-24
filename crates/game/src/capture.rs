@@ -241,6 +241,10 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "tecnica" => input.technique = true,
                 "troca" => input.swap = true,
                 "usa" => input.interact = true,
+                "segura" => {
+                    input.interact = true;
+                    input.interact_held = true;
+                }
                 _ => return Err(fail(&format!("não conheço \"{word}\""))),
             }
         }
@@ -304,6 +308,12 @@ mod tests {
         assert!(parse("peca 0").is_err());
         assert!(parse("peca 8").is_err());
         assert!(parse("peca").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_hold_the_use_button() {
+        let cues = parse("30 segura").unwrap();
+        assert!(matches!(&cues[..], [Cue::Steps(30, i)] if i.interact && i.interact_held));
     }
 
     #[test]

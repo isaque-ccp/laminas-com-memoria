@@ -4,9 +4,10 @@ use laminas_core::blades::Blade;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
 use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::ground::Focus;
 use laminas_core::input::Input;
 use laminas_core::lands::{Lands, Place};
-use laminas_core::loot::Rarity;
+use laminas_core::loot::{Prize, Rarity};
 use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::player::Action;
@@ -22,6 +23,7 @@ pub const NONE: Input = Input {
     guard: false,
     swap: false,
     interact: false,
+    interact_held: false,
 };
 pub const LIGHT: Input = Input {
     light: true,
@@ -442,4 +444,28 @@ pub fn read_serpent(w: &World, her: &Enemy, boss: &Boss) -> Input {
             }
         }
     }
+}
+
+/// Vai até cada peça no chão daqui e a pega com um toque, como quem joga. Devolve o que aconteceu e
+/// deixa o jogador onde estava.
+pub fn pick_up(w: &mut World) -> Vec<Event> {
+    let from = w.player.pos;
+    let mut events = Vec::new();
+    for _ in 0..40 {
+        let mut pieces = w.drops.iter().filter(|d| d.prize != Prize::Orb);
+        let Some((id, at)) = pieces.next().map(|d| (d.id, d.pos)) else {
+            w.player.pos = from;
+            return events;
+        };
+        w.player.pos = at;
+        for _ in 0..600 {
+            if w.focus() == Some(Focus::Drop(id)) && w.player.action == Action::Free {
+                break;
+            }
+            events.extend(w.step(&NONE));
+            w.player.pos = at;
+        }
+        events.extend(w.step(&INTERACT));
+    }
+    panic!("não deu para pegar tudo: {:?}", w.drops);
 }

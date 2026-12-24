@@ -699,9 +699,15 @@ impl Session {
                     hud::rarity_name(rarity)
                 ));
             }
-            Event::Dropped{item,rarity,pos,automatic}=>{
+            Event::Dropped{item,rarity,pos,automatic,kept}=>{
+                // A peça que fica no save já vale, mesmo se o jogo fechar antes de ela ser pega.
+                self.save_due |= kept;
                 self.celebrate(rarity);
                 self.reveals.push(Reveal{item,rarity,pos,age:0,automatic,collected:false,new:false});
+            }
+            Event::Scrapped { fragments, .. } => {
+                self.save_due = true;
+                self.toast(format!("Reciclada: +{fragments} fragmentos"));
             }
             Event::Looted(charm) => self.picked(Item::Amulet(charm.kind),charm.rarity,false),
             Event::Armed{blade,new,..}=> self.picked(Item::Weapon(blade.id),blade.rarity,new),
@@ -912,6 +918,31 @@ mod tests {
             s.react(event.clone(), &texts);
             assert!(s.save_due, "{event:?}");
         }
+    }
+
+    #[test]
+    fn a_kept_piece_and_a_scrapped_one_ask_to_be_saved() {
+        let dropped = |kept| Event::Dropped {
+            item: Item::Weapon(SwordId::VentoRaso),
+            rarity: laminas_core::loot::Rarity::Rare,
+            pos: Vec2::ZERO,
+            automatic: false,
+            kept,
+        };
+        let (mut s, texts) = session();
+        s.react(dropped(false), &texts);
+        assert!(!s.save_due);
+        s.react(dropped(true), &texts);
+        assert!(s.save_due);
+
+        let (mut s, texts) = session();
+        let scrapped = Event::Scrapped {
+            fragments: 10,
+            pos: Vec2::ZERO,
+        };
+        s.react(scrapped, &texts);
+        assert!(s.save_due);
+        assert_eq!(s.toasts[0].0, "Reciclada: +10 fragmentos");
     }
 
     #[test]
