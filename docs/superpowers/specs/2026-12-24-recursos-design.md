@@ -10,7 +10,7 @@ O usuário sente falta de escolher: "tudo é estático", e gosta de jogos "com v
 
 - Mana **no lugar das cargas**.
 - Escudo de energia para as builds que quiserem, "ao invés de vida apenas". Ele volta **sozinho**, sem poção.
-- Poções de vida e de mana, nas teclas **1** e **2**.
+- Poções de vida e de mana, nas teclas **1** e **2**, que se recarregam **com os inimigos derrotados**.
 
 ## Fora desta entrega
 
@@ -36,7 +36,7 @@ O usuário sente falta de escolher: "tudo é estático", e gosta de jogos "com v
 **Poções**
 | Caminho | Troca | |
 |---|---|---|
-| Frascos que se recarregam | Sempre à mão, sem caçar poção; chefes precisam de ajuste | **Proposta aceita junto com as teclas** |
+| Frascos que se recarregam | Sempre à mão, enchem ao derrotar inimigos; chefes precisam de ajuste | **Escolhido por ele** |
 | Poções que se juntam | Sensação de estoque; quem perde muito fica sem nenhuma | |
 
 **Escudo de energia**
@@ -80,7 +80,9 @@ O usuário sente falta de escolher: "tudo é estático", e gosta de jogos "com v
 | Controle | Segurar LT + A | Segurar LT + B |
 | Efeito | 35% da vida máxima em 2 s | 50% da mana em 2 s |
 
-- Cada um tem 3 usos. Descansar e acordar enchem os dois. Cada inimigo comum derrotado devolve um oitavo de uso aos dois; elite, guarda e campeão, um uso inteiro. Os que um chefe chama não devolvem nada.
+- Cada um tem 3 usos, e **derrotar inimigos é o que os recarrega durante o jogo**: quatro comuns devolvem um uso aos dois frascos; um elite, guarda de castelo ou campeão devolve um uso sozinho. Uma barrinha no frasco mostra quanto falta para o próximo.
+- Descansar e acordar também enchem os dois **(proposta)**. Sem isso, quem cai em um chefe acordaria na porta dele com os frascos vazios e nenhum inimigo por perto.
+- Os inimigos que um chefe chama não recarregam nada: na luta contra ele, são 3 usos e pronto.
 - Beber leva meio segundo, andando devagar, e só começa com as mãos livres. Um golpe interrompe: o gole se perde, o uso não.
 - Com a barra cheia ou sem usos, nada é gasto.
 - Os usos ficam no jogo salvo. As gotas de vida continuam. O frasco de vida **não** enche o escudo.
