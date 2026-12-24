@@ -7,6 +7,9 @@
 // `exclusive`: chance de a arma do chefe ser a exclusiva dele. Na vitória de número `patience` sem ela,
 // ela vem com certeza.
 // `orb`: chance de deixar uma gota de vida, que cura `orb_heal` da vida máxima.
+// `affixes`: a faixa de cada status, do tier I ao V. Os valores são porcentagens, menos a Sede, em vida.
+// `odds`: por grau, do comum ao celestial, a chance em % de cada tier. Cada linha soma 100.
+// `effects`: os efeitos das míticas e celestiais.
 (
     orb_heal: 0.10,
     exclusive: 0.25,
@@ -43,5 +46,31 @@
         (kind: Viper, likes: Scale, charm: 0.24, rare: 0.22, legendary: 0.04, orb: 0.25, blade: (0.13, 0.18, 0.02)),
         (kind: Toad, likes: Heart, charm: 0.26, rare: 0.22, legendary: 0.04, orb: 0.28, blade: (0.14, 0.18, 0.02)),
         (kind: Murasaki, likes: Scale, charm: 1.00, rare: 0.00, legendary: 1.00, orb: 0.00, blade: (1.00, 0.7, 0.3)),
+    ],
+    affixes: [
+        (kind: Edge, name: "Fio", tiers: ((2, 3), (4, 5), (6, 8), (9, 11), (12, 15))),
+        (kind: Keen, name: "Precisão", tiers: ((1, 1), (2, 2), (3, 4), (5, 6), (7, 9))),
+        (kind: Weight, name: "Peso", tiers: ((4, 6), (7, 10), (11, 15), (16, 21), (22, 28))),
+        (kind: Rhythm, name: "Ritmo", tiers: ((3, 5), (6, 9), (10, 14), (15, 20), (21, 28))),
+        (kind: Guard, name: "Guarda", tiers: ((1, 1), (2, 2), (3, 4), (5, 6), (7, 8))),
+        (kind: Thirst, name: "Sede", tiers: ((1, 1), (2, 2), (3, 3), (4, 5), (6, 7))),
+        (kind: Light, name: "Leveza", tiers: ((2, 3), (4, 5), (6, 8), (9, 11), (12, 15))),
+    ],
+    odds: (
+        (100, 0, 0, 0, 0),
+        (60, 40, 0, 0, 0),
+        (30, 45, 25, 0, 0),
+        (10, 45, 45, 0, 0),
+        (0, 25, 45, 30, 0),
+        (0, 0, 35, 45, 20),
+        (0, 0, 15, 50, 35),
+    ),
+    effects: [
+        (kind: GhostCut, name: "Corte Fantasma", text: "A esquiva perfeita solta um corte em volta, com 80% do dano de um golpe leve"),
+        (kind: Echo, name: "Eco", text: "A cada cinco golpes leves que acertam, o quinto se repete com metade do dano"),
+        (kind: Ruin, name: "Ruína", text: "Quebrar a postura de um inimigo fere os outros em volta, com o dano de um golpe leve"),
+        (kind: Harvest, name: "Colheita", text: "Derrotar um inimigo dá 10% a mais de dano por 4 segundos"),
+        (kind: LastThread, name: "Último Fio", text: "Com menos de 30% da vida, 10% a mais de dano"),
+        (kind: Bastion, name: "Bastião", text: "Aparar ou bloquear um golpe dá 40% a mais de dano no próximo acerto, em até 4 segundos"),
     ],
 )

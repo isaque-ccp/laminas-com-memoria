@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::{Blade, boss_index, rarity_of};
 use crate::data::SwordId;
 use crate::data::{EnemyKind, GameData};
+use crate::gear::{AffixDef, EffectDef};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
@@ -131,6 +132,10 @@ pub struct LootDef {
     pub patience: u32,
     pub charms: Vec<CharmDef>,
     pub drops: Vec<DropDef>,
+    pub affixes: Vec<AffixDef>,
+    /// Por grau, a chance em % de cada tier, do I ao V.
+    pub odds: [[u32; 5]; 7],
+    pub effects: Vec<EffectDef>,
 }
 
 impl LootDef {

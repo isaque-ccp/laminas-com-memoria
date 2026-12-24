@@ -280,11 +280,11 @@ impl World { pub fn refuse(&mut self, treasure: &Treasure, refused: &[usize]) ->
 
 ## Ordem e divisão
 
-1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. As tarefas mexem nos mesmos arquivos, então uma só escreve por vez. Quem revisa é sempre de outro fornecedor.
+1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10. As tarefas mexem nos mesmos arquivos, então uma só escreve por vez. Quem revisa nunca é quem escreveu. Por enquanto tudo com a Anthropic, a pedido do usuário: a cota do Antigravity acabou e a OpenAI está de fora.
 
 | Tarefas | Quem escreve | Quem revisa |
 |---|---|---|
-| 1 a 5, regras e saves | Antigravity (Gemini Neon) | Anthropic |
-| 6, 7 e 9, telas | Anthropic | Antigravity (Gemini Neon) |
-| 8, aura e som | Antigravity (Gemini Neon) | Anthropic |
-| 10 e a integração | Opus 5.6, que orquestra | Antigravity (Gemini Neon) |
+| 1 a 5, regras e saves | Anthropic (outro agente) | Anthropic |
+| 6, 7 e 9, telas | Anthropic | Anthropic (outro agente) |
+| 8, aura e som | Anthropic (outro agente) | Anthropic |
+| 10 e a integração | Opus 5.6, que orquestra | Anthropic (outro agente) |

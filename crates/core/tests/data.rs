@@ -111,3 +111,20 @@ fn a_broken_file_is_reported_by_file_name() {
         .expect_err("deveria falhar");
     assert!(err.contains("classes.ron"), "{err}");
 }
+
+#[test]
+fn loot_tables_that_break_the_ceiling_are_refused() {
+    let parse = |loot: &str| GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot);
+    assert!(parse(LOOT).is_ok());
+    // Comum com chance de tier II passa do teto, mesmo somando 100.
+    let ceiling = LOOT.replace("(100, 0, 0, 0, 0)", "(90, 10, 0, 0, 0)");
+    assert!(parse(&ceiling).is_err(), "chance acima do teto do grau");
+    let short = LOOT.replace("(60, 40, 0, 0, 0)", "(60, 30, 0, 0, 0)");
+    assert!(parse(&short).is_err(), "linha que não soma 100");
+    let inverted = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(3, 2), (4, 5), (6, 8)");
+    assert!(parse(&inverted).is_err(), "faixa invertida");
+    let empty = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(0, 0), (4, 5), (6, 8)");
+    assert!(parse(&empty).is_err(), "faixa vazia");
+    let missing = LOOT.replace("kind: Light,", "kind: Edge,");
+    assert!(parse(&missing).is_err(), "tipo faltando ou repetido");
+}

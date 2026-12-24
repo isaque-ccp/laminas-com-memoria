@@ -4,8 +4,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy::Enemy;
+use crate::gear::{AffixKind, Effect};
 use crate::lands::Realm;
-use crate::loot::{CharmKind, LootDef};
+use crate::loot::{CharmKind, LootDef, Rarity};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum SwordKind {
@@ -462,6 +463,9 @@ impl GameData {
         let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;
         loot.charms = in_order(file, loot.charms, &CharmKind::ALL, |c| c.kind)?;
         loot.drops = in_order(file, loot.drops, &EnemyKind::ALL, |d| d.kind)?;
+        loot.affixes = in_order(file, loot.affixes, &AffixKind::ALL, |a| a.kind)?;
+        loot.effects = in_order(file, loot.effects, &Effect::ALL, |e| e.kind)?;
+        check_rolls(file, &loot)?;
         let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
             e.kind
         })?;
@@ -500,6 +504,32 @@ impl GameData {
             None => self.enemy(enemy.kind),
         }
     }
+}
+
+/// Recusa tabelas de status com que o sorteio falharia ou passaria do teto de um grau.
+fn check_rolls(file: &str, loot: &LootDef) -> Result<(), String> {
+    for affix in &loot.affixes {
+        if affix
+            .tiers
+            .iter()
+            .any(|&(low, high)| low == 0 || low > high)
+        {
+            return Err(format!(
+                "{file}: {:?} tem faixa vazia ou invertida",
+                affix.kind
+            ));
+        }
+    }
+    for (rarity, odds) in Rarity::ALL.into_iter().zip(&loot.odds) {
+        if odds.iter().map(|&chance| u64::from(chance)).sum::<u64>() != 100 {
+            return Err(format!("{file}: as chances de {rarity:?} não somam 100"));
+        }
+        let above = &odds[usize::from(rarity.top_tier())..];
+        if above.iter().any(|&chance| chance > 0) {
+            return Err(format!("{file}: {rarity:?} tem chance acima do teto"));
+        }
+    }
+    Ok(())
 }
 
 /// Lê uma tabela e a devolve na ordem de `ids`, para que o identificador sirva de índice.

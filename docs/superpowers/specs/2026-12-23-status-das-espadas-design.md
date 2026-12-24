@@ -211,7 +211,7 @@ dos números para o teste de equilíbrio, sem mudar o tier máximo nem o número
 
 ## Como o trabalho será feito
 
-O Opus 5.6 orquestra, com agentes da Anthropic e do Antigravity (Gemini Neon). A OpenAI fica de fora por
+O Opus 5.6 orquestra, com agentes da Anthropic. O Antigravity volta quando houver cota. A OpenAI fica de fora por
 enquanto, a pedido do usuário. O plano divide as tarefas depois da aprovação.
 Commits e PRs não creditam o Claude.
 

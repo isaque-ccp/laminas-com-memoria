@@ -13,6 +13,7 @@ mod doorstep;
 pub mod enemy;
 pub mod field;
 pub mod finish;
+pub mod gear;
 pub mod input;
 pub mod lands;
 pub mod loot;

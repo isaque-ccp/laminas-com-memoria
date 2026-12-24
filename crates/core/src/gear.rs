@@ -1,0 +1,232 @@
+//! A peça de equipamento: status sorteados e limitados pela raridade.
+
+use serde::{Deserialize, Serialize};
+
+use crate::data::{GameData, SwordId};
+use crate::loot::{LootDef, Rarity};
+use crate::math::Rng;
+use crate::workshop::Item;
+
+/// Quanto o grau da peça multiplica o dano.
+pub const PIECE_EDGE: [f32; 7] = [1.0, 1.03, 1.06, 1.10, 1.15, 1.20, 1.25];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AffixKind {
+    /// Fio: mais dano.
+    Edge,
+    /// Precisão: chance de crítico.
+    Keen,
+    /// Peso: mais dano na postura.
+    Weight,
+    /// Ritmo: o fôlego volta mais rápido.
+    Rhythm,
+    /// Guarda: menos dano recebido.
+    Guard,
+    /// Sede: vida por inimigo derrotado.
+    Thirst,
+    /// Leveza: a esquiva gasta menos fôlego.
+    Light,
+}
+
+impl AffixKind {
+    pub const ALL: [AffixKind; 7] = [
+        AffixKind::Edge,
+        AffixKind::Keen,
+        AffixKind::Weight,
+        AffixKind::Rhythm,
+        AffixKind::Guard,
+        AffixKind::Thirst,
+        AffixKind::Light,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Affix {
+    pub kind: AffixKind,
+    /// De 1 a 5.
+    pub tier: u8,
+    pub value: u32,
+}
+
+/// O efeito especial das míticas e celestiais.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Effect {
+    GhostCut,
+    Echo,
+    Ruin,
+    Harvest,
+    LastThread,
+    Bastion,
+}
+
+impl Effect {
+    pub const ALL: [Effect; 6] = [
+        Effect::GhostCut,
+        Effect::Echo,
+        Effect::Ruin,
+        Effect::Harvest,
+        Effect::LastThread,
+        Effect::Bastion,
+    ];
+}
+
+/// As faixas de um status, do tier I ao V.
+#[derive(Clone, Debug, Deserialize)]
+pub struct AffixDef {
+    pub kind: AffixKind,
+    pub name: String,
+    pub tiers: [(u32, u32); 5],
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct EffectDef {
+    pub kind: Effect,
+    pub name: String,
+    pub text: String,
+}
+
+pub type GearId = u32;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Gear {
+    pub id: GearId,
+    pub item: Item,
+    pub rarity: Rarity,
+    pub affixes: Vec<Affix>,
+    pub effect: Option<Effect>,
+    pub favorite: bool,
+}
+
+impl Rarity {
+    /// O maior tier que um status alcança neste grau.
+    pub fn top_tier(self) -> u8 {
+        [1, 2, 3, 3, 4, 5, 5][self as usize]
+    }
+
+    /// Quantos status uma peça deste grau tem.
+    pub fn affixes(self) -> usize {
+        [1, 2, 2, 3, 3, 4, 4][self as usize]
+    }
+}
+
+impl Gear {
+    /// Uma peça sem status nem efeito.
+    pub fn plain(id: GearId, item: Item, rarity: Rarity) -> Self {
+        Gear {
+            id,
+            item,
+            rarity,
+            affixes: Vec::new(),
+            effect: None,
+            favorite: false,
+        }
+    }
+
+    pub fn roll(id: GearId, item: Item, rarity: Rarity, loot: &LootDef, rng: &mut Rng) -> Self {
+        let mut gear = Gear::plain(id, item, rarity);
+        gear.complete(loot, rng);
+        gear
+    }
+
+    /// Sobe um grau, mantendo o que já tinha. Devolve `false` na celestial.
+    pub fn raise(&mut self, loot: &LootDef, rng: &mut Rng) -> bool {
+        let Some(next) = self.rarity.next() else {
+            return false;
+        };
+        self.rarity = next;
+        self.complete(loot, rng);
+        true
+    }
+
+    /// Dá à peça o que o grau dela pede e ela ainda não tem.
+    fn complete(&mut self, loot: &LootDef, rng: &mut Rng) {
+        while self.affixes.len() < self.rarity.affixes() {
+            let free: Vec<_> = AffixKind::ALL
+                .into_iter()
+                .filter(|&kind| self.affixes.iter().all(|a| a.kind != kind))
+                .collect();
+            let kind = free[rng.below(free.len())];
+            let tier = draw_tier(&loot.odds[self.rarity as usize], rng);
+            self.affixes.push(draw_value(kind, tier, loot, rng));
+        }
+        if self.rarity >= Rarity::Mythic && self.effect.is_none() {
+            self.effect = Some(Effect::ALL[rng.below(Effect::ALL.len())]);
+        }
+        if self.rarity == Rarity::Celestial && self.affixes.iter().all(|a| a.tier < 5) {
+            let at = rng.below(self.affixes.len());
+            self.affixes[at] = draw_value(self.affixes[at].kind, 5, loot, rng);
+        }
+    }
+
+    /// O valor deste status na peça, ou 0 se ela não o tem.
+    pub fn value(&self, kind: AffixKind) -> u32 {
+        let found = self.affixes.iter().find(|a| a.kind == kind);
+        found.map_or(0, |a| a.value)
+    }
+
+    pub fn sword(&self) -> Option<SwordId> {
+        match self.item {
+            Item::Weapon(id) => Some(id),
+            Item::Amulet(_) => None,
+        }
+    }
+
+    /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma.
+    pub fn pace(&self, data: &GameData) -> f32 {
+        self.sword().map_or(0.0, |id| {
+            let sword = data.sword(id);
+            let edge = 1.0 + self.value(AffixKind::Edge) as f32 / 100.0;
+            sword.base / sword.light_s * PIECE_EDGE[self.rarity as usize] * edge
+        })
+    }
+}
+
+fn draw_tier(odds: &[u32; 5], rng: &mut Rng) -> u8 {
+    let mut roll = rng.below(100) as u32;
+    let mut tier = 1;
+    // `GameData::parse` garante que cada linha soma 100.
+    for &chance in odds {
+        if roll < chance {
+            break;
+        }
+        roll -= chance;
+        tier += 1;
+    }
+    tier
+}
+
+fn draw_value(kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
+    let (low, high) = loot.affixes[kind as usize].tiers[tier as usize - 1];
+    let value = low + rng.below((high - low + 1) as usize) as u32;
+    Affix { kind, tier, value }
+}
+
+/// O que muda ao trocar a peça atual pela nova.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Comparison {
+    /// Diferença de dano por segundo, em %. 0 se não há com o que comparar.
+    pub pace: i32,
+    /// Cada status de uma das duas peças: tipo, valor na nova e na atual.
+    pub rows: Vec<(AffixKind, u32, u32)>,
+}
+
+pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData) -> Comparison {
+    let before = old.map_or(0.0, |gear| gear.pace(data));
+    let pace = if before > 0.0 {
+        ((new.pace(data) / before - 1.0) * 100.0).round() as i32
+    } else {
+        0
+    };
+    let rows = AffixKind::ALL
+        .into_iter()
+        .map(|kind| {
+            (
+                kind,
+                new.value(kind),
+                old.map_or(0, |gear| gear.value(kind)),
+            )
+        })
+        .filter(|&(_, new, old)| new > 0 || old > 0)
+        .collect();
+    Comparison { pace, rows }
+}
