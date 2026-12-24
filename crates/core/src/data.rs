@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy::Enemy;
-use crate::gear::{AffixKind, Effect};
+use crate::gear::{AffixKind, Effect, MAX_AFFIX_VALUE};
 use crate::lands::Realm;
 use crate::loot::{CharmKind, LootDef, Rarity};
 
@@ -516,6 +516,12 @@ fn check_rolls(file: &str, loot: &LootDef) -> Result<(), String> {
         {
             return Err(format!(
                 "{file}: {:?} tem faixa vazia ou invertida",
+                affix.kind
+            ));
+        }
+        if affix.tiers.iter().any(|&(_, high)| high > MAX_AFFIX_VALUE) {
+            return Err(format!(
+                "{file}: {:?} tem faixa acima de {MAX_AFFIX_VALUE}",
                 affix.kind
             ));
         }

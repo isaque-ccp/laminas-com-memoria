@@ -65,6 +65,12 @@ fn keep_old(dir: &Path, slot: usize) -> io::Result<()> {
     match version_of(&old) {
         Some(version) if version < SAVE_VERSION => {
             let base = format!("{}.versao-{version}", stem(slot));
+            let kept = copy_names(&base)
+                .take_while(|name| dir.join(name).exists())
+                .any(|name| fs::read(dir.join(name)).is_ok_and(|copy| copy == old.as_bytes()));
+            if kept {
+                return Ok(());
+            }
             replace(dir, &free_name(dir, &base), &old)
         }
         _ => Ok(()),
@@ -101,11 +107,15 @@ pub fn load(dir: &Path, slot: usize, data: &GameData, lands: &Lands) -> LoadOutc
     }
 }
 
+/// Os nomes das cópias, em ordem.
+fn copy_names(base: &str) -> impl Iterator<Item = String> + '_ {
+    let numbered = (2..).map(move |n| format!("{base}-{n}.ron"));
+    std::iter::once(format!("{base}.ron")).chain(numbered)
+}
+
 /// Um nome de cópia que ainda não existe, para uma cópia nunca apagar outra.
 fn free_name(dir: &Path, base: &str) -> String {
-    let numbered = (2..).map(|n| format!("{base}-{n}.ron"));
-    std::iter::once(format!("{base}.ron"))
-        .chain(numbered)
+    copy_names(base)
         .find(|name| !dir.join(name).exists())
         .expect("sempre há um número livre")
 }
@@ -245,16 +255,28 @@ mod tests {
         assert!(!dir.0.join("save.versao-3-2.ron").exists());
         assert!(!dir.0.join("save.versao-4.ron").exists());
 
-        // Outra cópia nunca apaga a primeira.
+        // Um original que já está guardado não é copiado de novo.
         fs::write(dir.0.join("save.ron"), old).unwrap();
         store(&dir.0, 0, &new).unwrap();
-        assert_eq!(read("save.versao-3-2.ron"), old);
+        assert!(!dir.0.join("save.versao-3-2.ron").exists());
+
+        // Outro original ganha cópia própria, que nunca apaga a primeira.
+        let other = format!("{old}\n");
+        fs::write(dir.0.join("save.ron"), &other).unwrap();
+        store(&dir.0, 0, &new).unwrap();
+        assert_eq!(read("save.versao-3.ron"), old);
+        assert_eq!(read("save.versao-3-2.ron"), other);
+        // E também é reconhecido entre as cópias numeradas.
+        fs::write(dir.0.join("save.ron"), &other).unwrap();
+        store(&dir.0, 0, &new).unwrap();
+        assert!(!dir.0.join("save.versao-3-3.ron").exists());
 
         // Uma pasta no lugar do temporário da cópia faz a cópia falhar.
-        fs::write(dir.0.join("save.ron"), old).unwrap();
+        let third = format!("{old}\n\n");
+        fs::write(dir.0.join("save.ron"), &third).unwrap();
         fs::create_dir(dir.0.join("save.versao-3-3.ron.tmp")).unwrap();
         assert!(store(&dir.0, 0, &new).is_err());
-        assert_eq!(read("save.ron"), old);
+        assert_eq!(read("save.ron"), third);
     }
 
     #[test]

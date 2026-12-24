@@ -4,7 +4,7 @@ use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
 use crate::finish;
-use crate::gear::{Gear, GearId};
+use crate::gear::{AffixKind, Gear, GearId};
 use crate::input::Input;
 use crate::loot::{Bag, Bonus};
 use crate::map::Map;
@@ -550,6 +550,21 @@ impl Player {
         self.equipped[self.active]
     }
 
+    /// O que o status da arma na mão dá: fração nos percentuais e pontos na Sede.
+    pub fn affix(&self, kind: AffixKind) -> f32 {
+        self.sword().map_or(0.0, |sword| self.affix_of(sword, kind))
+    }
+
+    /// O mesmo, da peça que vale desta arma.
+    pub(crate) fn affix_of(&self, sword: SwordId, kind: AffixKind) -> f32 {
+        let value = self.gear_of(sword).map_or(0, |gear| gear.value(kind)) as f32;
+        if kind == AffixKind::Thirst {
+            value
+        } else {
+            value / 100.0
+        }
+    }
+
     /// Põe uma espada em um espaço, cancelando o que estiver fazendo. Se ela já está no outro
     /// espaço, as duas trocam de lugar. Devolve `false` se o jogador não a tem.
     pub fn equip(&mut self, slot: usize, id: SwordId) -> bool {
@@ -733,7 +748,7 @@ impl Player {
             attack.advance[0] = to.normalized() * (to.length() - LUNGE_STOP).max(0.0);
         }
         self.transition_wait = ticks(TRANSITION_WAIT_S);
-        self.action = Action::Attack(attack);
+        self.begin(attack);
         events.push(Event::Transition { kind: sword.kind });
     }
 
@@ -752,7 +767,7 @@ impl Player {
 
         if input.dodge
             && (free || recovering || guarding)
-            && self.spend(DODGE_COST * (1.0 - self.bonus.light))
+            && self.spend(DODGE_COST * (1.0 - self.bonus.light - self.affix(AffixKind::Light)))
         {
             self.face(stick);
             let dir = if stick == Vec2::ZERO {
@@ -787,7 +802,7 @@ impl Player {
         self.face(stick);
         let mut attack = AttackState::new(Move::Light(combo), sword, self.facing.vec());
         attack.total = ticks(sword.light_s * self.soul.haste(sword.id));
-        self.action = Action::Attack(attack);
+        self.begin(attack);
     }
 
     fn start_technique(&mut self, stick: Vec2, sword: &SwordDef, events: &mut Vec<Event>) {
@@ -796,15 +811,12 @@ impl Player {
         };
         self.charges -= 1;
         self.face(stick);
-        self.action = if id == TechniqueId::Roseira {
-            Action::Thorns { t: 0 }
+        if id == TechniqueId::Roseira {
+            self.action = Action::Thorns { t: 0 };
         } else {
-            Action::Attack(AttackState::new(
-                Move::Technique(id),
-                sword,
-                self.facing.vec(),
-            ))
-        };
+            let attack = AttackState::new(Move::Technique(id), sword, self.facing.vec());
+            self.begin(attack);
+        }
         events.push(Event::Technique(id));
     }
 
@@ -822,7 +834,7 @@ impl Player {
         let mv = Move::Technique(TechniqueId::PassoCortante);
         let mut attack = AttackState::new(mv, sword, self.facing.vec());
         attack.link = link;
-        self.action = Action::Attack(attack);
+        self.begin(attack);
         events.push(Event::Technique(TechniqueId::PassoCortante));
     }
 
@@ -873,7 +885,7 @@ impl Player {
         let mut attack = self.strong_attack(Move::Finisher, sword);
         attack.target = Some(id);
         attack.advance = finish::advance(sword.id, to);
-        self.action = Action::Attack(attack);
+        self.begin(attack);
     }
 
     /// O golpe pesado, depois de `lights` golpes leves do combo.
@@ -887,13 +899,15 @@ impl Player {
         }
         self.face(stick);
         let holds = sword.kind == SwordKind::Katana || sword.id == SwordId::QuebraMuro;
-        self.action = if holds {
-            Action::Charge { t: 0, lights }
-        } else if let Some(branch) = self.branch(sword, lights) {
-            Action::Attack(self.strong_attack(Move::Branch(branch), sword))
-        } else {
-            Action::Attack(self.heavy_attack(sword, 0))
+        if holds {
+            self.action = Action::Charge { t: 0, lights };
+            return;
+        }
+        let attack = match self.branch(sword, lights) {
+            Some(branch) => self.strong_attack(Move::Branch(branch), sword),
+            None => self.heavy_attack(sword, 0),
         };
+        self.begin(attack);
     }
 
     fn advance_action(
@@ -947,7 +961,7 @@ impl Player {
                         None => self.heavy_attack(sword, held),
                     };
                     attack.t = 1;
-                    self.action = Action::Attack(attack);
+                    self.begin(attack);
                 }
             }
             Action::Attack(attack) => {
@@ -1042,7 +1056,29 @@ impl Player {
         let mut attack = AttackState::new(Move::Counter, sword, Vec2::ZERO);
         attack.t = attack.marks().0;
         attack.hit.extend(struck);
+        let attack = self.keen(attack);
         self.action = Action::Attack(attack.clone());
+        attack
+    }
+
+    /// Um golpe começa.
+    fn begin(&mut self, attack: AttackState) {
+        self.action = Action::Attack(self.keen(attack));
+    }
+
+    /// Um espinho, que sai sem tirar o jogador do que está fazendo.
+    pub(crate) fn thorn(&mut self, sword: &SwordDef) -> AttackState {
+        self.keen(AttackState::thorn(sword))
+    }
+
+    /// A Precisão. Todo ataque do jogador passa por aqui uma vez, ao começar. Sem chance, ou já
+    /// crítico, não sorteia, para não deslocar os sorteios das peças.
+    fn keen(&mut self, mut attack: AttackState) -> AttackState {
+        if !attack.crit {
+            let gear = self.gear_of(attack.sword);
+            let chance = gear.map_or(0, |g| g.value(AffixKind::Keen)) as usize;
+            attack.crit = chance > 0 && self.dice.below(100) < chance;
+        }
         attack
     }
 
@@ -1109,9 +1145,9 @@ impl Player {
         }
     }
 
-    /// O que sobra de um golpe depois da Costela antiga.
+    /// O que sobra de um golpe depois da Costela antiga e da Guarda.
     fn softened(&self, amount: f32) -> f32 {
-        amount * (1.0 - self.bonus.shield)
+        amount * (1.0 - self.bonus.shield - self.affix(AffixKind::Guard))
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
@@ -1144,7 +1180,8 @@ impl Player {
         if self.stamina_wait > 0 {
             self.stamina_wait -= 1;
         } else {
-            self.stamina = (self.stamina + STAMINA_PER_S / TICK_RATE).min(self.max_stamina);
+            let rate = STAMINA_PER_S * (1.0 + self.affix(AffixKind::Rhythm));
+            self.stamina = (self.stamina + rate / TICK_RATE).min(self.max_stamina);
         }
     }
 

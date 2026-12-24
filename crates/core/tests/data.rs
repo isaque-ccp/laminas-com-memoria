@@ -125,6 +125,11 @@ fn loot_tables_that_break_the_ceiling_are_refused() {
     assert!(parse(&inverted).is_err(), "faixa invertida");
     let empty = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(0, 0), (4, 5), (6, 8)");
     assert!(parse(&empty).is_err(), "faixa vazia");
+    let huge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 101), (4, 5), (6, 8)");
+    assert_ne!(huge, LOOT);
+    assert!(parse(&huge).is_err(), "faixa acima do que o save aceita");
+    let edge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 100), (4, 5), (6, 8)");
+    assert!(parse(&edge).is_ok());
     let twice = LOOT.replace("kind: Echo,", "kind: GhostCut,");
     assert_ne!(twice, LOOT);
     assert!(parse(&twice).is_err(), "efeito repetido");

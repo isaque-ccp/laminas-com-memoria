@@ -6,10 +6,13 @@ use common::*;
 use laminas_core::blood::POOL_S;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
+use laminas_core::gear::Gear;
 use laminas_core::lands::Place;
+use laminas_core::loot::Rarity;
 use laminas_core::map::{Map, Marker, TILE};
 use laminas_core::math::{Dir8, Vec2, ticks, vec2};
 use laminas_core::trick::ShotKind;
+use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 /// Uma sala que é toda Jardim, com o jogador no meio, olhando para a direita.
@@ -95,6 +98,15 @@ fn resting_and_leaving_the_garden_clean_the_ground() {
 #[test]
 fn a_leech_recovers_half_of_what_it_takes() {
     let mut w = garden(SwordId::VentoRaso);
+    // A conta é do golpe inteiro: sem a Guarda que a espada inicial pode trazer sorteada.
+    let plain = Gear::plain(0, Item::Weapon(SwordId::VentoRaso), Rarity::Common);
+    let mut events = Vec::new();
+    w.collect_gear(plain, &mut events);
+    let id = events.iter().find_map(|e| match e {
+        Event::Armed { gear, .. } => Some(*gear),
+        _ => None,
+    });
+    assert!(w.player.equip_gear(0, id.unwrap()));
     w.spawn(EnemyKind::Leech, w.player.pos + vec2(12.0, 0.0));
     w.enemies[0].hp = 90.0;
     w.enemies[0].dir = vec2(-1.0, 0.0);

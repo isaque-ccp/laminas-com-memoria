@@ -344,6 +344,13 @@ fn impossible_pieces_are_refused() {
             line(&text, "in_use: [", "(VentoRaso", "(Agulha, 1),"),
         ),
         (
+            "duas peças em uso na mesma arma",
+            line(&text, "in_use: [", "(VentoRaso", &{
+                let used = w.player.gear_of(SwordId::VentoRaso).unwrap().id;
+                format!("(VentoRaso, {used}), (VentoRaso, {used}),")
+            }),
+        ),
+        (
             "próximo número atrás",
             line(&text, "next_gear:", "next_gear:", "next_gear: 0,"),
         ),

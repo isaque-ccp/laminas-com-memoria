@@ -114,6 +114,17 @@ fn the_last_copy_the_favorites_and_the_hands_stay() {
 }
 
 #[test]
+fn a_full_wallet_still_recycles_and_stays_full() {
+    let mut w = three_swords();
+    let spare = Piece::Gear(piece(&mut w, SwordId::QuebraMuro, Rarity::Rare));
+    w.player.workshop.fragments = u32::MAX;
+    assert!(w.player.preview_pieces(&[spare]).is_some());
+    assert!(w.player.recycle_pieces(&[spare]).is_some());
+    assert_eq!(w.player.workshop.fragments, u32::MAX);
+    assert_eq!(w.player.copies(SwordId::QuebraMuro, Rarity::Rare), 0);
+}
+
+#[test]
 fn all_copies_of_an_amulet_never_go_together() {
     let mut w = game(ClassId::Ronin, 1);
     let heart = Charm {

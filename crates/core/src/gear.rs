@@ -85,6 +85,10 @@ pub struct EffectDef {
 
 pub type GearId = u32;
 
+/// O maior valor que um status pode ter. As faixas de `loot.ron` e o jogo salvo seguem o mesmo
+/// limite, para o jogo nunca gravar o que depois recusa.
+pub const MAX_AFFIX_VALUE: u32 = 100;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gear {
     pub id: GearId,

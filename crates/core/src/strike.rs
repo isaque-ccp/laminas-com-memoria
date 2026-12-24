@@ -4,6 +4,7 @@ use crate::combat::{DamageInput, PostureHit, Push, damage};
 use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId};
 use crate::enemy::{Enemy, Touch};
 use crate::field::Wave;
+use crate::gear::AffixKind;
 use crate::math::Vec2;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
 use crate::trick::Shot;
@@ -79,6 +80,8 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         ClassId::Knight => attack.impact_bonus,
         ClassId::Ronin | ClassId::Berserker => player.class_mult(false),
     };
+    let edge = player.affix_of(sword.id, AffixKind::Edge);
+    let weight = player.affix_of(sword.id, AffixKind::Weight);
     Blow {
         sword: sword.id,
         damage: DamageInput {
@@ -87,12 +90,14 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             level: player.level,
             strength: player.strength,
             sword_level: player.memory(sword.id).level,
-            class_mult: class_mult * (1.0 + player.bonus.damage) * player.edge(sword.id),
+            class_mult: class_mult * (1.0 + player.bonus.damage + edge) * player.edge(sword.id),
             posture_broken: false,
             crit: attack.crit,
         },
         posture: match attack.posture(sword) {
-            PostureHit::Points(points) => PostureHit::Points(points * (1.0 + player.bonus.weight)),
+            PostureHit::Points(points) => {
+                PostureHit::Points(points * (1.0 + player.bonus.weight + weight))
+            }
             other => other,
         },
         heavy: attack.heavy(),
@@ -191,7 +196,7 @@ pub(crate) fn receive(
     let toward = (enemy.pos - player.pos).normalized();
     if let (Action::Thorns { .. }, Some(id)) = (&player.action, player.sword()) {
         let sword = data.sword(id);
-        let thorn = AttackState::thorn(sword);
+        let thorn = player.thorn(sword);
         let blow = blow_of(&thorn, player, sword, toward).sharpened(player);
         strike(enemy, def, &blow, events);
         enemy.root(def);
@@ -303,11 +308,14 @@ pub(crate) fn take_shot(
 }
 
 /// O corte que volta para quem o lançou, com a força da espada na mão.
-pub(crate) fn return_shot(player: &Player, shot: &Shot, data: &GameData) -> Option<Wave> {
+pub(crate) fn return_shot(player: &mut Player, shot: &Shot, data: &GameData) -> Option<Wave> {
     let sword = data.sword(player.sword()?);
     let dir = shot.dir * -1.0;
-    let blow = blow_of(&AttackState::thorn(sword), player, sword, dir);
-    let blow = blow.offshoot(RETURN_POWER, RETURN_POSTURE, 10.0, dir);
+    let thorn = player.thorn(sword);
+    let blow = blow_of(&thorn, player, sword, dir);
+    let mut blow = blow.offshoot(RETURN_POWER, RETURN_POSTURE, 10.0, dir);
+    // Devolver é um ataque, e não um estilhaço: pode ser crítico.
+    blow.damage.crit = thorn.crit;
     Some(Wave::returned(shot.pos, blow))
 }
 

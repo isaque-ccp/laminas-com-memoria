@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::{Blade, boss_index, rarity_of};
 use crate::data::SwordId;
 use crate::data::{EnemyKind, GameData};
-use crate::gear::{AffixDef, EffectDef, Gear};
+use crate::gear::{AffixDef, AffixKind, EffectDef, Gear};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
@@ -435,7 +435,8 @@ impl World {
             let aside = self.luck.below(17) as f32 - 8.0;
             self.let_fall(Prize::Orb, pos + Vec2 { x: aside, y: 5.0 });
         }
-        self.player.heal(self.player.bonus.thirst, events);
+        let thirst = self.player.bonus.thirst + self.player.affix(AffixKind::Thirst);
+        self.player.heal(thirst, events);
     }
 
     pub fn let_fall(&mut self, prize: Prize, pos: Vec2) {

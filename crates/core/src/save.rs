@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
-use crate::gear::{Gear, GearId};
+use crate::gear::{Gear, GearId, MAX_AFFIX_VALUE};
 use crate::lands::{Lands, Place, Realm};
 use crate::loot::{CharmKind, LootDef, Rarity, WORN};
 use crate::math::Rng;
@@ -357,7 +357,7 @@ fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
                 "tier acima do grau",
             )?;
             rule(
-                (1..=100).contains(&affix.value),
+                (1..=MAX_AFFIX_VALUE).contains(&affix.value),
                 "valor de status impossível",
             )?;
         }
@@ -366,7 +366,9 @@ fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
             "efeito abaixo da mítica",
         )?;
     }
+    let mut used = HashSet::new();
     for &(sword, id) in &file.in_use {
+        rule(used.insert(sword), "duas peças em uso na mesma arma")?;
         let mut pieces = file.gear.iter();
         rule(
             pieces.any(|g| g.id == id && g.sword() == Some(sword)),

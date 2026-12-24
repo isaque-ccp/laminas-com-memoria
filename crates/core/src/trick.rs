@@ -144,7 +144,7 @@ impl World {
         self.shots.retain(|s| s.left > 0.0);
         for shot in returned {
             self.waves
-                .extend(return_shot(&self.player, &shot, &self.data));
+                .extend(return_shot(&mut self.player, &shot, &self.data));
             events.push(Event::Returned { pos: shot.pos });
         }
         if escaped {

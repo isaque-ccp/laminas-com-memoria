@@ -298,7 +298,8 @@ impl Player {
                 }
             };
             result.copies = result.copies.checked_add(1)?;
-            result.fragments = result.fragments.checked_add(rarity.value())?;
+            // A conta para no máximo, como a carteira: cheia não impede reciclar.
+            result.fragments = result.fragments.saturating_add(rarity.value());
         }
         // De cada arma sempre fica ao menos uma.
         let emptied = SwordId::ALL.into_iter().any(|sword| {
@@ -313,7 +314,6 @@ impl Player {
         if emptied {
             return None;
         }
-        self.workshop.fragments.checked_add(result.fragments)?;
         Some(result)
     }
 
@@ -325,7 +325,7 @@ impl Player {
             }
         }
         self.discard(pieces);
-        self.workshop.fragments += result.fragments;
+        self.workshop.fragments = self.workshop.fragments.saturating_add(result.fragments);
         Some(result)
     }
 }
