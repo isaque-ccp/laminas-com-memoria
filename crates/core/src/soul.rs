@@ -16,7 +16,7 @@ pub const MAX_CANDLES: u8 = 3;
 pub const MAX_PACE: u8 = 4;
 pub const MAX_HEAT: u8 = 5;
 const HEAT_HASTE: f32 = 0.05;
-const HEAT_S: f32 = 2.0;
+const HEAT_S: f32 = 4.0;
 /// Fases da lua até a cheia.
 pub const FULL_MOON: u8 = 3;
 pub const MAX_ROSES: u8 = 3;

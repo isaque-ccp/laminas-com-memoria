@@ -197,7 +197,7 @@ fn mage(sword: SwordId) -> World {
 }
 
 #[test]
-fn resonance_needs_a_different_skill_within_8_seconds() {
+fn resonance_needs_a_different_skill_within_20_seconds() {
     let roda = cast(&mut mage(SwordId::VentoRaso), SKILL);
     let risco = cast(&mut mage(SwordId::VentoRaso), SKILL_2);
 
@@ -210,12 +210,12 @@ fn resonance_needs_a_different_skill_within_8_seconds() {
     front(&mut w, LIGHT);
     close(cast(&mut w, SKILL_2), risco, 1.3);
     // A janela recomeça a cada skill.
-    run(&mut w, NONE, ticks(6.0));
+    run(&mut w, NONE, ticks(18.0));
     close(cast(&mut w, SKILL), roda, 1.3);
-    run(&mut w, NONE, ticks(6.0));
+    run(&mut w, NONE, ticks(18.0));
     assert!(w.player.resonance_left() > 0);
     close(cast(&mut w, SKILL_2), risco, 1.3);
-    run(&mut w, NONE, ticks(8.0));
+    run(&mut w, NONE, ticks(20.0));
     assert_eq!(w.player.resonance_left(), 0);
     assert_eq!(cast(&mut w, SKILL), roda);
 

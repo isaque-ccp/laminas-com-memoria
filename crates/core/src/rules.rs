@@ -25,7 +25,7 @@ const HAWK_FROM: f32 = 40.0;
 const HAWK_TO: f32 = 120.0;
 const HAWK_POWER: f32 = 0.3;
 /// Quanto a última skill ainda conta e quanto uma diferente ganha.
-pub const RESONANCE_S: f32 = 8.0;
+pub const RESONANCE_S: f32 = 20.0;
 const RESONANCE_POWER: f32 = 1.3;
 /// O Ki que paga uma skill.
 pub const MAX_KI: u8 = 5;

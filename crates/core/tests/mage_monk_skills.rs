@@ -24,7 +24,7 @@ fn fireball_explodes_on_first_contact_and_hits_the_circle_once() {
     dummy(&mut w, vec2(100.0, 0.0));
     assert!(hits(&tap(&mut w, SKILL, 18)).is_empty());
     let events = run(&mut w, NONE, 60);
-    assert_eq!(hits(&events), [28, 28]);
+    assert_eq!(hits(&events), [34, 34]);
     assert!(events.iter().any(|e| matches!(e, Event::Blast {pos,radius:28.0} if (44.0..55.0).contains(&(pos.x-w.player.pos.x)))));
     assert_eq!(w.enemies[2].hp, 100_000.0);
 }
@@ -47,7 +47,7 @@ fn fireball_expires_in_empty_space_and_fan_explodes_three_times() {
             .count(),
         3
     );
-    assert_eq!(hits(&events), [21]);
+    assert_eq!(hits(&events), [26]);
 }
 
 #[test]
@@ -80,11 +80,11 @@ fn ice_stops_actions_for_ninety_steps_even_when_hit_again() {
     let pos = w.enemies[0].pos;
     w.step(&SKILL);
     let first = (0..25).find_map(|_| hits(&w.step(&NONE)).first().copied());
-    assert_eq!(first, Some(12));
+    assert_eq!(first, Some(25));
     let state = w.enemies[0].state;
     run(&mut w, NONE, 35);
     w.player.charges = 1;
-    assert_eq!(hits(&tap(&mut w, SKILL, 53)), [12]);
+    assert_eq!(hits(&tap(&mut w, SKILL, 53)), [26], "4% do Ronin");
     assert_eq!(w.enemies[0].pos, pos);
     assert_eq!(w.enemies[0].state, state);
     assert!(w.enemies[0].frozen());
@@ -99,7 +99,7 @@ fn fuse_freezes_at_the_mark() {
     dummy(&mut w, vec2(-24.0, 0.0));
     assert!(hits(&tap(&mut w, SKILL, 40)).is_empty());
     w.player.pos.x += 80.0;
-    assert_eq!(hits(&run(&mut w, NONE, 160)), [16]);
+    assert_eq!(hits(&run(&mut w, NONE, 160)), [33]);
     let state = w.enemies[0].state;
     run(&mut w, NONE, 20);
     assert_eq!(w.enemies[0].state, state);
@@ -135,7 +135,7 @@ fn gust_is_wide_short_and_smashes_once() {
     dummy(&mut w, vec2(65.0, 21.0));
     dummy(&mut w, vec2(106.0, 0.0));
     let pos = w.enemies[0].pos;
-    assert_eq!(hits(&tap(&mut w, SKILL, 50)), [18]);
+    assert_eq!(hits(&tap(&mut w, SKILL, 50)), [34]);
     assert!(w.enemies[0].pos.x > pos.x + 36.0);
     for form in [None, Some(Leque)] {
         let mut w = form.map_or_else(
@@ -162,7 +162,7 @@ fn gust_pushes_toward_the_hand_on_return() {
     tap(&mut w, SKILL, 23);
     dummy(&mut w, vec2(30.0, 0.0));
     let pos = w.enemies[0].pos;
-    assert_eq!(hits(&run(&mut w, NONE, 40)), [9]);
+    assert_eq!(hits(&run(&mut w, NONE, 40)), [17]);
     assert!(w.enemies[0].pos.x < pos.x);
 }
 
@@ -180,7 +180,7 @@ fn fists_follow_ten_times_without_protection_or_crossing() {
         amounts.extend(hits(&w.step(&NONE)));
         assert!(w.player.pos.x < w.enemies[0].pos.x);
     }
-    assert_eq!(amounts, vec![4; 10]);
+    assert_eq!(amounts, vec![6; 10]);
     assert!(w.player.pos.x > start.x + 12.0);
     assert!(hits(&run(&mut w, NONE, 20)).is_empty());
 }
@@ -219,7 +219,7 @@ fn fists_choose_the_nearest_target_in_the_cone() {
     assert!(w.player.pos.y > 88.0);
     assert_eq!(w.enemies[0].hp, 100_000.0);
     assert_eq!(w.enemies[1].hp, 100_000.0);
-    assert_eq!(w.enemies[2].hp, 99_996.0);
+    assert_eq!(w.enemies[2].hp, 99_994.0);
 }
 
 #[test]

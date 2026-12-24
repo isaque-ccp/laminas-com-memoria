@@ -193,7 +193,7 @@ mod tests {
         w.player.rule.opening = 90;
         assert_eq!(opening(&w.player), Some(0.5));
         assert_eq!(resonance(&w.player), None);
-        w.player.rule.last_skill = Some((SkillId::BolaDeFogo, 240));
+        w.player.rule.last_skill = Some((SkillId::BolaDeFogo, 600));
         assert_eq!(resonance(&w.player), Some((SkillId::BolaDeFogo, 0.5)));
         w.player.rule.last_skill = Some((SkillId::BolaDeFogo, 0));
         assert_eq!(resonance(&w.player), None);

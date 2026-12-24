@@ -433,7 +433,7 @@ fn the_flurry_is_four_punches() {
 }
 
 #[test]
-fn hits_in_a_row_warm_the_fists_and_two_seconds_cool_them() {
+fn hits_in_a_row_warm_the_fists_and_four_seconds_cool_them() {
     let mut w = with(FISTS);
     dummy(&mut w, vec2(14.0, 0.0));
     let cold = {
@@ -448,7 +448,7 @@ fn hits_in_a_row_warm_the_fists_and_two_seconds_cool_them() {
     assert_eq!((w.player.heat(), MAX_HEAT), (5, 5));
     assert!(attack_of(&w).unwrap().2 < cold);
     w.enemies.clear();
-    run(&mut w, NONE, 100);
+    run(&mut w, NONE, 220);
     assert_eq!(w.player.heat(), 5);
     run(&mut w, NONE, 30);
     assert_eq!(w.player.heat(), 0);

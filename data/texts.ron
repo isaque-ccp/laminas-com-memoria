@@ -64,7 +64,7 @@
         (id: Berserker, rule: "Fúria", text: "Quanto menos vida, mais dano. Com 20% de vida, seus golpes causam 60% a mais."),
         (id: Assassin, rule: "Abertura", text: "Acerte pelas costas, logo após esquivar ou no aviso do ataque: o próximo golpe tem +35%."),
         (id: Archer, rule: "Olho de Falcão", text: "Quanto mais longe o alvo, mais dano: até 30% a mais."),
-        (id: Mage, rule: "Ressonância", text: "Trocar de skill em até 8 s deixa a nova 30% mais forte. Já nasce com as duas."),
+        (id: Mage, rule: "Ressonância", text: "Trocar de skill em até 20 s deixa a nova 30% mais forte. Já nasce com as duas."),
         (id: Monk, rule: "Ki", text: "Variar os golpes junta Ki. Com 5, a skill sai sem carga. Levar um golpe tira 2."),
     ],
     swords: [

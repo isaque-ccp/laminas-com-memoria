@@ -23,9 +23,9 @@
     (id: CaudaLonga, kind: Lance, name: "Cauda Longa", base: 25.5, light_s: 0.42, posture: 10, reach: 46, guard_s: 0, block: 0.7),
     // As armas do viajante, com a força das do ferreiro: as de perto batem por segundo como a Vento Raso, e
     // as de longe, 70% disso. O reino em que a peça nasce multiplica (`origins.ron`).
-    (id: DuasIrmas, kind: Daggers, name: "Duas Irmãs", base: 4.33, light_s: 0.20, posture: 5, reach: 20, guard_s: 0.22, block: 0),
-    (id: FimDeTarde, kind: Bow, name: "Fim de Tarde", base: 5.16, light_s: 0.34, posture: 6, reach: 20, guard_s: 0.20, block: 0),
+    (id: DuasIrmas, kind: Daggers, name: "Duas Irmãs", base: 4.33, light_s: 0.20, posture: 5, reach: 22, guard_s: 0.22, block: 0),
+    (id: FimDeTarde, kind: Bow, name: "Fim de Tarde", base: 5.16, light_s: 0.34, posture: 6, reach: 22, guard_s: 0.20, block: 0),
     (id: VelaDeOsso, kind: Staff, name: "Vela de Osso", base: 6.37, light_s: 0.42, posture: 8, reach: 22, guard_s: 0, block: 0.65),
     (id: CaminhoLongo, kind: Pole, name: "Caminho Longo", base: 8.23, light_s: 0.38, posture: 11, reach: 34, guard_s: 0, block: 0.70),
-    (id: MaosVazias, kind: Fists, name: "Mãos Vazias", base: 3.9, light_s: 0.18, posture: 5, reach: 17, guard_s: 0.20, block: 0),
+    (id: MaosVazias, kind: Fists, name: "Mãos Vazias", base: 3.9, light_s: 0.18, posture: 5, reach: 21, guard_s: 0.20, block: 0),
 ]

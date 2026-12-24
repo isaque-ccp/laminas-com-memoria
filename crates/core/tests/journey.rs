@@ -6,7 +6,7 @@ mod common;
 use std::cell::Cell;
 use std::collections::VecDeque;
 
-use common::plans::{PLANS, Plan};
+use common::plans::{BUILDS, Build, PLANS, Plan};
 use common::*;
 use laminas_core::workshop::Item;
 use laminas_core::boss::{Boss, BossMove};
@@ -83,10 +83,12 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
 
 /// Vai até a peça que interessa e a pega: arma nova ou de grau maior, e amuleto melhor que o seu.
 /// Devolve também qual, para o robô poder desistir dela como desiste de um inimigo.
-fn plunder(w: &World, given_up: &[u32]) -> Option<(u32, Input)> {
+fn plunder(w: &World, given_up: &[u32], build: Option<Build>) -> Option<(u32, Input)> {
     let wanted = |drop: &&Drop| match &drop.prize {
         Prize::Orb => false,
         Prize::Gear(gear) => match gear.item {
+            Item::Weapon(id) if build.is_some() => !w.player.owned.contains(&id)
+                || gear.strength() > w.player.edge(id),
             Item::Weapon(id) => !w.player.owned.contains(&id) || gear.rarity > w.player.rarity(id),
             _ => gear
                 .item
@@ -378,19 +380,88 @@ fn wear_if_better(w: &mut World, id: GearId) {
     }
 }
 
+/// Aprende primeiro com a arma que ensina a técnica. Depois usa a melhor peça da família pedida.
+fn pursue(w: &mut World, build: Build) {
+    let p = &w.player;
+    let wanted = w.data.sword(build.sword).kind;
+    let missing = build.skills.iter().find(|&&s| s.class().is_none() && !p.knows(s));
+    let rank = |id| {
+        let sword = w.data.sword(id);
+        let teaches = missing == Some(&SkillId::taught_by(id));
+        let best = p.gear().iter().filter(|g| g.sword() == Some(id))
+            .map(|g| g.pace(&w.data, 0.0)).fold(0.0, f32::max);
+        (teaches, sword.kind == wanted, best)
+    };
+    let best = p.owned.iter().copied().max_by(|&a, &b| rank(a).partial_cmp(&rank(b)).unwrap());
+    if let Some(sword) = best {
+        let pieces = p.gear().iter().filter(|g| g.sword() == Some(sword));
+        let top = pieces.max_by(|a, b| a.strength().total_cmp(&b.strength())).unwrap();
+        if p.sword() != best || p.gear_of(sword) != Some(top) {
+            assert!(w.player.equip_gear(0, top.id));
+        }
+    }
+}
+
+fn assemble(w: &mut World, build: Build) {
+    for (slot, &skill) in build.skills.iter().enumerate().take(w.player.open_slots()) {
+        if w.player.loadout.slots[slot] == Some(skill) {
+            continue;
+        }
+        if !w.player.knows(skill) && skill.class().is_some() && w.flags.bragar {
+            if w.player.workshop.fragments < LESSON_COST {
+                w.player.recycle();
+            }
+            w.learn(skill);
+        }
+        if w.player.knows(skill) {
+            assert!(w.player.put_skill(slot, Some(skill)));
+        }
+    }
+    while w.owed_mods() > 0 {
+        let mut order = build.mods.iter().copied().chain(ModId::ALL);
+        let id = order.find(|m| !w.player.loadout.mods.contains(m)).unwrap();
+        assert!(w.choose_mod(id));
+    }
+    if w.player.loadout.slots[0] == Some(build.skills[0]) {
+        for id in ModId::ALL {
+            if !build.mods.contains(&id) {
+                w.unfit(id);
+            }
+        }
+        for &id in build.mods.iter().take(if w.flags.bragar { 2 } else { 1 }) {
+            if w.player.loadout.mods.contains(&id) {
+                assert!(w.fit(0, id));
+            }
+        }
+    }
+}
+
 fn play(
     class: ClassId,
     starter: SwordId,
     seed: u64,
     distracted: bool,
     plan: Option<&Plan>,
+    build: Option<Build>,
 ) -> Journey {
     let mut w = World::new_game(data(), all_lands(), class, seed);
     let first = plan.map_or((SkillId::of_class(class)[0], ModId::Brasa), |p| {
         (p.skills[0], p.mods[0].0)
     });
+    let first = build.map_or(first, |b| {
+        let skill = b.skills[0];
+        if skill.class() == Some(class) {
+            (skill, b.mods.first().copied().unwrap_or(ModId::Brasa))
+        } else {
+            (SkillId::of_class(class)[0], ModId::Brasa)
+        }
+    });
     assert!(w.start_build(first.0, first.1));
+    let mut used = [false; 3];
+    let mut next = 0;
     let mut journey = Journey::default();
+    // Quando só restam presas longe, atravessar o reino leva mais de meio minuto.
+    let patience = if build.is_some() { 75 } else { 30 };
     let (mut resting, mut lost) = (false, 0);
     // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos
     // sem sair dele, esquece esse inimigo por vinte.
@@ -407,7 +478,11 @@ fn play(
         if step == 8 * 60 * 60 {
             w = from_text(&to_text(&w), data(), all_lands()).unwrap();
         }
-        train(&mut w, plan);
+        if let Some(build) = build {
+            assemble(&mut w, build);
+        } else {
+            train(&mut w, plan);
+        }
         while w.player.points > 0 {
             let stat = if w.player.points.is_multiple_of(2) {
                 Stat::Vigor
@@ -419,7 +494,7 @@ fn play(
         if (w.player.pos - stood).length() > 72.0 || w.arena_locked {
             (stood, since) = (w.player.pos, step);
         }
-        if step - since > 600 || step - hit_at > 30 * 60 {
+        if step - since > 600 || step - hit_at > patience * 60 {
             shunned = threat(&w, None).map(|e| e.id).or(prey);
             given_up.extend(chased.take());
             (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
@@ -441,10 +516,25 @@ fn play(
             input
         } else if let Some(input) = leave_circles(&w).filter(|_| !looks_away(&w, distracted)) {
             input
-        } else if let Some(foe) = threat(&w, shunned) {
-            fight(&w, foe, distracted)
+        } else if let Some(foe) = build.and(w.boss.as_ref())
+            .and_then(|b| w.enemies.iter().find(|e| e.kind == b.kind))
+            .or_else(|| threat(&w, shunned))
+        {
+            let mut input = fight(&w, foe, distracted);
+            if build.is_some() && foe.kind.boss() && (foe.pos - w.player.pos).length() > 105.0 {
+                input = Input { mv: (foe.pos - w.player.pos).normalized(), ..NONE };
+            }
+            if build.is_some() && matches!(w.player.sword(), Some(SwordId::FimDeTarde | SwordId::VelaDeOsso))
+                && !foe.submerged && !foe.guarding && !input.dodge && step - hit_at < 600
+                && (foe.pos - w.player.pos).length() < 105.0
+                && (!foe.attacking() || w.boss.as_ref().is_some_and(|b| b.move_ == BossMove::Drink))
+            {
+                let to = foe.pos - w.player.pos;
+                input = Input { mv: to.normalized() * 0.01, ..LIGHT };
+            }
+            input
         } else if let Some((piece, input)) =
-            plunder(&w, &given_up).filter(|_| !w.arena_locked)
+            plunder(&w, &given_up, build).filter(|_| !w.arena_locked)
         {
             chased = Some(piece);
             input
@@ -513,6 +603,29 @@ fn play(
                 }
             }
         };
+        let mut input = input;
+        if let Some(build) = build
+            && input.light && (w.player.charges > 0 || w.player.rule_ready())
+        {
+            let slot = next % build.skills.len();
+            let known = w.player.loadout.slots[slot] == Some(build.skills[slot]);
+            input.skills = [false; 3];
+            input.skills[if known { slot } else { 0 }] = true;
+            if build.skills[0] == SkillId::TiroRecuado && w.trial.is_none() {
+                // O recuo na beira de um lago pode deixar a presa fora da trilha.
+                let behind = w.player.pos - input.mv.normalized() * 48.0;
+                let delta = behind - w.player.pos;
+                if (w.map.slide(w.player.pos, laminas_core::player::PLAYER_HALF, delta) - behind).length() > 1.0 {
+                    input.skills = [false; 3];
+                }
+            }
+        }
+        if build.is_some() && input.light && w.player.soul.candles == 3
+            && w.player.sword() == Some(SwordId::VelaDeOsso) && w.player.stamina >= 25.0
+        {
+            input.light = false;
+            input.heavy = w.player.action == Action::Free;
+        }
         for event in w.step(&input) {
             if let Event::Skill(id) = event {
                 let slot = w
@@ -523,6 +636,15 @@ fn play(
                     .position(|&s| s == Some(id))
                     .unwrap();
                 journey.cast[slot] = true;
+                if let Some(build) = build
+                    && build.skills.get(slot) == Some(&id)
+                {
+                    next += 1;
+                    let sword = w.player.sword().unwrap();
+                    if w.data.sword(sword).kind == w.data.sword(build.sword).kind {
+                        used[slot] = true;
+                    }
+                }
             }
             if matches!(event, Event::Hit { .. }) {
                 hit_at = step;
@@ -536,7 +658,7 @@ fn play(
                     "ferreiro".to_string()
                 }
                 Event::SwordFound(id) => {
-                    arm(&mut w);
+                    if let Some(b) = build { pursue(&mut w, b) } else { arm(&mut w) }
                     format!("{id:?}")
                 }
                 Event::Taken {
@@ -549,7 +671,7 @@ fn play(
                     if rarity > w.player.rarity(id) {
                         assert!(w.player.equip_gear(0, gear));
                     }
-                    arm(&mut w);
+                    if let Some(b) = build { pursue(&mut w, b) } else { arm(&mut w) }
                     format!("{:?} {:?}", id, rarity)
                 }
                 Event::Taken {
@@ -562,6 +684,9 @@ fn play(
                     w.refuse(&t, &[]);
                     for reward in t.rewards {
                         wear_if_better(&mut w, reward.piece);
+                    }
+                    if let Some(b) = build {
+                        pursue(&mut w, b);
                     }
                     "baú".into()
                 }
@@ -578,7 +703,12 @@ fn play(
                 Event::BossDefeated => "venceu Bragar".into(),
                 Event::AkaneDefeated => "venceu Akane".into(),
                 Event::MurasakiDefeated => "venceu Murasaki".into(),
-                Event::SwordLevel { id, level: 5 } => format!("dominou {id:?}"),
+                Event::SwordLevel { id, level: 5 } => {
+                    if let Some(b) = build {
+                        pursue(&mut w, b);
+                    }
+                    format!("dominou {id:?}")
+                }
                 _ => continue,
             };
             journey
@@ -602,6 +732,16 @@ fn play(
             "parado em {:?} {:?} {:?}: {foes:?}",
             w.place, w.player.pos, w.trial
         ));
+    }
+    if let Some(b) = build {
+        let p = &w.player;
+        let fit = p.loadout.fits[0];
+        let mut mods: Vec<_> = [fit.form, fit.effect].into_iter().flatten().collect();
+        mods.sort_by_key(|m| *m as usize);
+        assert!(journey.minutes > 0.0 && used[..b.skills.len()].iter().all(|&v| v)
+            && p.sword().is_some_and(|s| w.data.sword(s).kind == w.data.sword(b.sword).kind)
+            && mods == b.mods && p.loadout.slots.iter().flatten().take(b.skills.len()).eq(b.skills),
+            "{b:?} {used:?} {:?} {:?} {journey:?}", p.sword(), p.loadout);
     }
     assert_eq!(w.owed_mods(), 0);
     if let Some(plan) = plan {
@@ -629,7 +769,7 @@ fn every_class_can_finish_the_whole_game() {
         .into_iter()
         .flat_map(|run| [(run, false), (run, true)])
         .map(|((class, starter), distracted)| {
-            let run = std::thread::spawn(move || play(class, starter, 3, distracted, None));
+            let run = std::thread::spawn(move || play(class, starter, 3, distracted, None, None));
             (class, distracted, run)
         })
         .collect();
@@ -654,7 +794,7 @@ fn four_builds_per_class_finish_the_game() {
                 ClassId::Berserker => SwordId::Agulha,
                 _ => unreachable!("não há montagem das classes novas"),
             };
-            let run = std::thread::spawn(move || play(plan.class, starter, 3, false, Some(plan)));
+            let run = std::thread::spawn(move || play(plan.class, starter, 3, false, Some(plan), None));
             (plan, run)
         })
         .collect();
@@ -670,4 +810,16 @@ fn four_builds_per_class_finish_the_game() {
         assert!(journey.minutes > 0.0, "{} não terminou", plan.name);
         assert_eq!(journey.cast, [true; 3], "{}", plan.name);
     }
+}
+
+#[test]
+fn sixteen_builds_finish_with_their_weapons_and_skills() {
+    let runs = BUILDS.map(|b| std::thread::spawn(move || {
+        let starter = b.class.starters().into_iter().find(|&s| s == b.sword)
+            .unwrap_or(b.class.starters()[0]);
+        let journey = play(b.class, starter, 3, false, None, Some(b));
+        println!("{b:?} {:.1} min, {} mortes", journey.minutes, journey.deaths);
+    }));
+    let failed = runs.into_iter().map(|r| r.join()).filter(Result::is_err).count();
+    assert_eq!(failed, 0);
 }

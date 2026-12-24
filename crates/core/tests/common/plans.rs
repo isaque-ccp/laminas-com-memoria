@@ -123,3 +123,37 @@ pub const PLANS: [Plan; 12] = [
         false,
     ),
 ];
+
+use laminas_core::data::{ClassId::{Assassin, Archer, Mage, Monk}, SwordId::{self, *}};
+
+/// As montagens do desenho. Só entram no rodízio as skills indicadas.
+#[derive(Clone, Copy, Debug)]
+pub struct Build {
+    pub class: ClassId,
+    pub sword: SwordId,
+    pub skills: &'static [SkillId],
+    pub mods: &'static [ModId],
+}
+
+const fn build(class: ClassId, sword: SwordId, skills: &'static [SkillId], mods: &'static [ModId]) -> Build {
+    Build { class, sword, skills, mods }
+}
+
+pub const BUILDS: [Build; 16] = [
+    build(Assassin, DuasIrmas, &[Kunai], &[Leque, Brasa]),
+    build(Assassin, QuebraMuro, &[PassoSombrio], &[Sangria]),
+    build(Assassin, FimDeTarde, &[ChuvaDeFlechas], &[Pavio]),
+    build(Assassin, MaosVazias, &[MilPontos], &[Peconha]),
+    build(Archer, FimDeTarde, &[TiroRecuado], &[Retorno, Peconha]),
+    build(Archer, FimDeTarde, &[ChuvaDeFlechas], &[Pavio]),
+    build(Archer, VelaDeOsso, &[SerpenteViva], &[Brasa]),
+    build(Archer, LancaDoPortao, &[Risco], &[Leque]),
+    build(Mage, VelaDeOsso, &[BolaDeFogo, PrisaoDeGelo, Crescente], &[]),
+    build(Mage, VelaDeOsso, &[BolaDeFogo], &[Leque, Brasa]),
+    build(Mage, QuebraMuro, &[Tremor, Roda, Machadada], &[]),
+    build(Mage, DuasIrmas, &[MareRubra, LaminaRubra], &[]),
+    build(Monk, MaosVazias, &[CemPunhos], &[]),
+    build(Monk, CaminhoLongo, &[PalmaDeVento], &[Retorno]),
+    build(Monk, VelaDeOsso, &[PrisaoDeGelo, BolaDeFogo], &[Pavio]),
+    build(Monk, LancaDoPortao, &[Desafio, Badalada], &[]),
+];
