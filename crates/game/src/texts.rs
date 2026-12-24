@@ -67,6 +67,8 @@ pub struct CharmText {
 #[derive(Clone, Debug, Deserialize)]
 pub struct ClassText {
     id: ClassId,
+    /// O nome da regra da classe.
+    pub rule: String,
     pub text: String,
 }
 
@@ -141,9 +143,9 @@ impl Texts {
         found.expect("conferido na leitura")
     }
 
-    pub fn class(&self, id: ClassId) -> &str {
+    pub fn class(&self, id: ClassId) -> &ClassText {
         let found = self.classes.iter().find(|c| c.id == id);
-        &found.expect("conferido na leitura").text
+        found.expect("conferido na leitura")
     }
 
     /// A fala de quem o jogador procurou: 0 é o ferreiro. `turn` faz as falas se revezarem.

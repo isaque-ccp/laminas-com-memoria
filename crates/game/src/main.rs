@@ -7,7 +7,9 @@ mod aura;
 mod camera;
 mod capture;
 mod chest;
+mod classpick;
 mod controls;
+mod emblem;
 mod dodges;
 mod farewell;
 mod font;
@@ -19,7 +21,9 @@ mod menus;
 mod outfit;
 mod moves;
 mod music;
+mod naming;
 mod render;
+mod rulemark;
 mod scenery;
 mod screens;
 mod serpent;
@@ -37,9 +41,12 @@ use laminas_core::workshop::Item;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
-use laminas_core::lands::{Lands, Place};
+use laminas_core::lands::{Lands, Place, Realm};
 use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
 use laminas_core::map::{Map, TILE};
+use laminas_core::modifier::ModId;
+use laminas_core::rules::MAX_KI;
+use laminas_core::skill::SkillId;
 use laminas_core::soul::{FULL_MOON, MAX_OATH, MAX_ROSES};
 use macroquad::prelude::*;
 
@@ -230,6 +237,60 @@ async fn play_script(
             }
             Cue::Menu(action) => app.act(action),
             Cue::Finish => app.screen = Screen::Victory,
+            Cue::Class(class) => {
+                let skill = SkillId::of_class(class)[0];
+                let id = ModId::ALL.into_iter().find(|m| m.fits(skill));
+                app.new_game(class, skill, id.ok_or("skill sem modificador")?);
+            }
+            Cue::Born(weapon, birth) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let id = SwordId::ALL.into_iter().filter(|id| id.traveler()).nth(weapon);
+                    let births = [None].into_iter().chain(Realm::ALL.map(Some));
+                    if let Some((id, origin)) = id.zip(births.into_iter().nth(birth)) {
+                        let mut gear = world.roll_gear(Item::Weapon(id), Rarity::Epic);
+                        gear.origin = origin;
+                        let gap = laminas_core::math::vec2(18.0, 6.0);
+                        world.let_fall(Prize::Gear(gear), world.player.pos + gap);
+                    }
+                }
+            }
+            Cue::Smith => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let smith = world.map.first(laminas_core::map::Marker::Smith);
+                    if let Some(at) = smith {
+                        world.player.pos = at + laminas_core::math::vec2(0.0, 16.0);
+                    }
+                }
+            }
+            Cue::Travelers => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let births = [None, Some(Realm::Forge), Some(Realm::Blood), Some(Realm::Venom)];
+                    let travelers = SwordId::ALL.into_iter().filter(|id| id.traveler());
+                    for (n, id) in travelers.enumerate() {
+                        // A primeira peça de cada arma fica em uso: cada uma começa em um lugar.
+                        for k in 0..births.len() {
+                            let at = (n + k) % births.len();
+                            let rarity = Rarity::ALL[at + 1];
+                            let mut gear = world.roll_gear(Item::Weapon(id), rarity);
+                            gear.origin = births[at];
+                            world.collect_gear(gear, &mut Vec::new());
+                        }
+                    }
+                }
+            }
+            Cue::Rule(percent) => {
+                if let Some(session) = &mut app.session {
+                    let player = &mut session.world.player;
+                    let part = percent as f32 / 100.0;
+                    player.rule.opening = (part * 180.0) as u32;
+                    let skill = SkillId::of_class(player.class)[0];
+                    player.rule.last_skill = Some((skill, (part * 480.0) as u32));
+                    player.rule.ki = (part * f32::from(MAX_KI)) as u8;
+                }
+            }
             Cue::Chest => {
                 if let Some(session) = &mut app.session {
                     let treasure = chest::sample(&mut session.world);

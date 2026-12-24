@@ -37,11 +37,42 @@ pub fn branches(kind: SwordKind) -> [&'static str; 2] {
         SwordKind::Greatsword => ["Ombrada: interrompe", "Salto: cai com força"],
         SwordKind::Rapier => ["Recuo: fere e se afasta", "Trinca: três estocadas"],
         SwordKind::Lance => ["Varrida: afasta todos", "Carga: atravessa a fila"],
-        // Os golpes emprestados até as tarefas 3 e 4.
-        SwordKind::Daggers => ["Salto: cai com força", "Giro: corta em volta"],
-        SwordKind::Pole => ["Salto: cai com força", "Varrida: afasta todos"],
-        SwordKind::Fists => ["Ombrada: interrompe", "Trinca: três estocadas"],
-        SwordKind::Bow => ["Flecha forte", "Flecha forte"],
-        SwordKind::Staff => ["Orbe forte", "Orbe forte"],
+        SwordKind::Daggers => ["Salto: passa por cima", "Giro: corta com as duas"],
+        SwordKind::Bow => ["Chute: afasta", "Leque: três flechas"],
+        SwordKind::Staff => ["Orbe: fica girando", "Onda: fere em volta"],
+        SwordKind::Pole => ["Vara: salta longe", "Giro: segura vários"],
+        SwordKind::Fists => ["Joelhada: avança", "Sequência: quatro socos"],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_move_fits_on_the_pause_table() {
+        let font = crate::font::for_tests();
+        let data = crate::load_data(&crate::root()).unwrap();
+        for id in SwordId::ALL {
+            for what in branches(data.sword(id).kind) {
+                assert!(font.width(what) <= 176, "{what}");
+                assert!(what.chars().all(|c| font.has(c)), "{what}");
+            }
+        }
+        // Cada família nova tem os seus dois combos, e não os de outra.
+        let all = [
+            SwordKind::Katana,
+            SwordKind::Greatsword,
+            SwordKind::Rapier,
+            SwordKind::Lance,
+            SwordKind::Daggers,
+            SwordKind::Bow,
+            SwordKind::Staff,
+            SwordKind::Pole,
+            SwordKind::Fists,
+        ];
+        for (i, &kind) in all.iter().enumerate() {
+            assert!(all[..i].iter().all(|&k| branches(k) != branches(kind)), "{kind:?}");
+        }
     }
 }

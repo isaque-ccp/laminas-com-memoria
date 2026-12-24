@@ -222,7 +222,7 @@ pub fn item_icon(
 
 pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
     let player = &session.world.player;
-    vitals(player, session.clock, font, sprites);
+    vitals(&session.world, session.clock, font, sprites);
     venom(player, session.clock, font);
     swords(session, font, sprites);
     soul(&session.world, session.clock, sprites);
@@ -241,7 +241,9 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
                 (area.right(), VIEW_W)
             }
         });
-        tag_in(font, sprites, text, room, 32.0 + i as f32 * 16.0, color);
+        let data = &session.world.data;
+        let x = strip(font, sprites, text, room, 32.0 + i as f32 * 16.0, color.a);
+        crate::naming::draw(font, data, text, x, 31.0 + i as f32 * 16.0, color);
     }
     // Os cartões ficam do mesmo lado da ficha e repetiriam o que ela diz.
     if sheet.is_none() {
@@ -280,18 +282,31 @@ fn tag_in(
     font: &Font,
     sprites: &Sprites,
     text: &str,
-    (from, to): (f32, f32),
+    room: (f32, f32),
     y: f32,
     color: Color,
 ) {
+    let x = strip(font, sprites, text, room, y, color.a);
+    font.draw(text, x, y - 1.0, color);
+}
+
+/// A faixa de um texto. Devolve onde ele começa.
+fn strip(
+    font: &Font,
+    sprites: &Sprites,
+    text: &str,
+    (from, to): (f32, f32),
+    y: f32,
+    alpha: f32,
+) -> f32 {
     let w = font.width(text) as f32 + 18.0;
     let back = Color {
-        a: 0.92 * color.a,
+        a: 0.92 * alpha,
         ..WHITE
     };
     let left = ((from + to - w) / 2.0).min(VIEW_W - w - 1.0).max(1.0).round();
     sprites.frame(STRIP, Rect::new(left, y - 1.0, w, 15.0), back);
-    font.centered(text, left + w / 2.0, y - 1.0, color);
+    (left + w / 2.0 - font.width(text) as f32 / 2.0).round()
 }
 
 /// Faixa escura atrás dos textos dos cantos.
@@ -302,7 +317,8 @@ fn shade(x: f32, y: f32, w: f32, h: f32) {
 /// Onde começam as barras, ao lado do retrato.
 const BARS: f32 = 33.0;
 
-fn vitals(player: &Player, clock: u32, font: &Font, sprites: &Sprites) {
+fn vitals(world: &World, clock: u32, font: &Font, sprites: &Sprites) {
+    let player = &world.player;
     // O retrato é o próprio boneco, da cintura para cima.
     sprites.frame(SLOT_CHOSEN, Rect::new(3.0, 3.0, 28.0, 28.0), WHITE);
     let frame = (clock / 15 % 4) as f32;
@@ -372,6 +388,7 @@ fn vitals(player: &Player, clock: u32, font: &Font, sprites: &Sprites) {
             sprites.piece(Sheet::Ui, source, to, tint);
         }
     }
+    crate::rulemark::draw(world, clock, sprites, x);
 }
 
 /// O medidor de veneno, que só aparece com veneno no corpo.
@@ -455,7 +472,7 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             key_box(0.55);
             font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.70, ..FADED });
         } else if let Some(skill) = player.loadout.slots[i] {
-            let ready = player.charges > 0;
+            let ready = player.charges > 0 || player.rule_ready();
             let frame_style = if i == 0 && ready { SLOT_CHOSEN } else { SLOT };
             let frame_tint = if rejected {
                 ORANGE

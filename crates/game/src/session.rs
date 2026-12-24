@@ -4,11 +4,11 @@ use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::enemy::{EntityId, MAX_DOSES};
 use laminas_core::finish::WALL_RADIUS;
 use laminas_core::gear::Effect;
-use laminas_core::lands::Place;
+use laminas_core::lands::{Place, Realm};
 use laminas_core::math::Vec2;
 use laminas_core::relic::{CUT_REACH, RUIN_REACH};
 use laminas_core::workshop::Item;
-use laminas_core::loot::Rarity;
+use laminas_core::loot::{Prize, Rarity};
 use laminas_core::player::Move;
 use laminas_core::modifier::ModId;
 use laminas_core::skill::{SkillId, TREMOR_RADIUS};
@@ -16,6 +16,7 @@ use laminas_core::trial::Trial;
 use laminas_core::world::{Echo, Event, SPARKS_REACH, World};
 use macroquad::color::Color;
 
+use crate::naming::piece_name;
 use crate::audio::{Sfx, sound_for};
 use crate::aura::{PINK, VENOM, VIOLET};
 use crate::controls::Latch;
@@ -160,6 +161,8 @@ pub fn place_name(place: Place) -> &'static str {
 
 pub struct Reveal {
     pub item:Item, pub rarity:Rarity, pub age:u32,
+    /// O reino em que a peça nasceu, para o nome e a cor dela.
+    pub origin:Option<Realm>,
     pub collected:bool, pub new:bool,
 }
 
@@ -287,6 +290,12 @@ impl Session {
             self.sounds.extend(sound_for(&event, sword));
         }
         self.react(event, texts);
+    }
+
+    /// O nome da arma com o reino da peça em uso.
+    fn sword_name(&self, id: SwordId) -> String {
+        let origin = self.world.player.realm_of(id);
+        piece_name(Item::Weapon(id), origin, &self.world.data)
     }
 
     pub fn toast(&mut self, text: impl Into<String>) {
@@ -441,7 +450,11 @@ impl Session {
             r.new=new;
             r.age=r.age.min(45);
         } else {
-            self.reveals.push(Reveal{item,rarity,age:0,collected:true,new});
+            // A que acabou de entrar é a de maior número.
+            let mine = self.world.player.gear().iter();
+            let same = mine.filter(|g| g.item == item && g.rarity == rarity);
+            let origin = same.max_by_key(|g| g.id).and_then(|g| g.origin);
+            self.reveals.push(Reveal{item,rarity,age:0,origin,collected:true,new});
         }
     }
 
@@ -604,7 +617,7 @@ impl Session {
                 self.save_due = true;
             }
             Event::SwordLevel { id, level } => {
-                let name = &self.world.data.sword(id).name;
+                let name = self.sword_name(id);
                 let text = if self.world.player.mastered(id) {
                     format!("{name} dominada! {} é sua", texts.sword(id).technique)
                 } else {
@@ -613,7 +626,7 @@ impl Session {
                 self.toast(text);
             }
             Event::SwordFound(id) => {
-                let name = self.world.data.sword(id).name.clone();
+                let name = self.sword_name(id);
                 self.toast(format!("Você encontrou {name}"));
                 self.save_due = true;
             }
@@ -750,11 +763,15 @@ impl Session {
                     hud::rarity_name(rarity)
                 ));
             }
-            Event::Dropped{item,rarity,kept,..}=>{
+            Event::Dropped{item,rarity,kept,pos}=>{
                 // A peça que fica no save já vale, mesmo se o jogo fechar antes de ela ser pega.
                 self.save_due |= kept;
                 self.celebrate(rarity);
-                self.reveals.push(Reveal{item,rarity,age:0,collected:false,new:false});
+                let origin = self.world.drops.iter().find(|d| d.pos == pos).and_then(|d| match &d.prize {
+                    Prize::Gear(gear) => gear.origin,
+                    Prize::Orb => None,
+                });
+                self.reveals.push(Reveal{item,rarity,age:0,origin,collected:false,new:false});
             }
             Event::Scrapped { fragments, .. } => {
                 self.save_due = true;
@@ -908,8 +925,26 @@ mod tests {
     }
 
     #[test]
+    fn toasts_and_cards_say_where_a_traveler_weapon_was_born() {
+        use laminas_core::lands::Realm;
+        let (mut s, texts) = session();
+        let item = Item::Weapon(SwordId::FimDeTarde);
+        let mut gear = s.world.roll_gear(item, Rarity::Epic);
+        gear.origin = Some(Realm::Venom);
+        s.world.let_fall(Prize::Gear(gear), s.world.player.pos + vec2(0.0, 60.0));
+        s.tick(&mut Latch::default(), &texts);
+        assert_eq!(s.reveals.last().unwrap().origin, Some(Realm::Venom));
+        let mut gear = s.world.roll_gear(item, Rarity::Rare);
+        gear.origin = Some(Realm::Forge);
+        s.world.collect_gear(gear, &mut Vec::new());
+        s.react(Event::SwordFound(SwordId::FimDeTarde), &texts);
+        let toast = &s.toasts.last().unwrap().0;
+        assert_eq!(toast, "Você encontrou Fim de Tarde da Forja");
+    }
+
+    #[test]
     fn pieces_that_fall_together_ring_once() {
-        use laminas_core::loot::{CharmKind, Prize, Rarity};
+        use laminas_core::loot::{Prize, CharmKind, Rarity};
         let (mut s, texts) = session();
         let at = s.world.player.pos + vec2(0.0, 60.0);
         let grades = [Rarity::Rare, Rarity::Legendary, Rarity::Common, Rarity::Epic];

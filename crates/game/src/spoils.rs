@@ -10,6 +10,7 @@ use laminas_core::player::Player;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
+use crate::naming::{self, piece_name};
 use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner};
@@ -167,8 +168,8 @@ fn show(sprites:&Sprites,(item,origin):(Item,Option<Realm>),grade:Rarity,age:u32
     sprites.draw(sheet,id,corner,look);
 }
 
-fn label(session:&Session,item:Item,rarity:Rarity)->(&str,&'static str){
-    (name_of(item,&session.world.data),hud::grade_name(item,rarity))
+fn label(session:&Session,item:Item,origin:Option<Realm>,rarity:Rarity)->(String,&'static str){
+    (piece_name(item,origin,&session.world.data),hud::grade_name(item,rarity))
 }
 
 pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
@@ -190,25 +191,27 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
     }
     // A peça em foco já tem a ficha.
     if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
-        let (name,grade)=label(s,item,r);
+        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
+        let (name,grade)=label(s,item,origin,r);
         let text=format!("{name}  /  {grade}");
         let w=font.width(&text) as f32+9.0;
         let x=(d.pos.x-w/2.0).clamp(view.x+1.0,view.x+view.w-w-1.0);
         let y=(d.pos.y-42.0).max(view.y+1.0);
         draw_rectangle(x,y,w,13.0,alpha(DARK,0.93));
-        font.centered(&text,x+w/2.0,y,hud::rarity_color(r));
+        naming::centered(font,&s.world.data,&text,x+w/2.0,y,hud::rarity_color(r));
     }
 }
 
 pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
     for (i,r) in s.reveals.iter().rev().take(2).enumerate(){
-        let (name,grade)=label(s,r.item,r.rarity);
+        let (name,grade)=label(s,r.item,r.origin,r.rarity);
         let c=hud::rarity_color(r.rarity);
         let slide=(1.0-(r.age as f32/9.0).min(1.0)).powi(2);
         let edge=r.age.saturating_sub(125) as f32/17.0;
-        let x=179.0+slide*20.0+edge.powi(2)*145.0;
+        // O cartão cresce para a esquerda quando o nome com o reino pede.
+        let w=137.0_f32.max(font.width(&name) as f32+39.0);
+        let x=316.0-w+slide*20.0+edge.powi(2)*145.0;
         let y=4.0+i as f32*33.0;
-        let w=137.0;
         draw_rectangle(x+1.0,y+1.5,w,31.0,alpha(BLACK,0.45));
         draw_rectangle(x,y,w,31.0,alpha(DARK,0.96));
         draw_rectangle(x,y,31.0,31.0,alpha(c,0.16));
@@ -216,11 +219,10 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         draw_rectangle(x,y+30.0,w*(1.0-r.age as f32/142.0),1.0,c);
         match r.item{
             Item::Wear(..)=>hud::item_icon(sprites,(r.item,None),(x+16.0,y+15.0),1.18),
-            // O cartão não guarda o reino da peça; a tarefa 9 decide se precisa.
-            Item::Weapon(id)=>hud::sword_icon(sprites,art::sword_frame(id,None),x+16.0,y+15.0,0.86),
+            Item::Weapon(id)=>hud::sword_icon(sprites,art::sword_frame(id,r.origin),x+16.0,y+15.0,0.86),
             Item::Amulet(k)=>hud::charm_icon(sprites,k,(x+16.0,y+15.0),1.42,WHITE),
         }
-        font.draw(name,x+35.0,y+2.0,PAPER);
+        naming::draw(font,&s.world.data,&name,x+35.0,y+2.0,PAPER);
         font.draw(grade,x+35.0,y+15.0,c);
         let state=if r.new {"Nova!"}else if r.collected {"Guardado"}else{"No chão"};
         font.draw(state,x+w-4.0-font.width(state) as f32,y+15.0,if r.new {GOLD}else{FADED});
@@ -375,7 +377,7 @@ pub fn lines(
 ) -> Vec<Line> {
     let grade = hud::grade_name(gear.item, gear.rarity);
     let mut all = vec![
-        line(Tone::Name, name_of(gear.item, data)),
+        line(Tone::Name, piece_name(gear.item, gear.origin, data)),
         line(Tone::Grade, grade),
     ];
     match gear.item {
@@ -408,10 +410,15 @@ fn weapon_lines(
 ) {
     let change = compare(gear, against, data, worn);
     if let Some(old) = against {
-        let whose = if old.item == gear.item {
-            format!("contra a sua, {}", hud::blade_rarity(old.rarity))
+        let grade = hud::blade_rarity(old.rarity);
+        let whose = if old.item != gear.item {
+            format!("contra {}", piece_name(old.item, old.origin, data))
+        } else if old.origin != gear.origin {
+            // A mesma arma do viajante, nascida em outro lugar, é outra força.
+            let from = old.origin.map_or(" do ferreiro", naming::suffix);
+            format!("contra a{from}, {grade}")
         } else {
-            format!("contra {}", name_of(old.item, data))
+            format!("contra a sua, {grade}")
         };
         all.push(line(Tone::Rival, whose));
         all.push(Line {
@@ -664,7 +671,7 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
             Tone::Stat => PAPER,
         };
         if !row.text.is_empty() {
-            font.draw(&row.text, x, y, color);
+            naming::draw(font, data, &row.text, x, y, color);
         }
         if !row.value.is_empty() {
             font.draw(&row.value, x + VALUE_AT, y, PAPER);

@@ -21,6 +21,7 @@ use crate::hud::{
     SLOT_CHOSEN, bar, blade_rarity, grade_name, item_icon, rarity_color, skill_icon, sword_icon,
 };
 use crate::moves;
+use crate::naming::{self, piece_name};
 use crate::scenery::scatter;
 use crate::screens::{
     CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
@@ -45,7 +46,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
             font.centered("Os outros saves não mudam", MIDDLE, 70.0, PAPER);
             options(font, &CONFIRM_ITEMS, app.cursor, 94.0);
         }
-        Screen::ClassSelect => classes(app, font, sprites),
+        Screen::ClassSelect => crate::classpick::draw(app, font, sprites),
         Screen::Starter => starters(app, font, sprites),
         Screen::Backpack | Screen::ConfirmPieces => backpack(app,font,sprites),
         Screen::Inventory => inventory(app, font, sprites),
@@ -262,53 +263,6 @@ fn saves(app: &App, font: &Font, sprites: &Sprites) {
     );
 }
 
-fn classes(app: &App, font: &Font, sprites: &Sprites) {
-    waves();
-    font.centered("Escolha o seu espadachim", MIDDLE, 1.0, GOLD);
-    // Três cartões por vez, até a tarefa 9 redesenhar a tela para as sete.
-    let from = (app.cursor / 3 * 3).min(ClassId::ALL.len() - 3);
-    cards(sprites, app.cursor - from, 15.0, 152.0, |i, x| {
-        let id = ClassId::ALL[from + i];
-        let def = app.data.class(id);
-        let chosen = from + i == app.cursor;
-        // Quem não está escolhido fica na sombra.
-        let tint = if chosen {
-            WHITE
-        } else {
-            Color::new(0.56, 0.52, 0.72, 1.0)
-        };
-        let column = art::portrait_column(id) as f32;
-        let source = Rect::new(column * 192.0 + 5.0, 2.0, 182.0, 100.0);
-        draw_rectangle(x + 3.0, 18.0, 92.0, 51.0, DARK);
-        sprites.piece(
-            Sheet::Portraits,
-            source,
-            Rect::new(x + 3.5, 18.0, 91.0, 50.0),
-            tint,
-        );
-        // O boneco do jogo anda na frente do retrato.
-        let step = if chosen {
-            4 + app.clock / 6 % 6
-        } else {
-            app.clock / 16 % 4
-        };
-        let corner = (x + 72.0, 44.0);
-        sprites.draw(
-            Sheet::Player,
-            art::player_row(id) * 48 + step,
-            corner,
-            Look {
-                tint,
-                ..Look::default()
-            },
-        );
-        font.centered(&def.name, x + 49.0, 70.0, if chosen { GOLD } else { PAPER });
-        font.centered(&format!("Vida {}", def.base_hp), x + 49.0, 81.0, LIFE);
-        font.paragraph(app.texts.class(id), x + 7.0, 94.0, 86, FADED);
-    });
-    hint(font, "← → escolher   Enter confirmar   Esc voltar");
-}
-
 fn starters(app: &App, font: &Font, sprites: &Sprites) {
     waves();
     font.paragraph(&app.texts.smith_offer, 10.0, 3.0, 300, GOLD);
@@ -386,7 +340,9 @@ fn moves_of(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let def = app.data.sword(id);
     let [one, two] = moves::branches(def.kind);
     panel(sprites, X - 12.0, 98.0, 240.0, 76.0);
-    font.draw(&def.name, X, 104.0, aura::color_of(id));
+    let origin = app.session.as_ref().and_then(|s| s.world.player.realm_of(id));
+    let name = piece_name(Item::Weapon(id), origin, &app.data);
+    naming::draw(font, &app.data, &name, X, 104.0, aura::color_of(id));
     let rows = [
         ("J K", one),
         ("J J K", two),
@@ -437,9 +393,9 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         let (row, col) = shelf_of(i);
         let at = Rect::new(
             8.0 + col as f32 * 22.4,
-            17.0 + row as f32 * 19.8,
+            17.0 + row as f32 * 18.2,
             20.4,
-            18.8,
+            17.4,
         );
         if col == 0 {
             // A cor do reino, na ponta da fila.
@@ -462,6 +418,11 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         draw_rectangle(at.x + 2.0, at.bottom() - 5.0, 4.0, 3.0, DARK);
         let gem = rarity_color(player.rarity(id));
         draw_rectangle(at.x + 2.5, at.bottom() - 4.5, 3.0, 2.0, gem);
+        // As do viajante mostram no canto o reino da peça em uso.
+        if let Some(realm) = id.traveler().then(|| player.realm_of(id)).flatten() {
+            draw_rectangle(at.right() - 6.0, at.y + 2.0, 4.0, 4.0, DARK);
+            draw_rectangle(at.right() - 5.0, at.y + 3.0, 2.0, 2.0, realm_color(realm));
+        }
         if let Some(hand) = hand {
             font.draw(&(hand + 1).to_string(), at.x + 2.0, at.y - 1.0, GOLD);
         }
@@ -475,7 +436,7 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
     font.draw(
         &points,
         8.0,
-        115.0,
+        106.0,
         if player.points > 0 { GOLD } else { FADED },
     );
     let stats = [
@@ -484,10 +445,11 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         ("Fôlego", player.endurance),
     ];
     for (i, (name, value)) in stats.into_iter().enumerate() {
-        let y = 128.0 + i as f32 * 12.0;
+        // Cinco filas de armas em cima e as contas por grau embaixo deixam as linhas juntas.
+        let y = 118.0 + i as f32 * 10.5;
         let chosen = app.cursor == RACK.len() + i;
         if chosen {
-            draw_rectangle(5.0, y, 114.0, 12.0, EMPTY);
+            draw_rectangle(5.0, y, 114.0, 10.5, EMPTY);
         }
         font.draw(name, 20.0, y - 1.0, row_color(chosen, true));
         font.draw(&value.to_string(), 110.0, y - 1.0, PAPER);
@@ -532,6 +494,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
         return;
     }
     let (def, text) = (app.data.sword(id), app.texts.sword(id));
+    let name = piece_name(Item::Weapon(id), player.realm_of(id), &app.data);
     let memory = player.memory(id);
     let rarity = player.rarity(id);
     counts(font, &player.stock(Item::Weapon(id)), 12.0, 151.0, 15.0);
@@ -562,10 +525,16 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     sprites.frame(SLOT_CHOSEN, Rect::new(282.0, 16.0, 32.0, 32.0), WHITE);
     let frame = art::sword_frame(id, player.realm_of(id));
     sword_icon(sprites, frame, 298.0, 32.0, 0.95);
-    font.draw(&def.name, X, 16.0, rarity_color(rarity));
-    let kind = kind_name(def.kind);
-    font.draw(kind, X + font.width(&def.name) as f32 + 6.0, 16.0, SKY);
+    naming::draw(font, &app.data, &name, X, 16.0, rarity_color(rarity));
     font.draw(&text.owner, X, 27.0, FADED);
+    // Com o reino no nome, o tipo passa para a linha de baixo, longe do ícone.
+    let kind = kind_name(def.kind);
+    let after_name = X + font.width(&name) as f32 + 6.0;
+    if after_name + font.width(kind) as f32 <= 278.0 {
+        font.draw(kind, after_name, 16.0, SKY);
+    } else {
+        font.draw(kind, X + font.width(&text.owner) as f32 + 6.0, 27.0, SKY);
+    }
     let progress =
         sword_xp_for_next(memory.level).map_or(1.0, |cost| memory.xp as f32 / cost as f32);
     bar(
@@ -647,6 +616,15 @@ fn copies_note(copies: u32) -> String {
 /// Onde procurar uma arma que ainda não veio.
 fn unknown(app: &App, id: SwordId) -> String {
     let boss = |realm| app.data.enemy(BOSSES[realm as usize]).name.clone();
+    if id.traveler() {
+        return "Uma arma de viajante. Cai em qualquer lugar, de qualquer inimigo, e nasce com a força do reino onde caiu.".into();
+    }
+    // Quem começa com outra arma não recebe do ferreiro todas as três.
+    let class = app.session.as_ref().map(|s| s.world.player.class);
+    let not_offered = class.is_some_and(|c| !c.starters().contains(&id));
+    if SwordId::STARTERS.contains(&id) && not_offered {
+        return "O ferreiro não ofereceu esta à sua classe. Depois de abrir os dois baús dele, ela pode cair na Floresta.".into();
+    }
     match id.realm() {
         Some(realm) if id.exclusive() => format!(
             "A arma de {}. Cai às vezes quando o chefe perde, e com certeza na quinta vitória.",
@@ -1091,6 +1069,10 @@ fn workshop_lessons(app: &App, font: &Font, sprites: &Sprites, cursor: usize) {
         font.draw(&price, 164.0, 126.0, color);
     }
 
+    // Só quatro aparecem por vez: a conta diz que há mais.
+    let place = format!("{} de {}", cursor + 1, offered.len());
+    font.centered(&place, 78.0, 133.0, FADED);
+
     let note = if !app.work_note.is_empty() {
         app.work_note.as_str()
     } else {
@@ -1117,12 +1099,33 @@ mod tests {
             let total: usize = all.iter().map(|t| lines(t, MEMORY_W)).sum();
             assert!(total <= 8, "{id:?} tem {total} linhas");
             assert!(font.width(&text.owner) <= 146, "{}", text.owner);
+            // O tipo da arma cabe ao lado do dono quando o nome não deixa lugar.
+            let data = crate::load_data(&crate::root()).unwrap();
+            let kind = kind_name(data.sword(id).kind);
+            assert!(font.width(&text.owner) + 6 + font.width(kind) <= MEMORY_W, "{id:?}");
             assert!(lines(&text.style, 86) <= 6, "{id:?} na mesa do ferreiro");
             // Na pausa, o golpe final divide a linha com a explicação.
             let finisher = font.width(moves::finisher(id)) + font.width("em quem quebrou");
             assert!(50 + finisher <= 216, "{id:?} na pausa");
         }
     }
+    #[test]
+    fn saves_and_weapon_pages_hold_the_new_names() {
+        let font = crate::font::for_tests();
+        let data = crate::load_data(&crate::root()).unwrap();
+        for class in ClassId::ALL {
+            let who = format!("{}  Nv 40", data.class(class).name);
+            assert!(font.width(&who) <= 94, "{who}");
+        }
+        for id in SwordId::ALL.into_iter().filter(|id| id.traveler()) {
+            for realm in Realm::ALL {
+                let name = piece_name(Item::Weapon(id), Some(realm), &data);
+                // Na memória, antes do ícone; e na pausa.
+                assert!(font.width(&name) <= 146, "{name}");
+            }
+        }
+    }
+
     #[test]
     fn every_label_of_the_weapons_screen_fits() {
         use laminas_core::gear::{Affix, AffixKind, Effect, Gear, MAX_AFFIX_VALUE};

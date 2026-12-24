@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use laminas_core::boss::BossMove;
-use laminas_core::data::EnemyKind;
+use laminas_core::data::{ClassId, EnemyKind};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
 use laminas_core::modifier::ModId;
@@ -92,6 +92,17 @@ pub enum Cue {
     Charges(u8),
     /// Ajusta o nível do jogador.
     Level(u32),
+    /// Leva o jogador ao lado do ferreiro.
+    Smith,
+    /// Começa um jogo novo com esta classe.
+    Class(ClassId),
+    /// Deixa no chão, ao lado do jogador, a arma do viajante de índice 0 a 4 nascida no lugar de
+    /// índice 0 a 3: ferreiro, Forja, Sangue e Veneno.
+    Born(usize, usize),
+    /// Dá as cinco armas do viajante, cada uma nascida no ferreiro e nos três reinos.
+    Travelers,
+    /// Acende a marca da regra de classe nesta porcentagem, para as fotos.
+    Rule(u32),
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -135,9 +146,35 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
             "tudo" => Some(Cue::Everything),
             "espada" => match number(word("o número da espada")?)? {
-                n @ 1..=17 => Some(Cue::Sword(n as usize - 1)),
-                _ => return Err(fail("as armas vão de 1 a 17")),
+                n @ 1..=22 => Some(Cue::Sword(n as usize - 1)),
+                _ => return Err(fail("as armas vão de 1 a 22")),
             },
+            "classe" => Some(Cue::Class(match word("a classe")? {
+                "ronin" => ClassId::Ronin,
+                "cavaleiro" => ClassId::Knight,
+                "berserker" => ClassId::Berserker,
+                "assassino" => ClassId::Assassin,
+                "arqueiro" => ClassId::Archer,
+                "mago" => ClassId::Mage,
+                "monge" => ClassId::Monk,
+                other => return Err(fail(&format!("não conheço a classe \"{other}\""))),
+            })),
+            "viajante" => Some(Cue::Travelers),
+            "ferreiro" => Some(Cue::Smith),
+            "solta" => {
+                let weapon = match number(word("a arma")?)? {
+                    n @ 1..=5 => n as usize - 1,
+                    _ => return Err(fail("as armas do viajante vão de 1 a 5")),
+                };
+                let birth = match number(word("o lugar")?)? {
+                    n @ 0..=3 => n as usize,
+                    _ => return Err(fail("os lugares vão de 0 a 3")),
+                };
+                Some(Cue::Born(weapon, birth))
+            }
+            "regra" => Some(Cue::Rule(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
             "peca" => match number(word("o grau")?)? {
                 n @ 1..=7 => Some(Cue::Piece(n as usize - 1)),
                 _ => return Err(fail("os graus vão de 1 a 7")),
@@ -224,6 +261,14 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                     "desafio" => Some(SkillId::Desafio),
                     "machadada" => Some(SkillId::Machadada),
                     "lamina" => Some(SkillId::LaminaRubra),
+                    "kunai" => Some(SkillId::Kunai),
+                    "sombrio" => Some(SkillId::PassoSombrio),
+                    "flechas" => Some(SkillId::ChuvaDeFlechas),
+                    "recuado" => Some(SkillId::TiroRecuado),
+                    "bola" => Some(SkillId::BolaDeFogo),
+                    "gelo" => Some(SkillId::PrisaoDeGelo),
+                    "palma" => Some(SkillId::PalmaDeVento),
+                    "punhos" => Some(SkillId::CemPunhos),
                     other => return Err(fail(&format!("não conheço a skill \"{other}\""))),
                 };
                 Some(Cue::Skill(slot, skill))
@@ -363,7 +408,7 @@ mod tests {
         };
         let cues = parse("espada 6\nataque -20 4").unwrap();
         assert_eq!(cues, [Cue::Sword(5), foe]);
-        assert!(parse("espada 18").is_err());
+        assert!(parse("espada 23").is_err());
         assert!(parse("especial gato 1 1").is_err());
         assert_eq!(
             parse("quebrado 20 0").unwrap(),
@@ -414,5 +459,19 @@ mod tests {
     fn an_unknown_word_is_reported_with_its_line() {
         let err = parse("1 leve\n4 pular\n").unwrap_err();
         assert!(err.contains("linha 2") && err.contains("pular"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod class_cues {
+    use super::*;
+
+    #[test]
+    fn a_script_can_start_a_class_and_hand_out_the_traveler_weapons() {
+        let cues = parse("classe monge\nviajante\nregra 50\nsolta 2 3").unwrap();
+        let expected = [Cue::Class(ClassId::Monk), Cue::Travelers, Cue::Rule(50), Cue::Born(1, 3)];
+        assert_eq!(cues, expected);
+        assert!(parse("solta 6 0").is_err() && parse("solta 1 4").is_err());
+        assert!(parse("classe bardo").unwrap_err().contains("bardo"));
     }
 }

@@ -13,6 +13,7 @@ use macroquad::prelude::*;
 use crate::app::App;
 use crate::audio::Sfx;
 use crate::camera::{VIEW_H, VIEW_W};
+use crate::emblem;
 use crate::font::Font;
 use crate::hud::{
     BREATH, DARK, EMPTY, FADED, GOLD, ORANGE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT, SLOT_CHOSEN,
@@ -30,14 +31,17 @@ const OPENS: [u32; 3] = [1, 6, 14];
 /// Passos em que uma escolha aberta no meio do jogo não aceita E: o toque dado junto com um golpe
 /// não pode gastar uma escolha que não se desfaz.
 pub const GUARD: u32 = 30;
-/// Quantas skills são de classe. Vêm primeiro na grade, em duas filas.
+/// Quantas skills são de classe. Vêm primeiro na grade, em duas filas de pares.
 const CLASSED: usize = ClassId::ALL.len() * 2;
-/// Onde cada fila da grade começa e quantas casas tem: duas de classes e uma de armas.
-const ROWS: [(usize, usize); 3] = [
-    (0, CLASSED / 2),
-    (CLASSED / 2, CLASSED / 2),
-    (CLASSED, SkillId::ALL.len() - CLASSED),
-];
+/// Onde cada fila da grade começa e quantas casas tem. A primeira tem três classes e deixa lugar para
+/// a contagem; a segunda, as outras quatro; a terceira, as das armas.
+const ROWS: [(usize, usize); 3] = [(0, 6), (6, 8), (CLASSED, SkillId::ALL.len() - CLASSED)];
+/// O alto e a altura das casas de cada fila.
+const ROW_AT: [(f32, f32); 3] = [(101.0, 16.0), (126.0, 16.0), (148.0, 17.0)];
+/// A distância entre o começo de um par de classe e o do próximo.
+const PAIR_STEP: f32 = 39.0;
+/// Quanto a mais separa a classe do jogador das outras.
+const OWN_GAP: f32 = 4.0;
 const WHERE: &str = "Troque na vila, fogueira acesa ou porta de chefe";
 const ALLOWED: &str = "troca liberada";
 const NOT_YOURS: &str = "Você ainda não tem esta skill";
@@ -775,19 +779,48 @@ fn slot_row(app: &App, font: &Font, sprites: &Sprites, world: &World, n: usize) 
 
 fn tile_rect(at: usize) -> Rect {
     let row = ROWS.iter().rposition(|(from, _)| *from <= at).unwrap_or(0);
-    let y = [101.0, 119.0, 147.0][row];
-    Rect::new(5.0 + (at - ROWS[row].0) as f32 * 19.2, y, 17.0, 17.0)
+    let col = at - ROWS[row].0;
+    let (y, h) = ROW_AT[row];
+    let x = if at < CLASSED {
+        let own_gap = if row == 0 && col >= 2 { OWN_GAP } else { 0.0 };
+        5.0 + (col / 2) as f32 * PAIR_STEP + (col % 2) as f32 * 18.0 + own_gap
+    } else {
+        5.0 + col as f32 * 19.3
+    };
+    Rect::new(x, y, 17.0, h)
+}
+
+/// Uma placa na cor da classe atrás de cada par, com o símbolo dela em cima.
+fn class_marks(own: ClassId) {
+    let all = order(own);
+    for (pair, skills) in all[..CLASSED].chunks(2).enumerate() {
+        let Some(class) = skills[0].class() else {
+            continue;
+        };
+        let first = tile_rect(pair * 2);
+        let color = emblem::color(class);
+        let strength = if class == own { 0.42 } else { 0.18 };
+        let back = Color { a: strength, ..color };
+        draw_rectangle(first.x - 1.0, first.y - 8.0, 37.0, first.h + 9.0, back);
+        emblem::draw(class, first.x + 14.0, first.y - 8.0, color);
+    }
+    // Um fio com uma espada separa as skills das armas.
+    let line = Color { a: 0.45, ..FADED };
+    draw_rectangle(6.0, 145.0, 68.0, 1.0, line);
+    draw_rectangle(88.0, 145.0, 68.0, 1.0, line);
+    for (x, y, w, h) in [(77.0, 145.0, 9.0, 1.0), (78.0, 143.5, 1.0, 4.0), (75.0, 145.0, 2.0, 1.0)] {
+        draw_rectangle(x, y, w, h, PAPER);
+    }
 }
 
 /// Todas as skills, com as que faltam apagadas.
 fn grid(app: &App, font: &Font, sprites: &Sprites, world: &World) {
     let p = &world.player;
     let all = order(p.class);
-    font.draw("Das classes", 5.0, 90.0, FADED);
-    font.draw("Das armas", 5.0, 136.0, FADED);
+    class_marks(p.class);
     let have = all.iter().filter(|&&s| p.knows(s)).count();
-    let count = format!("{have} de {}", all.len());
-    font.draw(&count, 156.0 - font.width(&count) as f32, 90.0, SKY);
+    let count = format!("{have}/{}", all.len());
+    font.draw(&count, 156.0 - font.width(&count) as f32, 102.0, SKY);
     for (at, &skill) in all.iter().enumerate() {
         let r = tile_rect(at);
         let known = p.knows(skill);
@@ -990,6 +1023,14 @@ fn mod_card(app: &App, font: &Font, sprites: &Sprites, id: ModId, r: Rect) {
     }
 }
 
+/// O que dizer da skill que não for escolhida. O Mago já começa com as duas.
+fn sub_of(class: ClassId, name: &str) -> String {
+    match class {
+        ClassId::Mage => format!("{name}: a outra já começa no segundo botão"),
+        _ => format!("{name}: a outra chega no nível 4"),
+    }
+}
+
 fn first_skill(app: &App, font: &Font, sprites: &Sprites, class: ClassId) {
     waves();
     let birth = app.book.birth.is_some();
@@ -1000,7 +1041,7 @@ fn first_skill(app: &App, font: &Font, sprites: &Sprites, class: ClassId) {
     };
     font.centered(title, VIEW_W / 2.0, 2.0, GOLD);
     let who = app.data.class(class);
-    let sub = format!("{}: a outra chega no nível 4", who.name);
+    let sub = sub_of(class, &who.name);
     font.centered(&sub, VIEW_W / 2.0, 14.0, FADED);
     for (n, skill) in SkillId::of_class(class).into_iter().enumerate() {
         let r = Rect::new(7.0 + n as f32 * 156.0, 28.0, 150.0, 134.0);
@@ -1081,6 +1122,18 @@ fn first_mod(app: &App, font: &Font, sprites: &Sprites, skill: SkillId) {
     }
 }
 
+/// Onde vai o ícone `n` de `count` skills que aceitam o modificador: uma fila, ou duas quando são
+/// muitas.
+fn serves_at(n: usize, count: usize) -> (f32, f32) {
+    let per_row = if count <= 14 { 14 } else { count.div_ceil(2) };
+    let y = match (count <= per_row, n / per_row) {
+        (true, _) => 146.5,
+        (false, 0) => 139.0,
+        _ => 155.0,
+    };
+    (80.0 + (n % per_row) as f32 * 16.5, y)
+}
+
 fn new_mod(app: &App, font: &Font, sprites: &Sprites, world: &World) {
     waves();
     font.centered("Um novo modificador", VIEW_W / 2.0, 2.0, GOLD);
@@ -1112,10 +1165,8 @@ fn new_mod(app: &App, font: &Font, sprites: &Sprites, world: &World) {
         font.draw("Ele fica guardado para quando aceitar", 16.0, 146.0, FADED);
     } else {
         font.draw("Serve em:", 16.0, 141.0, FADED);
-        // Até a tarefa 9, só os que cabem na linha.
-        for (n, &skill) in fit.iter().take(14).enumerate() {
-            let x = 72.0 + n as f32 * 17.0;
-            skill_icon(sprites, skill, (x, 146.5), 1.0, WHITE);
+        for (n, &skill) in fit.iter().enumerate() {
+            skill_icon(sprites, skill, serves_at(n, fit.len()), 1.0, WHITE);
         }
         // Com poucas, os nomes cabem ao lado dos ícones.
         let names: Vec<&str> = fit
@@ -1176,7 +1227,8 @@ pub fn sample(world: &mut World) {
         ClassId::Knight => SkillId::Crescente,
         other => SkillId::of_class(other)[0],
     };
-    for (slot, skill) in [main, SkillId::MilPontos, class[0]].into_iter().enumerate() {
+    let other = class.into_iter().find(|&s| s != main).unwrap_or(class[0]);
+    for (slot, skill) in [main, SkillId::MilPontos, other].into_iter().enumerate() {
         world.player.put_skill(slot, Some(skill));
     }
     for (slot, id) in [
@@ -1602,6 +1654,30 @@ mod tests {
     }
 
     #[test]
+    fn the_grid_holds_every_skill_without_overlapping() {
+        let tiles: Vec<Rect> = (0..SkillId::ALL.len()).map(tile_rect).collect();
+        for (i, r) in tiles.iter().enumerate() {
+            assert!(r.x >= 5.0 && r.right() <= 158.0 && r.bottom() <= 165.0, "{i}: {r:?}");
+            assert!(!tiles[..i].iter().any(|other| r.overlaps(other)), "{i}: {r:?}");
+        }
+        // Cada par de classe fica junto, na mesma fila.
+        for class in ClassId::ALL {
+            let all = order(class);
+            for pair in 0..ClassId::ALL.len() {
+                assert_eq!(all[pair * 2].class(), all[pair * 2 + 1].class());
+                assert_eq!(tiles[pair * 2].y, tiles[pair * 2 + 1].y);
+            }
+            assert_eq!(all[0].class(), Some(class));
+        }
+        for count in 1..=SkillId::ALL.len() {
+            for n in 0..count {
+                let (x, y) = serves_at(n, count);
+                assert!(x + 8.0 <= 310.0 && y + 8.0 <= 163.0, "{n} de {count}");
+            }
+        }
+    }
+
+    #[test]
     fn every_label_fits() {
         let dir = folder("textos");
         let mut app = started(&dir);
@@ -1666,6 +1742,10 @@ mod tests {
                 assert!(font.wrap(&def.text, CARD_W).len() <= 3, "{}", def.text);
                 assert!(font.width(&tags(def)) <= CARD_W, "{}", tags(def));
             }
+        }
+        for class in ClassId::ALL {
+            let sub = sub_of(class, &data.class(class).name);
+            assert!(font.width(&sub) <= 316, "{sub}");
         }
         for text in hints() {
             assert!(font.width(&text) <= 316, "{text}: {}", font.width(&text));
