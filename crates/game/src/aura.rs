@@ -89,7 +89,8 @@ fn mix_color(a: Color, b: Color, t: f32) -> Color {
 /// Cor que os modificadores de efeito emprestam às skills.
 pub fn effect_color(effect: ModId) -> Option<Color> {
     match effect {
-        ModId::Brasa => Some(ORANGE),
+        // Mais vermelho que o laranja das outras telas, que some no chão de terra.
+        ModId::Brasa => Some(Color::new(1.0, 0.34, 0.08, 1.0)),
         ModId::Peconha => Some(VENOM),
         ModId::Sangria => Some(CRIMSON),
         _ => None,

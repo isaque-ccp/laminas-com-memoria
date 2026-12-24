@@ -1,6 +1,6 @@
 # 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a técnica dele e pode usá-la com qualquer lâmina.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills e modificadores montam a sua build, desde a criação do personagem.
 
 ## Abrir
 
@@ -39,14 +39,16 @@ Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra
 |---|---|---|
 | Mover | WASD ou setas | Analógico esquerdo ou direcional |
 | Ataque leve / pesado | J / K | X / Y |
-| Técnica | L | RB |
+| Skill 1 | L | RB |
+| Skill 2 | U | Segurar LT + X |
+| Skill 3 | O | Segurar LT + Y |
 | Esquiva | Espaço | A |
 | Defesa | Shift | LB |
 | Trocar arma | Q | RT |
 | Interagir, pegar uma peça | E | B |
 | Reciclar uma peça do chão | Segurar E | Segurar B |
 | Inventário | Tab | Select |
-| Mapa | M | LT |
+| Mapa | M | Clicar o analógico direito |
 | Pausa | Esc | Start |
 
 Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No controle, A confirma e B volta.
@@ -67,10 +69,10 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Rapieiras | Recuo: fere e se afasta | Trinca: três estocadas |
 | Lanças | Varrida: afasta todos | Carga: atravessa a fila |
 
-- Seis acertos enchem uma carga de técnica.
+- Seis acertos com a arma enchem uma carga de skill, até três. A carga guarda a força da arma que a encheu.
 - Cada espada guarda algo durante a luta, mostrado acima dos espaços das espadas:
 
-| Espada | O que guarda | Técnica |
+| Espada | O que guarda | Skill que ensina |
 |---|---|---|
 | Vento Raso | Cada acerto junta vento e acelera você. Parar por 2 segundos ou apanhar zera | Passo Cortante: se acertar, repita até três vezes |
 | Quebra-Muro | Segure o pesado por até três níveis. Nada o interrompe | Tremor: ergue um muro, e o pesado o quebra em estilhaços |
@@ -120,7 +122,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
-- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso, e M (LT) fixa a técnica de uma arma dominada. Tab passa para o equipamento.
+- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. Tab passa para o equipamento.
 
 ## Músicas
 
@@ -162,7 +164,7 @@ As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe
 - Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
 - Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel do reino pelo menos raro e até um equipamento extra. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
 - O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças do reino, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
-- O domínio e a técnica são da arma, e não da cópia: reciclar uma cópia não os apaga.
+- O domínio e a skill são da arma, e não da cópia: reciclar uma cópia não os apaga.
 
 ### Status das espadas
 
@@ -207,6 +209,37 @@ Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jog
 - **Mochila** (Tab): F (X no controle) filtra por armas, armadura, anéis e amuletos ou recicláveis. E em uma peça abre as ações: pôr em uma das mãos ou vestir, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
+
+## Skills e modificadores
+
+Aperte **Tab três vezes** para abrir a aba Skills. Ela mostra os três espaços, todas as skills e os modificadores, inclusive os que faltam e como conseguir cada um. Dá para ver em qualquer lugar; **trocar, só** na vila, perto de uma fogueira acesa ou na porta de um chefe.
+
+Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O segundo espaço abre no nível 6 e o terceiro, no 14. Todas gastam as mesmas cargas.
+
+| Skill | De quem é | O que faz |
+|---|---|---|
+| Roda | Ronin | Corta e empurra tudo em volta |
+| Risco | Ronin | Lança um corte estreito que atravessa a fila |
+| Badalada | Cavaleiro | Abala a postura com ondas à frente |
+| Desafio | Cavaleiro | Puxa inimigos comuns, golpeia e dá um impacto se acertar |
+| Machadada | Berserker | Salta e golpeia em volta ao cair |
+| Lâmina Rubra | Berserker | Gasta 6% da vida e lança um corte pesado, sem nunca matar você |
+| Passo Cortante, Tremor, Mil Pontos, Crescente, Roseira, Investida, Maré Rubra e Serpente Viva | De todos | As memórias das armas: domine (nível 5) uma que a ensine |
+
+A outra skill da sua classe chega no nível 4. As das outras classes se aprendem na Forja, em **Aprender skill**, por 60 fragmentos cada, depois de vencer Bragar.
+
+**Modificadores** mudam o que a skill faz. Cada uma leva um, e a do primeiro espaço leva dois depois de Bragar: um de forma e um de efeito. O mesmo não pode estar em duas skills.
+
+| Modificador | O que dá | O que cobra | Serve em |
+|---|---|---|---|
+| Leque | Três disparos abertos | 75% do dano, dois terços do alcance, um acerto por inimigo | Risco, Lâmina Rubra, Crescente |
+| Retorno | O disparo volta para você | 55% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
+| Pavio | Fica armada no chão e sai com 30% mais dano quando você solta um pesado, ou em 3 segundos | Você precisa atrair os inimigos; só uma por vez | Roda, Badalada, Desafio, Machadada |
+| Brasa | Queima por 2,5 segundos, somando 50% do dano | 30% menos dano direto | Todas |
+| Peçonha | Duas doses de veneno por inimigo | 30% menos dano direto | Todas |
+| Sangria | Faz sangrar | 5% da vida, sem nunca matar você | Todas |
+
+Você ganha mais um, à sua escolha, no primeiro baú de covil da Floresta, do Jardim Carmesim e do Pântano, e ao vencer Bragar e Akane.
 
 ## Equipamento
 
@@ -310,11 +343,11 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
 
-O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 5 e não abre saves de versões anteriores. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 6 e abre também a 5, guardando ao lado uma cópia do arquivo antigo. Versões anteriores não abrem. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos) e `skills.ron` (nomes, textos e força das skills).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
