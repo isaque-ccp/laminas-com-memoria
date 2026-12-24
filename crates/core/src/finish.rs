@@ -108,8 +108,7 @@ impl World {
                 target.cut_open(MAX_ROSES, pulse, blow.sword);
             }
             SwordId::Juramento => {
-                let player = &mut self.player;
-                player.hp = (player.hp + player.max_hp * HEAL).min(player.max_hp);
+                self.player.heal(self.player.max_hp * HEAL, events);
             }
             SwordId::UltimaGota => {
                 let life = self.player.soul.take_all_drops();

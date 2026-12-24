@@ -29,8 +29,6 @@ pub struct CharmedState {
     hide_of: Option<GearId>,
     /// A Segunda Chance já salvou desde o último descanso.
     pub(crate) spent: bool,
-    /// Uma defesa deu certo neste passo.
-    pub(crate) defended: bool,
 }
 
 impl Player {
@@ -65,6 +63,20 @@ impl Player {
         }
     }
 
+    /// O Fôlego de Aço devolve na hora da defesa, para já valer em outro golpe do mesmo passo.
+    pub(crate) fn steel_breath(&mut self, events: &mut Vec<Event>) {
+        let effect = Effect::SteelBreath;
+        if self.charm(Slot::Ring) != Some(effect) || self.charmed.steel_breath > 0 {
+            return;
+        }
+        self.charmed.steel_breath = ticks(WAIT_S);
+        self.stamina = (self.stamina + STEEL_BREATH).min(self.max_stamina);
+        events.push(Event::Relic {
+            effect,
+            pos: self.pos,
+        });
+    }
+
     /// O que a Casca Grossa deixa passar de um golpe que tira `amount`. O golpe amaciado a gasta;
     /// qualquer outro que tire vida a arma.
     pub(crate) fn thick_hide(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
@@ -80,7 +92,8 @@ impl Player {
             });
             return amount * THICK_HIDE;
         }
-        self.charmed.hide = ticks(WAIT_S);
+        // Um passo a mais, porque a conta desce antes do golpe: vale até os três segundos completos.
+        self.charmed.hide = ticks(WAIT_S) + 1;
         self.charmed.hide_of = self.worn[Slot::Amulet as usize];
         amount
     }
@@ -104,7 +117,6 @@ impl World {
     /// O anel, o amuleto e o conjunto do Sangue respondem ao que aconteceu neste passo. Vem antes
     /// dos efeitos das espadas, que consomem a marca da postura quebrada.
     pub(crate) fn charms_react(&mut self, events: &mut Vec<Event>) {
-        let defended = std::mem::take(&mut self.player.charmed.defended);
         if self.player.bonus.feast {
             self.feast_on_broken_bosses();
         }
@@ -114,23 +126,13 @@ impl World {
         let pos = self.player.pos;
         let crit = |e: &Event| matches!(e, Event::Hit { crit: true, .. });
         let dodged = |e: &Event| matches!(e, Event::PerfectDodge { .. });
-        match self.player.charm(Slot::Ring) {
-            Some(effect @ Effect::RedDrop)
-                if self.player.charmed.red_drop == 0 && events.iter().any(crit) =>
-            {
-                self.player.charmed.red_drop = ticks(WAIT_S);
-                events.push(Event::Relic { effect, pos });
-                self.player.heal(self.player.max_hp * RED_DROP, events);
-            }
-            Some(effect @ Effect::SteelBreath)
-                if self.player.charmed.steel_breath == 0 && defended =>
-            {
-                self.player.charmed.steel_breath = ticks(WAIT_S);
-                events.push(Event::Relic { effect, pos });
-                let full = self.player.max_stamina;
-                self.player.stamina = (self.player.stamina + STEEL_BREATH).min(full);
-            }
-            _ => {}
+        if let Some(effect @ Effect::RedDrop) = self.player.charm(Slot::Ring)
+            && self.player.charmed.red_drop == 0
+            && events.iter().any(crit)
+        {
+            self.player.charmed.red_drop = ticks(WAIT_S);
+            events.push(Event::Relic { effect, pos });
+            self.player.heal(self.player.max_hp * RED_DROP, events);
         }
         if let Some(effect @ Effect::LiveStep) = self.player.charm(Slot::Amulet)
             && self.player.charmed.live_step == 0

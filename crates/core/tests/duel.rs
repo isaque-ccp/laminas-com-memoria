@@ -176,6 +176,18 @@ fn each_finisher_leaves_its_own_mark() {
 }
 
 #[test]
+fn the_oath_finisher_heals_more_with_mend() {
+    let mut w = arena(SwordId::Juramento);
+    w.player.hp = 50.0;
+    w.player.bonus.mend = 0.5;
+    broken(&mut w, EnemyKind::Skeleton, 24.0);
+    let events = tap(&mut w, HEAVY, 32);
+    let healed = w.player.max_hp * 0.15 * 1.5;
+    assert!((w.player.hp - 50.0 - healed).abs() < 0.01, "{}", w.player.hp);
+    assert!(events.iter().any(|e| matches!(e, Event::Healed { .. })));
+}
+
+#[test]
 fn the_rose_finisher_keeps_the_roses() {
     let mut w = arena(SwordId::EspinhoDaRainha);
     w.player.soul.roses = MAX_ROSES;

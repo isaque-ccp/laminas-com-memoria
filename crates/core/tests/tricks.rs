@@ -134,6 +134,28 @@ fn parrying_or_countering_the_crescent_sends_it_back() {
 }
 
 #[test]
+fn the_forge_set_answers_a_parried_crescent_with_sparks() {
+    for sword in [SwordId::VentoRaso, SwordId::Agulha] {
+        let burnt = |sparks| {
+            let mut w = warned(EnemyKind::Duelist, sword, 80.0);
+            w.player.bonus.sparks = sparks;
+            run(&mut w, NONE, 21);
+            w.player.facing = Dir8::Right;
+            w.enemies[0].state = EnemyState::Recover { left: 500 };
+            let near = dummy(&mut w, vec2(-20.0, 0.0));
+            while (w.shots[0].pos - w.player.pos).length() > 20.0 {
+                w.step(&NONE);
+            }
+            let before = w.enemies[near].hp;
+            tap(&mut w, GUARD, 60);
+            w.enemies[near].hp < before
+        };
+        assert!(burnt(true), "{sword:?}");
+        assert!(!burnt(false), "{sword:?}");
+    }
+}
+
+#[test]
 fn a_greatsword_block_and_the_rampart_stop_the_crescent() {
     let mut w = warned(EnemyKind::Duelist, SwordId::QuebraMuro, 80.0);
     run(&mut w, NONE, 21);

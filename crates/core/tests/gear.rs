@@ -44,6 +44,18 @@ fn rolled(rarity: Rarity, seed: u64) -> Vec<Gear> {
 }
 
 #[test]
+fn the_edge_adds_to_worn_damage_in_the_comparison() {
+    let data = data();
+    let mut plain = Gear::plain(1, Item::Weapon(SwordId::Juramento), Rarity::Celestial);
+    plain.affixes.clear();
+    let mut sharp = Gear::plain(2, Item::Weapon(SwordId::Juramento), Rarity::Mythic);
+    sharp.affixes = vec![Affix { kind: AffixKind::Edge, tier: 2, value: 5 }];
+    assert!(compare(&sharp, Some(&plain), &data, 0.0).pace > 0);
+    // Com 45% de dano vestido, 5% de Fio rendem menos que o grau perdido.
+    assert!(compare(&sharp, Some(&plain), &data, 0.45).pace < 0);
+}
+
+#[test]
 fn no_grade_passes_its_top_tier() {
     for rarity in Rarity::ALL {
         for gear in rolled(rarity, 1) {
@@ -200,13 +212,13 @@ fn comparison_covers_weapons_of_different_speeds() {
         &data.loot,
         &mut rng,
     );
-    let up = compare(&venom, Some(&smith), &data);
+    let up = compare(&venom, Some(&smith), &data, 0.0);
     assert!(up.pace > 0, "{}", up.pace);
-    let same = compare(&venom, Some(&venom), &data);
+    let same = compare(&venom, Some(&venom), &data, 0.0);
     assert_eq!(same.pace, 0);
     assert!(same.rows.iter().all(|(_, new, old)| new == old));
     // Sem a peça atual, todos os status são ganhos.
-    let bare = compare(&venom, None, &data);
+    let bare = compare(&venom, None, &data, 0.0);
     assert!(bare.rows.iter().all(|(_, new, old)| *new > 0 && *old == 0));
 }
 
@@ -216,20 +228,20 @@ fn pace_combines_strength_speed_grade_and_edge() {
     let def = data.sword(SwordId::VentoRaso);
     let mut gear = Gear::plain(1, item(), Rarity::Common);
     let base = def.base / def.light_s;
-    assert!((gear.pace(&data) - base).abs() < 1e-4);
+    assert!((gear.pace(&data, 0.0) - base).abs() < 1e-4);
     gear.rarity = Rarity::Celestial;
     gear.affixes.push(Affix {
         kind: AffixKind::Edge,
         tier: 5,
         value: 15,
     });
-    assert!((gear.pace(&data) - base * 1.25 * 1.15).abs() < 1e-3);
+    assert!((gear.pace(&data, 0.0) - base * 1.25 * 1.15).abs() < 1e-3);
     let amulet = Gear::plain(
         2,
         Item::Amulet(laminas_core::loot::CharmKind::Fang),
         Rarity::Epic,
     );
-    assert_eq!(amulet.pace(&data), 0.0);
+    assert_eq!(amulet.pace(&data, 0.0), 0.0);
     assert_eq!(amulet.sword(), None);
 }
 
@@ -245,7 +257,7 @@ fn comparison_rows_list_only_what_either_piece_has() {
     new.affixes = vec![affix(AffixKind::Rhythm, 4), affix(AffixKind::Edge, 3)];
     let mut old = Gear::plain(2, item(), Rarity::Uncommon);
     old.affixes = vec![affix(AffixKind::Edge, 2), affix(AffixKind::Light, 5)];
-    let found = compare(&new, Some(&old), &data);
+    let found = compare(&new, Some(&old), &data, 0.0);
     let rows = vec![
         (AffixKind::Edge, 3, 2),
         (AffixKind::Rhythm, 4, 0),
@@ -255,13 +267,13 @@ fn comparison_rows_list_only_what_either_piece_has() {
     // 1,03 contra 1,02 de Fio, na mesma arma e no mesmo grau.
     assert_eq!(found.pace, 1);
     // Sem a peça atual não há porcentagem a mostrar.
-    assert_eq!(compare(&new, None, &data).pace, 0);
+    assert_eq!(compare(&new, None, &data, 0.0).pace, 0);
     // Amuleto não tem dano por segundo, de um lado nem do outro.
     let amulet = Gear::plain(
         3,
         Item::Amulet(laminas_core::loot::CharmKind::Fang),
         Rarity::Epic,
     );
-    assert_eq!(compare(&amulet, Some(&old), &data).pace, 0);
-    assert_eq!(compare(&new, Some(&amulet), &data).pace, 0);
+    assert_eq!(compare(&amulet, Some(&old), &data, 0.0).pace, 0);
+    assert_eq!(compare(&new, Some(&amulet), &data, 0.0).pace, 0);
 }

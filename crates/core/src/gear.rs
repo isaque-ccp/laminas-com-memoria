@@ -278,11 +278,12 @@ impl Gear {
         }
     }
 
-    /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma.
-    pub fn pace(&self, data: &GameData) -> f32 {
+    /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma. `worn` é o dano do que
+    /// se veste: ele se soma ao Fio, então pesa em quanto o Fio rende.
+    pub fn pace(&self, data: &GameData, worn: f32) -> f32 {
         self.sword().map_or(0.0, |id| {
             let sword = data.sword(id);
-            let edge = 1.0 + self.value(AffixKind::Edge) as f32 / 100.0;
+            let edge = 1.0 + worn + self.value(AffixKind::Edge) as f32 / 100.0;
             sword.base / sword.light_s * EDGE[self.rarity as usize] * edge
         })
     }
@@ -321,8 +322,9 @@ pub struct Comparison {
     pub rows: Vec<(AffixKind, u32, u32)>,
 }
 
-pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData) -> Comparison {
-    let (now, before) = (new.pace(data), old.map_or(0.0, |gear| gear.pace(data)));
+pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData, worn: f32) -> Comparison {
+    let now = new.pace(data, worn);
+    let before = old.map_or(0.0, |gear| gear.pace(data, worn));
     let pace = if now > 0.0 && before > 0.0 {
         ((now / before - 1.0) * 100.0).round() as i32
     } else {

@@ -237,7 +237,6 @@ pub(crate) fn receive(
             blocked(player, (def.damage, taken), enemy.dir, events);
         }
         (GuardResult::Parried, _) => {
-            player.sparked = true;
             parried(player, events);
             enemy.stagger(def);
             if enemy.shake(def, PostureHit::Fraction(0.5)) {
@@ -246,7 +245,7 @@ pub(crate) fn receive(
         }
         (GuardResult::Countered, Some(sword)) => {
             player.sparked = true;
-            player.defended();
+            player.defended(events);
             let attack = player.counter(sword, toward, Some(enemy.id));
             enemy.stagger(def);
             let blow = blow_of(&attack, player, sword, toward).sharpened(player);
@@ -274,16 +273,17 @@ fn blocked(player: &mut Player, (incoming, taken): (f32, f32), dir: Vec2, events
     if player.sword() == Some(SwordId::Juramento) {
         player.soul.swear(incoming);
     }
-    player.defended();
+    player.defended(events);
     player.chip(taken, dir, events);
 }
 
 fn parried(player: &mut Player, events: &mut Vec<Event>) {
     events.push(Event::Parried);
+    player.sparked = true;
     if player.sword() == Some(SwordId::EspinhoDaRainha) {
         player.soul.grow_rose();
     }
-    player.defended();
+    player.defended(events);
     player.release();
 }
 
@@ -311,7 +311,8 @@ pub(crate) fn take_shot(
         }
         (GuardResult::Parried, _) => parried(player, events),
         (GuardResult::Countered, Some(sword)) => {
-            player.defended();
+            player.sparked = true;
+            player.defended(events);
             player.counter(sword, toward, None);
         }
         _ if player.unstoppable() => {

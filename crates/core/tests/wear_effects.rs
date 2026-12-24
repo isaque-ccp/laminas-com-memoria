@@ -186,6 +186,18 @@ fn steel_breath_answers_every_kind_of_defense() {
 }
 
 #[test]
+fn steel_breath_already_helps_against_a_second_blow_in_the_same_step() {
+    let mut w = knight(SwordId::QuebraMuro);
+    don(&mut w, RING, Some(Effect::SteelBreath));
+    w.player.stamina = 15.0;
+    striking_skeleton(&mut w, 1.0, 1);
+    striking_skeleton(&mut w, 1.0, 1);
+    let events = w.step(&GUARD);
+    let blocks = events.iter().filter(|e| **e == Event::Blocked).count();
+    assert_eq!(blocks, 2);
+}
+
+#[test]
 fn live_step_heals_on_a_perfect_dodge_once_every_three_seconds() {
     let mut w = knight(SwordId::VentoRaso);
     don(&mut w, AMULET, Some(Effect::LiveStep));
@@ -225,7 +237,13 @@ fn thick_hide_softens_the_blow_after_a_blow() {
     about(blow(&mut w), 24.0 * 0.7);
     // Ela acaba no golpe que amaciou.
     about(blow(&mut w), 24.0);
-    // E passa em três segundos.
+    // Ainda vale aos três segundos completos.
+    w.player.hp = w.player.max_hp;
+    run(&mut w, NONE, 119);
+    about(blow(&mut w), 24.0 * 0.7);
+    about(blow(&mut w), 24.0);
+    w.player.hp = w.player.max_hp;
+    // E depois passa.
     run(&mut w, NONE, 180);
     about(blow(&mut w), 24.0);
     // Tirar o amuleto encerra, mesmo vestindo de novo.

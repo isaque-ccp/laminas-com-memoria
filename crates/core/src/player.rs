@@ -1137,12 +1137,12 @@ impl Player {
     }
 
     /// Conta uma defesa bem-sucedida.
-    pub(crate) fn defended(&mut self) {
+    pub(crate) fn defended(&mut self, events: &mut Vec<Event>) {
         if self.class == ClassId::Knight {
             self.impacts = (self.impacts + 1).min(MAX_IMPACTS);
         }
         self.brace();
-        self.charmed.defended = true;
+        self.steel_breath(events);
     }
 
     /// Volta a ficar livre, por exemplo depois de aparar.

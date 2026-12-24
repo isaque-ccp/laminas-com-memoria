@@ -301,6 +301,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             gear: &gear,
             against: old.as_ref(),
             set: spoils::set_count(&world.player, &gear),
+            damage: world.player.bonus.damage,
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,
             footer: &[&footer],
@@ -446,6 +447,7 @@ mod tests {
                 gear: &gear,
                 against: Some(&old),
                 set: None,
+                damage: 0.0,
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
@@ -467,6 +469,7 @@ mod tests {
                 gear: &gear,
                 against: old.as_ref(),
                 set,
+                damage: 0.0,
                 new: matches!(gear.item, Item::Amulet(_)),
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,

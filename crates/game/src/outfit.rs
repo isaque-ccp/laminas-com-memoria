@@ -19,7 +19,7 @@ use crate::hud::{
 };
 use crate::menus::{boon_icon, hint, realm_color, waves};
 use crate::screens::MenuAction;
-use crate::spoils::{Card, name_of, set_count, sheet};
+use crate::spoils::{Card, name_of, percent_text, set_count, sheet};
 use crate::sprites::{Look, Sheet, Sprites};
 
 /// Um dos oito lugares do menu.
@@ -64,6 +64,8 @@ const PAGE: usize = 6;
 const CELL_W: f32 = 74.0;
 #[cfg(test)]
 const CELLS: usize = 6;
+/// O vão entre as duas colunas de espaços.
+const MIDDLE_W: u32 = 101;
 /// Largura dos textos corridos nos painéis.
 const TEXT_W: u32 = 148;
 /// Largura do nome de um bônus de chefe, ao lado do ícone.
@@ -168,7 +170,7 @@ pub fn totals(p: &Player) -> Vec<Total> {
         total("Fôlego", format!("{}", p.max_stamina.round())),
         total(
             "Dano",
-            format!("+{}%", percent(b.damage + p.affix(AffixKind::Edge))),
+            format!("+{}", percent_text(b.damage + p.affix(AffixKind::Edge))),
         ),
         total(
             "Crítico",
@@ -224,7 +226,13 @@ impl Outfit {
         }
         let spot = SPOTS[*cursor % SPOTS.len()];
         if action == Erase {
-            return self.take_off(world, spot);
+            // Tirar muda a ordem da lista: o cursor segue na mesma peça.
+            let seen = self.list.and_then(|at| entries(&world.player, spot).get(at).copied());
+            let reply = self.take_off(world, spot);
+            if let Some(seen) = seen {
+                self.list = entries(&world.player, spot).iter().position(|e| *e == seen);
+            }
+            return reply;
         }
         let list = entries(&world.player, spot);
         if let Some(at) = self.list {
@@ -470,6 +478,16 @@ fn header(app: &App, font: &Font, sprites: &Sprites, title: &str) {
     }
 }
 
+/// Em que peça e em que página se está. Com peças demais para caber entre os espaços, só a peça.
+fn place_in_list(font: &Font, item: usize, len: usize) -> String {
+    let short = format!("{} de {len}", item + 1);
+    if len <= PAGE {
+        return short;
+    }
+    let full = format!("{short}   pág. {}/{}", item / PAGE + 1, len.div_ceil(PAGE));
+    if font.width(&full) <= MIDDLE_W { full } else { short }
+}
+
 /// A metade esquerda: o personagem no meio e os oito espaços em volta.
 fn figure(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
     panel(sprites, Rect::new(1.0, 13.0, 159.0, 101.0));
@@ -489,11 +507,7 @@ fn figure(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
         Some(item) => {
             let len = entries(p, SPOTS[at]).len().max(1);
             let item = item.min(len - 1);
-            let mut text = format!("{} de {len}", item + 1);
-            if len > PAGE {
-                text += &format!("   pág. {}/{}", item / PAGE + 1, len.div_ceil(PAGE));
-            }
-            font.centered(&text, 80.0, 98.0, PAPER);
+            font.centered(&place_in_list(font, item, len), 80.0, 98.0, PAPER);
         }
         None => {
             let who = format!("{}  Nv {}", app.data.class(p.class).name, p.level);
@@ -574,6 +588,7 @@ fn lore(app: &App, font: &Font, kind: CharmKind, gear: Option<&Gear>, mut y: f32
 fn piece_sheet(
     app: &App,
     font: &Font,
+    p: &Player,
     gear: &Gear,
     against: Option<&Gear>,
     foot: &str,
@@ -584,11 +599,9 @@ fn piece_sheet(
     let card = Card {
         gear,
         against,
+        set: set_count(p, gear),
+        damage: p.bonus.damage,
         new: false,
-        set: app
-            .session
-            .as_ref()
-            .and_then(|s| set_count(&s.world.player, gear)),
         footer,
         progress: None,
     };
@@ -613,7 +626,7 @@ fn chosen_slot(app: &App, font: &Font, p: &Player) {
             Spot::Hand(hand) => format!("Na mão {}", hand + 1),
             Spot::Wear(_) => "Em uso".into(),
         };
-        piece_sheet(app, font, gear, None, &foot, SLOT_SHEET);
+        piece_sheet(app, font, p, gear, None, &foot, SLOT_SHEET);
         return;
     }
     let x = SLOT_SHEET.x + 3.0;
@@ -690,7 +703,7 @@ fn list(app: &App, font: &Font, sprites: &Sprites, p: &Player, at: usize) {
                 }
                 _ => "",
             };
-            piece_sheet(app, font, gear, used.filter(|_| !mine), foot, LIST_SHEET);
+            piece_sheet(app, font, p, gear, used.filter(|_| !mine), foot, LIST_SHEET);
         }
         Entry::Unfound(kind) => {
             let name = name_of(Item::Amulet(kind), &app.data);
@@ -940,6 +953,17 @@ mod tests {
         assert_eq!(menu.act(&mut cursor, &mut world, Erase), Reply::Changed);
         assert!(world.player.worn(Slot::Helm).is_none());
         assert_eq!(menu.act(&mut cursor, &mut world, Erase), Reply::Done);
+        // Tirar com a lista aberta não muda a peça sob o cursor, embora a ordem mude.
+        give(&mut world, helm(Family::Blood), Rarity::Epic);
+        let last = give(&mut world, helm(Family::Venom), Rarity::Epic);
+        assert!(world.wear(last));
+        menu.act(&mut cursor, &mut world, Confirm);
+        menu.act(&mut cursor, &mut world, Right);
+        let seen = |menu: &Outfit, world: &World| entries(&world.player, SPOTS[0])[menu.list.unwrap()];
+        let before = seen(&menu, &world);
+        assert_eq!(menu.act(&mut cursor, &mut world, Erase), Reply::Changed);
+        assert_eq!(seen(&menu, &world), before);
+        menu.act(&mut cursor, &mut world, Back);
         // Uma espada não se tira.
         give(&mut world, Item::Weapon(SwordId::Agulha), Rarity::Rare);
         world.player.equip(0, SwordId::Agulha);
@@ -1058,6 +1082,10 @@ mod tests {
             let width = font.width(t.label) + 4 + font.width(&t.value);
             assert!(width <= CELL_W as u32, "{} {}: {width}", t.label, t.value);
         }
+        for len in [7, 99, 1_000, 9_999] {
+            let text = place_in_list(&font, len - 1, len);
+            assert!(font.width(&text) <= MIDDLE_W, "{text}");
+        }
         for hint in hints() {
             assert!(font.width(&hint) <= 316, "{hint}");
         }
@@ -1136,6 +1164,7 @@ mod tests {
             let card = Card {
                 gear,
                 against: Some(&old),
+                damage: 0.0,
                 new: false,
                 set: gear.item.realm().filter(|_| gear.sword().is_none()).map(|_| 4),
                 footer: &[],
