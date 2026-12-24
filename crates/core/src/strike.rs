@@ -25,6 +25,8 @@ pub(crate) struct Blow {
     pub heavy: bool,
     pub light: bool,
     pub technique: bool,
+    /// O ataque de onde este golpe veio. Sem número, o Bastião não vale nele.
+    pub stamp: Option<u32>,
     pub push: f32,
     pub dir: Vec2,
 }
@@ -41,6 +43,13 @@ impl Blow {
         if player.focus > 0 {
             blow.damage.mv *= FOCUS_POWER;
         }
+        blow
+    }
+
+    /// Com o Bastião, se ele valer para este ataque agora.
+    pub fn braced(&self, player: &Player) -> Blow {
+        let mut blow = self.clone();
+        blow.damage.class_mult *= player.relic.bastion_power(self.stamp);
         blow
     }
 
@@ -90,7 +99,10 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             level: player.level,
             strength: player.strength,
             sword_level: player.memory(sword.id).level,
-            class_mult: class_mult * (1.0 + player.bonus.damage + edge) * player.edge(sword.id),
+            class_mult: class_mult
+                * (1.0 + player.bonus.damage + edge)
+                * player.edge(sword.id)
+                * player.relic_power(),
             posture_broken: false,
             crit: attack.crit,
         },
@@ -103,6 +115,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
         technique: matches!(attack.mv, Move::Technique(_)),
+        stamp: attack.stamp,
         push: attack.push(),
         dir,
     }
@@ -196,9 +209,13 @@ pub(crate) fn receive(
     let toward = (enemy.pos - player.pos).normalized();
     if let (Action::Thorns { .. }, Some(id)) = (&player.action, player.sword()) {
         let sword = data.sword(id);
-        let thorn = player.thorn(sword);
-        let blow = blow_of(&thorn, player, sword, toward).sharpened(player);
-        strike(enemy, def, &blow, events);
+        let mut thorn = player.thorn(sword);
+        thorn.stamp = player.next_stamp();
+        let blow = blow_of(&thorn, player, sword, toward);
+        let blow = blow.sharpened(player).braced(player);
+        if strike(enemy, def, &blow, events).is_some() {
+            player.relic.take_bastion(blow.stamp);
+        }
         enemy.root(def);
         events.push(Event::Rooted { pos: enemy.pos });
         player.landed_hit(true);

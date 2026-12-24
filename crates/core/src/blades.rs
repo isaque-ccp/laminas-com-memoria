@@ -67,9 +67,11 @@ impl Player {
         let Some(sword) = self.gear_by(id).and_then(Gear::sword) else {
             return false;
         };
+        let before = self.held_gear();
         let done = self.equip(slot, sword);
         if done {
             self.in_use[sword as usize] = Some(id);
+            self.relic_follows(before);
         }
         done
     }

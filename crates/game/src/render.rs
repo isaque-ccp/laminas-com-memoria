@@ -1604,6 +1604,7 @@ impl Canvas {
                     Echo::Thread => (GOLD, 9.0),
                     Echo::Venom => (aura::VENOM, -9.0),
                     Echo::Ember => (ORANGE, 9.0),
+                    Echo::Relic => (SKY, 9.0),
                 };
                 self.number(amount, fx.pos.x + side, fx.pos.y - 14.0 - rise, 1.0, tint);
             }

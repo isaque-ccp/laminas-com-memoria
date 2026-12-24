@@ -251,6 +251,7 @@ impl Player {
     /// Tira as peças de arma deste lote. Quem perdeu a peça em uso passa à de maior grau.
     fn discard(&mut self, pieces: &[Piece]) {
         let gone: HashSet<Piece> = pieces.iter().copied().collect();
+        let before = self.held_gear();
         self.gear.retain(|g| !gone.contains(&Piece::Gear(g.id)));
         for sword in SwordId::ALL {
             let used = self.in_use[sword as usize];
@@ -258,6 +259,7 @@ impl Player {
                 self.in_use[sword as usize] = self.best_gear(sword).map(|g| g.id);
             }
         }
+        self.relic_follows(before);
     }
 
     pub const COPY_COST: u32 = 5;

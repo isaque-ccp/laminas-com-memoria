@@ -276,3 +276,39 @@ fn only_the_weapon_in_hand_counts() {
     assert_eq!(held(&w), (0.0, 4.0));
     assert_eq!(body(&w), before);
 }
+
+#[test]
+fn a_transition_uses_the_keen_of_the_weapon_coming_in() {
+    let crit = |leaving, coming| {
+        let mut w = arena(SwordId::VentoRaso);
+        arm(&mut w, 0, SwordId::VentoRaso, leaving);
+        arm(&mut w, 1, SwordId::Agulha, coming);
+        // Um acerto da que sai abre a janela da troca.
+        dummy(&mut w, vec2(14.0, 0.0));
+        tap(&mut w, LIGHT, 12);
+        w.step(&SWAP);
+        let Action::Attack(attack) = &w.player.action else {
+            panic!("a transição não saiu");
+        };
+        attack.crit
+    };
+    assert!(crit(None, SURE));
+    assert!(!crit(SURE, None));
+}
+
+#[test]
+fn softening_and_cheaper_dodges_never_go_below_zero() {
+    let mut w = armed_with(SwordId::VentoRaso, Some((AffixKind::Guard, 90)));
+    w.player.bonus.shield = 0.9;
+    w.player.hp = 50.0;
+    striking_skeleton(&mut w, 1.0, 1);
+    run(&mut w, NONE, 3);
+    assert_eq!(w.player.hp, 50.0);
+
+    let mut w = armed_with(SwordId::VentoRaso, Some((AffixKind::Light, 90)));
+    w.player.bonus.light = 0.9;
+    w.player.stamina = 50.0;
+    w.step(&DODGE_RIGHT);
+    // Só o que o fôlego recupera em um passo, sem nada de volta pela esquiva.
+    assert!((w.player.stamina - (50.0 + 35.0 / 60.0)).abs() < 0.001);
+}

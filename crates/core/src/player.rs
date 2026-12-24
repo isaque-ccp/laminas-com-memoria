@@ -10,6 +10,7 @@ use crate::loot::{Bag, Bonus};
 use crate::map::Map;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
+use crate::relic::RelicState;
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::technique::TechniqueId;
 use crate::world::Event;
@@ -145,6 +146,10 @@ pub struct AttackState {
     pub(crate) smashed: Vec<EntityId>,
     /// Bônus dos impactos do Cavaleiro gastos neste golpe.
     pub(crate) impact_bonus: f32,
+    /// O número deste ataque, para o Bastião valer em um só.
+    pub(crate) stamp: Option<u32>,
+    /// Se o Eco já contou este golpe, e se o repete.
+    pub(crate) echoing: Option<bool>,
     /// Quanto o jogador anda na preparação e no corte.
     advance: [Vec2; 2],
     queued: Option<Queued>,
@@ -187,9 +192,16 @@ impl AttackState {
             chained: false,
             smashed: Vec::new(),
             impact_bonus: 1.0,
+            stamp: None,
+            echoing: None,
             advance,
             queued: None,
         }
+    }
+
+    /// O primeiro golpe leve do combo, para medir o dano de um efeito.
+    pub(crate) fn light(sword: &SwordDef) -> Self {
+        AttackState::new(Move::Light(1), sword, Vec2::ZERO)
     }
 
     /// Um espinho da Roseira.
@@ -455,6 +467,8 @@ pub struct Player {
     pub impacts: u8,
     /// O que as espadas guardam durante a luta.
     pub soul: Soul,
+    /// E o que os efeitos das peças guardam.
+    pub relic: RelicState,
     pub owned: Vec<SwordId>,
     /// Técnica fixada, se não for a da espada na mão.
     pub pinned: Option<TechniqueId>,
@@ -518,6 +532,7 @@ impl Player {
             streak: 0,
             impacts: 0,
             soul: Soul::default(),
+            relic: RelicState::default(),
             owned: sword.into_iter().collect(),
             pinned: None,
             memories: Default::default(),
@@ -571,6 +586,7 @@ impl Player {
         if !self.owned.contains(&id) {
             return false;
         }
+        let before = self.held_gear();
         let other = 1 - slot;
         if self.equipped[other] == Some(id) {
             self.equipped.swap(0, 1);
@@ -583,6 +599,7 @@ impl Player {
         if self.alive() {
             self.action = Action::Free;
         }
+        self.relic_follows(before);
         true
     }
 
@@ -605,6 +622,7 @@ impl Player {
         self.focus = 0;
         self.clean_venom();
         self.soul = Soul::default();
+        self.end_relic();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -697,6 +715,7 @@ impl Player {
         self.safe = self.safe.saturating_sub(1);
         self.since_hit = self.since_hit.saturating_add(1);
         self.focus = self.focus.saturating_sub(1);
+        self.wear_relic();
         self.transition_wait = self.transition_wait.saturating_sub(1);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, PLAYER_HALF, pushed);
@@ -731,6 +750,7 @@ impl Player {
             return;
         }
         self.active = other;
+        self.end_relic();
         if matches!(self.action, Action::Dodge { .. }) {
             return;
         }
@@ -767,7 +787,7 @@ impl Player {
 
         if input.dodge
             && (free || recovering || guarding)
-            && self.spend(DODGE_COST * (1.0 - self.bonus.light - self.affix(AffixKind::Light)))
+            && self.spend(self.dodge_cost())
         {
             self.face(stick);
             let dir = if stick == Vec2::ZERO {
@@ -796,6 +816,11 @@ impl Player {
             self.face(stick);
             self.action = Action::Guard { t: 0 };
         }
+    }
+
+    /// Com a Escama e a Leveza. Nunca devolve fôlego.
+    fn dodge_cost(&self) -> f32 {
+        DODGE_COST * (1.0 - self.bonus.light - self.affix(AffixKind::Light)).max(0.0)
     }
 
     fn start_light(&mut self, stick: Vec2, sword: &SwordDef, combo: u8) {
@@ -1062,7 +1087,10 @@ impl Player {
     }
 
     /// Um golpe começa.
-    fn begin(&mut self, attack: AttackState) {
+    fn begin(&mut self, mut attack: AttackState) {
+        // O contra-ataque e o que volta de uma defesa não passam por aqui: foram eles que
+        // concederam o Bastião, e não o levam.
+        attack.stamp = self.next_stamp();
         self.action = Action::Attack(self.keen(attack));
     }
 
@@ -1071,8 +1099,9 @@ impl Player {
         self.keen(AttackState::thorn(sword))
     }
 
-    /// A Precisão. Todo ataque do jogador passa por aqui uma vez, ao começar. Sem chance, ou já
-    /// crítico, não sorteia, para não deslocar os sorteios das peças.
+    /// A Precisão. Todo ataque do jogador passa por aqui uma vez, ao começar; estilhaços e brasas
+    /// não são ataques. Sem chance, ou já crítico, não sorteia, para não deslocar os sorteios das
+    /// peças.
     fn keen(&mut self, mut attack: AttackState) -> AttackState {
         if !attack.crit {
             let gear = self.gear_of(attack.sword);
@@ -1087,6 +1116,7 @@ impl Player {
         if self.class == ClassId::Knight {
             self.impacts = (self.impacts + 1).min(MAX_IMPACTS);
         }
+        self.brace();
     }
 
     /// Volta a ficar livre, por exemplo depois de aparar.
@@ -1147,7 +1177,7 @@ impl Player {
 
     /// O que sobra de um golpe depois da Costela antiga e da Guarda.
     fn softened(&self, amount: f32) -> f32 {
-        amount * (1.0 - self.bonus.shield - self.affix(AffixKind::Guard))
+        amount * (1.0 - self.bonus.shield - self.affix(AffixKind::Guard)).max(0.0)
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
@@ -1156,6 +1186,7 @@ impl Player {
         self.soul.lose_wind();
         if self.hp == 0.0 {
             self.action = Action::Dead;
+            self.end_relic();
             events.push(Event::Died);
         }
     }

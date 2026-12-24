@@ -10,6 +10,7 @@ use crate::dens::Den;
 use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
+use crate::gear::Effect;
 use crate::input::Input;
 use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
 use crate::loot::{Charm, Drop, Rarity};
@@ -44,6 +45,8 @@ pub enum Echo {
     Venom,
     /// O fogo das armas da Forja.
     Ember,
+    /// Os efeitos das míticas e celestiais.
+    Relic,
 }
 
 /// O que aconteceu em um passo, para a tela e o som reagirem.
@@ -90,6 +93,11 @@ pub enum Event {
         pos: Vec2,
         amount: i32,
         echo: Echo,
+    },
+    /// O efeito de uma peça agiu aqui.
+    Relic {
+        effect: Effect,
+        pos: Vec2,
     },
     /// O medidor da espada na mão acabou de encher.
     SoulReady(SwordId),
@@ -367,6 +375,8 @@ pub struct World {
     /// O muro do Tremor e o fio dos Mil Pontos. Só existe um de cada.
     pub rampart: Option<Rampart>,
     pub thread: Option<Thread>,
+    /// O que o Eco ainda vai repetir neste passo: quem levou e quanto.
+    pub(crate) echoes: Vec<(EntityId, i32)>,
     pub flags: Flags,
     /// O que já apareceu no mapa.
     pub seen: Seen,
@@ -438,6 +448,7 @@ impl World {
             slow: 0,
             rampart: None,
             thread: None,
+            echoes: Vec::new(),
             flags: Flags::default(),
             last_campfire: 0,
             doorstep: None,
@@ -826,6 +837,7 @@ impl World {
         self.hold_rampart(&mut events);
         self.spread_out();
         self.bleed(&mut events);
+        self.relics_react(&mut events);
         self.reward(&mut events);
         self.watch_trial(&mut events);
         self.gather(&mut events);
@@ -904,7 +916,7 @@ impl World {
         if attack.just_opened() {
             self.unleash(attack.mv, &blow, events);
         }
-        let blow = blow.sharpened(&self.player);
+        let blow = blow.sharpened(&self.player).braced(&self.player);
         let Some(shape) = attack.shape(&sword) else {
             return;
         };
@@ -1009,8 +1021,20 @@ impl World {
         }
         self.pull_thread(&landed, sword.id, events);
         self.break_rampart(&attack, shape, &blow, events);
+        // O Eco conta o ataque no primeiro alvo, e repete todos os que ele acertar.
+        let mut echoing = attack.echoing;
+        if !landed.is_empty() {
+            self.player.relic.take_bastion(blow.stamp);
+            if blow.light && echoing.is_none() {
+                echoing = Some(self.count_light());
+            }
+        }
+        if echoing == Some(true) {
+            self.echoes.extend(landed);
+        }
         if let Action::Attack(attack) = &mut self.player.action {
             attack.hit.extend(reached);
+            attack.echoing = echoing;
         }
     }
 

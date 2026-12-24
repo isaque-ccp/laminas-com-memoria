@@ -22,6 +22,7 @@ pub mod math;
 pub mod murasaki;
 pub mod player;
 pub mod progress;
+pub mod relic;
 pub mod save;
 pub mod seen;
 pub mod soul;

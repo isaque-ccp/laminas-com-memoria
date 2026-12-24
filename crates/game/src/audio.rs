@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use laminas_core::data::SwordId;
+use laminas_core::gear::Effect;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
 use laminas_core::technique::TechniqueId;
@@ -187,6 +188,12 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::SealTouched(_) => Sfx::Block,
         Event::Checkpoint => Sfx::Ready,
         Event::Sparks { .. } => Sfx::Burst,
+        Event::Relic { effect, .. } => match effect {
+            Effect::GhostCut => Sfx::Return,
+            Effect::Echo => Sfx::Burst,
+            Effect::Ruin => Sfx::Shatter,
+            Effect::Harvest | Effect::LastThread | Effect::Bastion => Sfx::Ready,
+        },
         Event::Spat { .. }
         | Event::Breathed { .. }
         | Event::Shed { .. }

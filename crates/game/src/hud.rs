@@ -2,6 +2,7 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
+use laminas_core::gear::Effect;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::Marker;
@@ -295,6 +296,7 @@ fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
             sword_icon(sprites, *id as u32, x + 13.0, top + 13.0, 0.75);
         }
     }
+    relic_mark(player, top);
     let Some(technique) = player.current_technique() else {
         return;
     };
@@ -322,6 +324,19 @@ fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
     let color = if player.charges > 0 { PAPER } else { FADED };
     shade(x - 2.0, top + 13.0, font.width(name) as f32 + 5.0, 11.0);
     font.draw(name, x, top + 12.0, color);
+}
+
+/// Um ponto colorido enquanto a Colheita, o Último Fio ou o Bastião fortalecem os golpes. Fica
+/// depois das joias da técnica, acima do nome dela.
+fn relic_mark(player: &Player, top: f32) {
+    let color = match player.relic_lit() {
+        Some(Effect::Harvest) => BREATH,
+        Some(Effect::LastThread) => LIFE,
+        Some(Effect::Bastion) => GOLD,
+        _ => return,
+    };
+    shade(97.0, top + 2.0, 8.0, 8.0);
+    draw_rectangle(98.5, top + 3.5, 5.0, 5.0, color);
 }
 
 /// O que a espada na mão guarda, acima dos espaços das espadas.

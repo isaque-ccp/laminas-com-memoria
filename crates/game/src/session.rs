@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::enemy::{EntityId, MAX_DOSES};
 use laminas_core::finish::WALL_RADIUS;
+use laminas_core::gear::Effect;
 use laminas_core::lands::Place;
 use laminas_core::math::Vec2;
+use laminas_core::relic::{CUT_REACH, RUIN_REACH};
 use laminas_core::workshop::Item;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
@@ -17,7 +19,7 @@ use crate::audio::{Sfx, sound_for};
 use crate::aura::{PINK, VENOM, VIOLET};
 use crate::controls::Latch;
 use crate::farewell::{self, Farewell};
-use crate::hud::{self, LIFE};
+use crate::hud::{self, LIFE, SKY};
 use crate::moves;
 use crate::texts::Texts;
 
@@ -639,6 +641,15 @@ impl Session {
                 self.toast(format!("Provação da espada: onda {} de {waves}", n + 1));
             }
             Event::TrialLost => self.toast("Você se afastou. A espada continua lá"),
+            Event::Relic { effect, pos } => {
+                let kind = match effect {
+                    Effect::GhostCut => splash(CUT_REACH, SKY),
+                    Effect::Echo => FxKind::Spark,
+                    Effect::Ruin => FxKind::Quake { radius: RUIN_REACH },
+                    Effect::Harvest | Effect::LastThread | Effect::Bastion => FxKind::Ring,
+                };
+                self.show(kind, pos);
+            }
             Event::Sparks { pos } => {
                 let radius = SPARKS_REACH;
                 self.show(FxKind::Embers { radius }, pos);

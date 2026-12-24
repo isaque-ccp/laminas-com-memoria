@@ -168,7 +168,8 @@ impl World {
                 self.raise_rampart(blow, events);
             }
             Move::Heavy | Move::Branch(_) if blow.sword == SwordId::Agulha => {
-                self.burst(&blow.sharpened(&self.player), events);
+                let blow = blow.sharpened(&self.player).braced(&self.player);
+                self.burst(&blow, events);
             }
             _ => {}
         }
@@ -177,7 +178,7 @@ impl World {
     pub(crate) fn waves_fly(&mut self, events: &mut Vec<Event>) {
         let hand = self.player.pos;
         let (mut landed, mut drunk) = (Vec::new(), 0.0);
-        let player = self.player.clone();
+        let mut player = self.player.clone();
         for wave in &mut self.waves {
             let speed = match wave.kind {
                 WaveKind::Crescent { .. } => WAVE_SPEED,
@@ -246,7 +247,7 @@ impl World {
                 });
                 let free = !enemy.airborne() && !wave.hit.contains(&enemy.id) && wave.rest == 0;
                 if let Some(touch) = touch.filter(|_| free && wave.left > 0.0) {
-                    let blow = wave.blow.sharpened(&player);
+                    let blow = wave.blow.sharpened(&player).braced(&player);
                     if wave.kind == WaveKind::Serpent {
                         (wave.bites, wave.rest) = (wave.bites + 1, SERPENT_REST);
                         if wave.bites == SERPENT_BITES {
@@ -261,6 +262,7 @@ impl World {
                             enemy.dose(1, pulse, wave.blow.sword);
                         }
                         landed.push(((enemy.id, amount), wave.blow.sword));
+                        player.relic.take_bastion(blow.stamp);
                         if wave.kind == WaveKind::Tide {
                             let room = player.max_hp * TIDE_MOST - wave.drunk;
                             let life = (amount as f32 * TIDE_DRINK).min(room);
@@ -273,6 +275,7 @@ impl World {
         }
         self.waves.retain(|w| w.left > 0.0);
         self.player.heal(drunk, events);
+        self.player.relic = player.relic;
         for (hit, sword) in landed {
             self.player.landed_hit(true);
             self.pull_thread(&[hit], sword, events);
@@ -306,7 +309,9 @@ impl World {
         for n in 0..SHARDS {
             let from = rampart.blocks[n as usize * rampart.blocks.len() / SHARDS as usize];
             let dir = dir.turned(f32::from(n - SHARDS / 2) * SHARD_SPREAD);
-            let blow = rampart.blow.offshoot(SHARD_POWER, 12.0, 10.0, dir);
+            let mut blow = rampart.blow.offshoot(SHARD_POWER, 12.0, 10.0, dir);
+            // O muro espera por segundos: os estilhaços já não são o ataque que o ergueu.
+            blow.stamp = None;
             self.waves
                 .push(Wave::new(from, WaveKind::Shard, SHARD_RANGE, blow));
         }
@@ -471,6 +476,7 @@ impl World {
         }
         if !landed.is_empty() {
             self.player.focus = 0;
+            self.player.relic.take_bastion(blow.stamp);
         }
         self.pull_thread(&landed, blow.sword, events);
     }
@@ -518,6 +524,7 @@ impl World {
         }
         let blow =
             crate::strike::blow_of(&attack.clone(), &self.player, self.data.sword(sword), dir)
+                .braced(&self.player)
                 .offshoot(SMASH_POWER, SMASH_POSTURE, 0.0, dir);
         let mut landed = Vec::new();
         for enemy in &mut self.enemies {
@@ -528,6 +535,9 @@ impl World {
                     landed.push((enemy.id, amount));
                 }
             }
+        }
+        if !landed.is_empty() {
+            self.player.relic.take_bastion(blow.stamp);
         }
         self.pull_thread(&landed, sword, events);
     }

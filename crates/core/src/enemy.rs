@@ -139,6 +139,8 @@ pub struct Enemy {
     pub(crate) landed: bool,
     /// Passos que faltam para a postura voltar.
     posture_wait: u32,
+    /// A postura quebrou neste passo, e a Ruína ainda não respondeu.
+    pub(crate) broke: bool,
     /// Pontos que a Agulha deixou, e em quantos passos eles caem.
     pub stitches: u8,
     pub stitch_left: u32,
@@ -219,6 +221,7 @@ impl Enemy {
             hit_by: Vec::new(),
             landed: false,
             posture_wait: 0,
+            broke: false,
             stitches: 0,
             stitch_left: 0,
             bleed: None,
@@ -620,6 +623,7 @@ impl Enemy {
             return false;
         }
         self.posture = 0.0;
+        self.broke = true;
         self.state = EnemyState::Stunned {
             left: ticks(STUN_S),
         };
