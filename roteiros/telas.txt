@@ -45,6 +45,7 @@ foto 13-ponte
 lugar 76 25
 5
 1 usa
+menu volta
 30
 foto 14-fogueira
 vai vila

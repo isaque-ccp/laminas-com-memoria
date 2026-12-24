@@ -32,6 +32,7 @@ foto 05-entrada
 lugar 58 34
 5
 1 usa
+menu volta
 60
 foto 06-fogueira
 lugar 62 40
