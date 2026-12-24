@@ -167,8 +167,8 @@ pub struct Session {
     /// Avisos no alto da tela, com a idade em passos.
     pub toasts: Vec<(String, u32)>,
     pub reveals: Vec<Reveal>,
-    chimes: Vec<Rarity>,
-    chime_gap:u32,
+    /// O maior grau do que caiu neste passo: peças juntas tocam um som só.
+    chime: Option<Rarity>,
     /// Para quem cuida de som, arquivos e telas. Quem lê esvazia.
     pub sounds: Vec<Sfx>,
     pub save_due: bool,
@@ -198,7 +198,7 @@ impl Session {
             shake: 0,
             celestial: 0,
             toasts: Vec::new(),
-            reveals:Vec::new(),chimes:Vec::new(),chime_gap:0,
+            reveals:Vec::new(),chime:None,
             sounds: Vec::new(),
             save_due: false,
             moment: None,
@@ -274,7 +274,7 @@ impl Session {
     fn hear(&mut self, event: Event, texts: &Texts) {
         let sword = self.world.player.sword();
         if let Event::Dropped{rarity,..} = event {
-            if !self.chimes.contains(&rarity) {self.chimes.push(rarity);}
+            self.chime = self.chime.max(Some(rarity));
         } else {
             self.sounds.extend(sound_for(&event, sword));
         }
@@ -358,12 +358,8 @@ impl Session {
             self.release(texts);
             self.farewell = None;
         }
-        // Notas simultâneas são espaçadas, com o grau mais alto primeiro.
-        self.chime_gap=self.chime_gap.saturating_sub(1);
-        if self.chime_gap==0 && !self.chimes.is_empty() {
-            self.chimes.sort_unstable();
-            self.sounds.push(crate::audio::prize_sound(self.chimes.pop().unwrap()));
-            self.chime_gap=11;
+        if let Some(rarity) = self.chime.take() {
+            self.sounds.push(crate::audio::prize_sound(rarity));
         }
         self.boon_in = self.boon_in.saturating_sub(1);
         if let Some(left) = &mut self.victory_in {
@@ -605,7 +601,7 @@ impl Session {
                 self.save_due = true;
             }
             Event::Entered(place) => {
-                self.reveals.clear();self.chimes.clear();
+                self.reveals.clear();self.chime=None;
                 self.fx.clear();
                 self.flash.clear();
                 self.veil = VEIL;
@@ -849,6 +845,22 @@ mod tests {
             panic!("perdeu o comando")
         };
         assert_eq!(next.mv, Move::Light(2));
+    }
+
+    #[test]
+    fn pieces_that_fall_together_ring_once() {
+        use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
+        let (mut s, texts) = session();
+        let at = s.world.player.pos + vec2(0.0, 60.0);
+        let grades = [Rarity::Rare, Rarity::Legendary, Rarity::Common, Rarity::Epic];
+        for rarity in grades {
+            let charm = Charm { kind: CharmKind::Heart, rarity };
+            s.world.let_fall(Prize::Charm(charm), at);
+        }
+        for _ in 0..60 {
+            s.tick(&mut Latch::default(), &texts);
+        }
+        assert_eq!(s.sounds, [Sfx::DropLegendary]);
     }
 
     #[test]

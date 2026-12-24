@@ -360,6 +360,14 @@ async fn play_script(
                     player.soul.oath = MAX_OATH;
                 }
             }
+            Cue::Piece(n) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let gear = world.roll_gear(Item::Weapon(SwordId::ALL[n]), Rarity::ALL[n]);
+                    let gap = laminas_core::math::vec2((n as f32 - 3.0) * 40.0, 48.0);
+                    world.let_fall(Prize::Blade(gear), world.player.pos + gap);
+                }
+            }
             Cue::Foe { x, y, strikes } => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;

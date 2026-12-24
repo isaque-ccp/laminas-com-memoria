@@ -314,8 +314,9 @@ fn croak() -> Vec<i16> {
 }
 
 /// Sinos de saque. Cada ataque é uma nota percutida com uma cauda inarmônica.
-fn chime(notes:&[f32], gap:f32, tail:f32, brass:f32) -> Vec<i16> {
-    render(gap*(notes.len()-1) as f32 + tail, |t,_,noise| {
+/// `bed` são notas que ficam soando por baixo, no volume `swell`: só as peças da épica para cima têm.
+fn chime(notes:&[f32], gap:f32, tail:f32, brass:f32, bed:&[f32], swell:f32) -> Vec<i16> {
+    render(gap*(notes.len()-1) as f32 + tail, |t,part,noise| {
         let mut out=0.0;
         for (i,&hz) in notes.iter().enumerate() {
             let at=t-gap*i as f32;
@@ -326,8 +327,16 @@ fn chime(notes:&[f32], gap:f32, tail:f32, brass:f32) -> Vec<i16> {
             let bell=ring.sin()+0.24*(ring*2.01).sin()+brass*(ring*3.56).sin()*(-23.0*at).exp();
             out+=envelope*(bell+strike);
         }
-        out
+        // O coro entra depois da primeira batida e treme de leve.
+        let rise=(t*9.0).min(1.0)*(1.0-part).sqrt()*(0.85+0.15*(t*7.0*TAU).sin());
+        let held:f32=bed.iter().map(|hz|(t*hz*TAU).sin()).sum();
+        out+swell*rise*held
     })
+}
+
+/// Os três primeiros graus soam mais baixo que os outros sons do jogo.
+fn soft(samples: Vec<i16>, level: f32) -> Vec<i16> {
+    samples.iter().map(|&s| (f32::from(s) * level) as i16).collect()
 }
 
 /// Todos os sons, com o nome do arquivo sem extensão.
@@ -379,13 +388,13 @@ pub fn all() -> Vec<(&'static str, Vec<i16>)> {
         ("swing_jaw", cut(0.34, (130.0, 70.0), 0.14, 8.0)),
         // Cauda Longa: um chicote.
         ("swing_tail", cut(0.24, (700.0, 3100.0), 0.35, 6.0)),
-        ("drop_common",chime(&[440.0],0.0,0.19,0.42)),
-        ("drop_uncommon",chime(&[523.25,659.25],0.065,0.26,0.14)),
-        ("drop_rare",chime(&[659.25,987.77,1318.51],0.074,0.32,0.18)),
-        ("drop_epic",chime(&[783.99,622.25,932.33,1244.51],0.071,0.39,0.09)),
-        ("drop_legendary",chime(&[392.0,587.33,783.99,987.77,1567.98],0.08,0.44,0.32)),
-        ("drop_mythic",chime(&[196.0,293.66,622.25,587.33,1174.66],0.095,0.49,0.46)),
-        ("drop_celestial",chime(&[523.25,783.99,1046.50,1318.51,1567.98,2093.0],0.082,0.57,0.08)),
+        ("drop_common",soft(chime(&[880.0],0.0,0.11,0.1,&[],0.0),0.70)),
+        ("drop_uncommon",soft(chime(&[659.25,880.0],0.045,0.14,0.1,&[],0.0),0.73)),
+        ("drop_rare",soft(chime(&[659.25,987.77],0.06,0.21,0.14,&[],0.0),0.76)),
+        ("drop_epic",chime(&[523.25,659.25,783.99,1046.50],0.075,0.34,0.15,&[261.63],0.35)),
+        ("drop_legendary",chime(&[392.0,587.33,783.99,987.77,1567.98],0.085,0.40,0.32,&[196.0,293.66],0.45)),
+        ("drop_mythic",chime(&[196.0,293.66,622.25,587.33,932.33,1174.66],0.09,0.41,0.46,&[98.0,146.83,155.56],0.6)),
+        ("drop_celestial",chime(&[523.25,783.99,1046.50,1318.51,1567.98,2093.0,2637.02],0.08,0.49,0.08,&[261.63,329.63,392.0,523.25],0.6)),
     ]
 }
 
@@ -435,6 +444,30 @@ mod tests {
             let ends = [samples[0], samples[samples.len() - 1]];
             assert!(ends.iter().all(|s| s.abs() < 1_500), "{name} estala");
         }
+    }
+
+    #[test]
+    fn epic_and_above_stand_out() {
+        let sounds = all();
+        let [common, uncommon, rare, epic, legendary, mythic, celestial] = [
+            "common", "uncommon", "rare", "epic", "legendary", "mythic", "celestial",
+        ]
+        .map(|grade| {
+            let name = format!("drop_{grade}");
+            sounds.iter().find(|(n, _)| *n == name).unwrap().1.clone()
+        });
+        let peak = |s: &[i16]| s.iter().map(|v| v.unsigned_abs()).max().unwrap();
+        let energy = |s: &[i16]| s.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>();
+        for quiet in [&common, &uncommon, &rare] {
+            assert!(quiet.len() < (0.35 * RATE as f32) as usize);
+            assert!(peak(quiet) < peak(&epic));
+        }
+        for pair in [&epic, &legendary, &mythic, &celestial].windows(2) {
+            assert!(pair[1].len() > pair[0].len(), "cada grau dura mais");
+            assert!(energy(pair[1]) > energy(pair[0]), "cada grau soa mais forte");
+        }
+        // Da rara para a épica o salto tem de ser claro.
+        assert!(energy(&epic) > 2.0 * energy(&rare));
     }
 
     #[test]

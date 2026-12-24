@@ -24,6 +24,8 @@ pub enum Cue {
     Everything,
     /// Põe na mão a espada de número 1 a 8 e enche o que ela guarda.
     Sword(usize),
+    /// Deixa no chão uma arma do grau de índice 0 a 6, cada grau num ponto para caberem lado a lado.
+    Piece(usize),
     /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
     Foe {
         x: i32,
@@ -113,6 +115,10 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "espada" => match number(word("o número da espada")?)? {
                 n @ 1..=17 => Some(Cue::Sword(n as usize - 1)),
                 _ => return Err(fail("as armas vão de 1 a 17")),
+            },
+            "peca" => match number(word("o grau")?)? {
+                n @ 1..=7 => Some(Cue::Piece(n as usize - 1)),
+                _ => return Err(fail("os graus vão de 1 a 7")),
             },
             "alvo" | "ataque" => Some(Cue::Foe {
                 x: number(word("a distância para o lado")?)?,
@@ -287,6 +293,17 @@ mod tests {
             [Cue::Broken { x: 20, y: 0 }]
         );
         assert!(parse("lugar 12").unwrap_err().contains("falta a linha"));
+    }
+
+    #[test]
+    fn a_script_can_drop_a_piece_of_a_chosen_grade() {
+        assert_eq!(
+            parse("peca 1\npeca 7").unwrap(),
+            [Cue::Piece(0), Cue::Piece(6)]
+        );
+        assert!(parse("peca 0").is_err());
+        assert!(parse("peca 8").is_err());
+        assert!(parse("peca").unwrap_err().contains("falta o grau"));
     }
 
     #[test]

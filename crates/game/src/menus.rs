@@ -1178,6 +1178,8 @@ fn chest(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
         for (i, &(item, r, lucky)) in t.extra.iter().enumerate() {
             let px = if i == 0 { 56.0 } else { 264.0 };
             let c = rarity_color(r);
+            // Antes do título: a aura das mais raras sobe até ele.
+            crate::spoils::aura(px,36.0,r,age);
             font.centered(
                 if lucky {
                     "Fortuna ativada!"
@@ -1188,7 +1190,6 @@ fn chest(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
                 14.0,
                 if lucky { BREATH } else { FADED },
             );
-            crate::spoils::aura(px,36.0,r,age);
             item_icon(sprites, item, px, 36.0);
             font.centered(item_name(app, item), px, 47.0, PAPER);
             font.centered(grade(item, r), px, 58.0, c);
