@@ -116,6 +116,8 @@ impl Player {
             ClassId::Knight => 1.0,
             // Cresce até o máximo, com 20% de vida.
             ClassId::Berserker => 1.0 + 0.6 * ((1.0 - self.hp / self.max_hp) / 0.8).clamp(0.0, 1.0),
+            // As regras das classes novas moram em `rules.rs`.
+            ClassId::Assassin | ClassId::Archer | ClassId::Mage | ClassId::Monk => 1.0,
         }
     }
 

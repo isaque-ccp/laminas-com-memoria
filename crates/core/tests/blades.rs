@@ -55,7 +55,8 @@ fn each_realm_drops_its_own_weapons_and_never_the_one_of_the_boss() {
         assert!((0.10..0.17).contains(&rate), "{kind:?}: {rate}");
         for id in SwordId::ALL {
             let fell = found.iter().any(|b| b.id == id);
-            let should = id.realm() == Some(realm) && !id.exclusive();
+            // As do viajante caem em todos os mundos.
+            let should = (id.realm() == Some(realm) && !id.exclusive()) || id.traveler();
             assert_eq!(fell, should, "{id:?} em {place:?}");
         }
         let common = found.iter().filter(|b| b.rarity <= Rarity::Uncommon);
@@ -72,7 +73,9 @@ fn outside_the_realms_only_copies_of_what_was_already_earned_fall() {
     w.player.pos = w.map.first(Marker::Smith).unwrap();
     let found = harvest(&mut w, EnemyKind::Wolf, 2000);
     assert!(!found.is_empty());
-    assert!(found.iter().all(|b| b.id == SwordId::VentoRaso));
+    let mine = |b: &Blade| b.id == SwordId::VentoRaso || b.id.traveler();
+    assert!(found.iter().all(mine));
+    assert!(found.iter().any(|b| b.id == SwordId::VentoRaso));
 }
 
 #[test]

@@ -21,7 +21,7 @@ use crate::modifier::{Fuse, FuseMark, ModId};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
 use crate::progress::{MAX_IMPACTS, lesson};
 use crate::seen::Seen;
-use crate::strike::{blow_of, pierce, receive, strike, strike_at, wound};
+use crate::strike::{blow_of, brand, land, pierce, receive, strike, wound};
 use crate::skill::{LAMINA_RUBRA_COST, SkillId};
 use crate::trial::Trial;
 use crate::trick::Shot;
@@ -635,7 +635,7 @@ impl World {
 
     /// Recebe do ferreiro uma das espadas iniciais. Só vale uma vez.
     pub fn choose_starter(&mut self, id: SwordId) -> bool {
-        let allowed = self.player.owned.is_empty() && SwordId::STARTERS.contains(&id);
+        let allowed = self.player.owned.is_empty() && self.player.class.starters().contains(&id);
         if allowed {
             let rarity = Rarity::Common;
             self.receive_blade(Blade { id, rarity });
@@ -718,7 +718,8 @@ impl World {
                     events.push(Event::ChestClosed);
                     return;
                 };
-                let mut others = SwordId::STARTERS.into_iter().filter(|id| *id != starter);
+                let three = self.player.class.starters().into_iter();
+                let mut others = three.filter(|id| *id != starter);
                 if let Some(id) = others.nth(usize::from(n)) {
                     self.begin_trial(Marker::Chest(n), id, events);
                 }
@@ -919,7 +920,8 @@ impl World {
             return;
         }
         let dir = self.player.facing.vec();
-        let blow = blow_of(&attack, &self.player, self.data.sword(attack.sword), dir);
+        let sword = self.data.sword(attack.sword);
+        let blow = blow_of(&attack, &self.player, sword, dir);
         if attack.just_opened() && attack.link == 1 {
             blow.mods.pay(&mut self.player);
             if attack.mv == Move::Skill(SkillId::LaminaRubra) {
@@ -952,6 +954,7 @@ impl World {
         events: &mut Vec<Event>,
     ) {
         let sword = self.data.sword(attack.sword).clone();
+        let realm = self.player.realm_of(sword.id);
         let dir = blow.dir;
         let Some(shape) = attack.shape(&sword) else {
             return;
@@ -987,22 +990,12 @@ impl World {
             } else {
                 &blow
             };
-            let Some(amount) = strike_at(enemy, def, (touch, blow), events) else {
+            let Some(amount) = land(&mut self.player, enemy, def, (touch, blow), events) else {
                 continue;
             };
             landed.push((enemy.id, amount));
             let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
-            match sword.id.realm() {
-                Some(Realm::Forge) => {
-                    enemy.ignite(pulse(BURN_POWER / sword.light_s), sword.id);
-                }
-                // A Presa cuida das doses dela logo abaixo.
-                Some(Realm::Venom) if !sword.id.exclusive() => {
-                    let power = DOSE_POWER * DOSE_PACE / sword.light_s;
-                    enemy.dose(1, pulse(power), sword.id);
-                }
-                _ => {}
-            }
+            brand((realm, sword.id), enemy, blow, sword.light_s);
             if sword.id == SwordId::Presa {
                 let burst = blow.offshoot(DOSE_BURST, 0.0, 0.0, dir).amount();
                 match enemy.doses {
@@ -1056,7 +1049,7 @@ impl World {
             let life = self.player.soul.take_drop();
             self.player.heal(life, events);
         }
-        let drinks = sword.id.realm() == Some(Realm::Blood) && !sword.id.exclusive();
+        let drinks = realm == Some(Realm::Blood) && !sword.id.exclusive();
         if drinks && !landed.is_empty() {
             let life = self.player.soul.sip() * self.player.max_hp;
             self.player.heal(life, events);

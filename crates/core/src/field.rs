@@ -1,12 +1,13 @@
 //! O que as técnicas deixam no mundo: cortes que voam, o muro, o fio e quem é arrastado.
 
 use crate::combat::{Push, Shape};
-use crate::data::SwordId;
+use crate::data::{SwordId, SwordKind};
+use crate::lands::Realm;
 use crate::enemy::{EnemyState, EntityId};
 use crate::math::{Vec2, ticks};
 use crate::modifier::ModId;
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
-use crate::strike::{Blow, strike, strike_at, wound};
+use crate::strike::{Blow, brand, land, strike, wound};
 use crate::skill::{
     LAMINA_RUBRA_RADIUS, LAMINA_RUBRA_RANGE, LAMINA_RUBRA_SPEED, RISCO_RADIUS, RISCO_RANGE,
     RISCO_SPEED, SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, SkillId, TIDE_DEPTH,
@@ -26,6 +27,14 @@ const SHARD_POWER: f32 = 0.8;
 const TREMOR_POWER: f32 = 1.5;
 const RETURNED_SPEED: f32 = 4.5;
 const RETURNED_RANGE: f32 = 220.0;
+
+/// Quanto a flecha e o orbe voam, no total e por passo, e o tamanho de cada um.
+const ARROW_RANGE: f32 = 150.0;
+const ARROW_SPEED: f32 = 6.0;
+const ARROW_RADIUS: f32 = 4.0;
+const ORB_RANGE: f32 = 120.0;
+const ORB_SPEED: f32 = 3.0;
+const ORB_RADIUS: f32 = 6.0;
 
 /// Até onde a Presa viva enxerga, quanto vira por passo e quantos passos entre uma mordida e outra.
 const SERPENT_SIGHT: f32 = 170.0;
@@ -70,6 +79,9 @@ pub enum WaveKind {
     Tide,
     /// A Presa viva, que procura quem morder.
     Serpent,
+    /// A flecha do arco e o orbe do cajado.
+    Arrow,
+    Orb,
 }
 
 /// Algo que voa e corta por onde passa.
@@ -130,6 +142,8 @@ impl Wave {
             WaveKind::Shard => SHARD_RADIUS,
             WaveKind::Serpent => SERPENT_RADIUS,
             WaveKind::Crescent { .. } | WaveKind::Returned => WAVE_RADIUS,
+            WaveKind::Arrow => ARROW_RADIUS,
+            WaveKind::Orb => ORB_RADIUS,
         };
         to.length() <= radius + size
     }
@@ -175,6 +189,20 @@ impl World {
                 self.shatter(blow.dir, events);
                 self.raise_rampart(blow, events);
             }
+            Move::Skill(SkillId::Kunai | SkillId::TiroRecuado) => {
+                self.launch(WaveKind::Arrow, ARROW_RANGE, blow);
+            }
+            Move::Skill(SkillId::BolaDeFogo | SkillId::PalmaDeVento) => {
+                self.launch(WaveKind::Orb, ORB_RANGE, blow);
+            }
+            Move::Light(_) | Move::Heavy | Move::Branch(_) | Move::Transition
+                if self.data.sword(blow.sword).kind.shoots() =>
+            {
+                match self.data.sword(blow.sword).kind {
+                    SwordKind::Staff => self.launch(WaveKind::Orb, ORB_RANGE, blow),
+                    _ => self.launch(WaveKind::Arrow, ARROW_RANGE, blow),
+                }
+            }
             Move::Heavy | Move::Branch(_) if blow.sword == SwordId::Agulha => {
                 let blow = blow.sharpened(&self.player).braced(&self.player);
                 self.burst(&blow, events);
@@ -194,7 +222,7 @@ impl World {
 
     pub(crate) fn waves_fly(&mut self, events: &mut Vec<Event>) {
         let hand = self.player.pos;
-        let (mut landed, mut drunk) = (Vec::new(), 0.0);
+        let (mut landed, mut drunk, mut lights) = (Vec::new(), 0.0, Vec::new());
         let mut player = self.player.clone();
         for wave in &mut self.waves {
             let speed = match wave.kind {
@@ -205,6 +233,8 @@ impl World {
                 WaveKind::Returned => RETURNED_SPEED,
                 WaveKind::Tide => TIDE_SPEED,
                 WaveKind::Serpent => SERPENT_SPEED,
+                WaveKind::Arrow => ARROW_SPEED,
+                WaveKind::Orb => ORB_SPEED,
             };
             if wave.kind == WaveKind::Serpent {
                 wave.rest = wave.rest.saturating_sub(1);
@@ -277,13 +307,32 @@ impl World {
                     } else {
                         wave.hit.push(enemy.id);
                     }
-                    if let Some(amount) = strike_at(enemy, def, (touch, &blow), events) {
+                    // O disparo de uma arma para em quem encosta; o de uma skill segue como os cortes.
+                    let shot = matches!(wave.kind, WaveKind::Arrow | WaveKind::Orb) && !blow.skill;
+                    if shot {
+                        wave.left = 0.0;
+                        wave.rest = 1;
+                    }
+                    if let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events)
+                    {
+                        if shot {
+                            let sword = self.data.sword(blow.sword);
+                            let realm = self.player.realm_of(sword.id);
+                            brand((realm, sword.id), enemy, &blow, sword.light_s);
+                            if realm == Some(Realm::Blood) {
+                                drunk += self.player.soul.sip() * self.player.max_hp;
+                            }
+                            if blow.light {
+                                lights.push((enemy.id, amount));
+                            }
+                        }
                         if wave.kind == WaveKind::Serpent {
                             let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
                             let pulse = blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
                             enemy.dose(1, pulse, wave.blow.sword);
                         }
-                        landed.push(((enemy.id, amount), wave.blow.sword));
+                        let base = (!blow.skill).then_some(blow.damage.base);
+                        landed.push(((enemy.id, amount), wave.blow.sword, base));
                         player.relic.take_bastion(blow.stamp);
                         if wave.kind == WaveKind::Tide {
                             let room = player.max_hp * TIDE_MOST - wave.drunk;
@@ -298,9 +347,15 @@ impl World {
         self.waves.retain(|w| w.left > 0.0);
         self.player.heal(drunk, events);
         self.player.relic = player.relic;
-        for (hit, sword) in landed {
-            self.player.landed_hit(None);
+        for (hit, sword, base) in landed {
+            self.player.landed_hit(base);
             self.pull_thread(&[hit], sword, events);
+        }
+        // O Eco conta um disparo leve como conta um corte.
+        for hit in lights {
+            if self.count_light() {
+                self.echoes.push(hit);
+            }
         }
     }
 

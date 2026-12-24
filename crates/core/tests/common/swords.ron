@@ -17,4 +17,9 @@
     (id: LinguaBifida, kind: Katana, name: "Língua Bífida", base: 10, light_s: 0.32, posture: 8, reach: 26, guard_s: 0.3, block: 0),
     (id: Mandibula, kind: Greatsword, name: "Mandíbula", base: 20, light_s: 0.60, posture: 16, reach: 30, guard_s: 0, block: 0.85),
     (id: CaudaLonga, kind: Lance, name: "Cauda Longa", base: 10, light_s: 0.42, posture: 10, reach: 46, guard_s: 0, block: 0.7),
+    (id: DuasIrmas, kind: Daggers, name: "Duas Irmãs", base: 8, light_s: 0.20, posture: 5, reach: 20, guard_s: 0.22, block: 0),
+    (id: FimDeTarde, kind: Bow, name: "Fim de Tarde", base: 8, light_s: 0.34, posture: 6, reach: 20, guard_s: 0.20, block: 0),
+    (id: VelaDeOsso, kind: Staff, name: "Vela de Osso", base: 10, light_s: 0.42, posture: 8, reach: 22, guard_s: 0, block: 0.65),
+    (id: CaminhoLongo, kind: Pole, name: "Caminho Longo", base: 10, light_s: 0.38, posture: 11, reach: 34, guard_s: 0, block: 0.70),
+    (id: MaosVazias, kind: Fists, name: "Mãos Vazias", base: 8, light_s: 0.18, posture: 5, reach: 17, guard_s: 0.20, block: 0),
 ]

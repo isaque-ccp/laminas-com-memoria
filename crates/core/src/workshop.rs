@@ -3,7 +3,6 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
-use crate::blades::Blade;
 use crate::data::SwordId;
 use crate::gear::{Family, GearId, Slot};
 use crate::lands::Realm;
@@ -156,7 +155,10 @@ impl Player {
             let used = gear
                 .sword()
                 .is_some_and(|s| self.in_use[s as usize] == Some(gear.id));
-            let rank = (protected, gear.rarity, used);
+            // Nas armas do viajante, a mais forte fica mesmo que outra cópia esteja protegida.
+            let travels = gear.sword().is_some_and(SwordId::traveler);
+            let kept_first = if travels { gear.strength() } else { 0.0 };
+            let rank = (kept_first, protected, gear.strength(), used);
             let best = keep.entry(gear.item).or_insert((rank, gear.id));
             if rank > best.0 {
                 *best = (rank, gear.id);
@@ -259,16 +261,29 @@ impl World {
         true
     }
 
-    /// Uma cópia comum de uma arma que o jogador já tem.
+    /// Uma cópia comum de uma arma que o jogador já tem, do reino da peça em uso.
     pub fn craft_copy(&mut self, id: SwordId) -> bool {
+        let origin = self.player.gear_of(id).and_then(|g| g.origin);
+        self.copy_of(id, origin)
+    }
+
+    /// O mesmo, do reino da peça escolhida.
+    pub fn craft_copy_of(&mut self, piece: GearId) -> bool {
+        let chosen = self.player.gear_by(piece);
+        let Some((id, origin)) = chosen.and_then(|g| Some((g.sword()?, g.origin))) else {
+            return false;
+        };
+        self.copy_of(id, origin)
+    }
+
+    fn copy_of(&mut self, id: SwordId, origin: Option<Realm>) -> bool {
         if !self.player.owned.contains(&id) || self.player.workshop.fragments < Player::COPY_COST {
             return false;
         }
         self.player.workshop.fragments -= Player::COPY_COST;
-        self.receive_blade(Blade {
-            id,
-            rarity: Rarity::Common,
-        });
+        let mut gear = self.roll_gear(Item::Weapon(id), Rarity::Common);
+        gear.origin = origin;
+        self.player.receive_gear(gear, true);
         true
     }
 

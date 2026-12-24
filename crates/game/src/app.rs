@@ -458,7 +458,9 @@ impl App {
             }
             (Screen::Starter, MenuAction::Confirm) => {
                 if let Some(session) = &mut self.session
-                    && session.world.choose_starter(SwordId::STARTERS[self.cursor])
+                    && session
+                        .world
+                        .choose_starter(session.world.player.class.starters()[self.cursor])
                 {
                     self.sounds.push(Sfx::SwordFound);
                     self.save();
@@ -573,7 +575,12 @@ impl App {
         // Quem já tinha uma melhor treina com ela. Entre iguais, com a que usa.
         let used = world.player.gear_of(sword).map(|g| g.id);
         let mine = world.player.gear().iter().filter(|g| g.sword() == Some(sword));
-        let strongest = mine.max_by_key(|g| (g.rarity, Some(g.id) == used)).map(|g| g.id);
+        let strongest = mine
+            .max_by(|a, b| {
+                let ties = (Some(a.id) == used).cmp(&(Some(b.id) == used));
+                a.strength().total_cmp(&b.strength()).then(ties)
+            })
+            .map(|g| g.id);
         // Quem não tem jogo salvo treina com a skill da espada do chefe.
         if world.player.loadout.slots[0].is_none() {
             let skill = SkillId::taught_by(sword);
@@ -706,7 +713,9 @@ impl App {
                 }
                 1 if w.buy_fortune() => "Fortuna permanente +25",
                 2 if target.is_some_and(|t| w.upgrade(t)) => "Grau melhorado",
-                3 if sword.is_some_and(|id| w.craft_copy(id)) => "Cópia comum criada",
+                3 if sword.is_some() && target.is_some_and(|t| w.craft_copy_of(t)) => {
+                    "Cópia comum criada"
+                }
                 3 if target.is_some() && sword.is_none() => {
                     self.work_note = "Criar cópia é só para espadas".into();
                     return true;
@@ -1314,7 +1323,7 @@ mod tests {
         app.act(Confirm);
         assert_eq!(app.work_lesson, Some(0));
         let offered = crate::forge::lessons(ClassId::Knight);
-        assert_eq!(offered.len(), 4);
+        assert_eq!(offered.len(), 12);
         assert!(offered.iter().all(|s| s.class() != Some(ClassId::Knight)));
 
         app.act(Confirm);
@@ -1700,7 +1709,7 @@ mod tests {
         assert_eq!(hands(&app), [None, agulha]);
         app.act(MenuAction::Confirm);
         assert_eq!(hands(&app), [agulha, None]);
-        for _ in 0..4 {
+        for _ in 0..5 {
             app.act(MenuAction::Down);
         }
         app.act(MenuAction::Confirm);

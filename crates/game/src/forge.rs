@@ -92,7 +92,7 @@ pub fn pieces(p: &Player) -> Vec<Piece> {
     let mut all = Vec::new();
     for &sword in &p.owned {
         let mut mine: Vec<&Gear> = p.gear().iter().filter(|g| g.sword() == Some(sword)).collect();
-        mine.sort_by_key(|g| (Reverse(g.rarity), g.id));
+        mine.sort_by(|a, b| b.strength().total_cmp(&a.strength()).then(a.id.cmp(&b.id)));
         all.extend(mine.into_iter().map(|g| g.id));
     }
     for slot in Slot::ALL {
@@ -304,7 +304,7 @@ mod tests {
         }
         for class in ClassId::ALL {
             let offered = lessons(class);
-            assert_eq!(offered.len(), 4);
+            assert_eq!(offered.len(), 12);
             for skill in offered {
                 let def = data.skill(skill);
                 assert!(font.width(&def.name) <= 108, "{}", def.name);

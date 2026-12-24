@@ -10,6 +10,7 @@ use laminas_core::player::Player;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
+use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner};
 use crate::font::Font;
@@ -145,7 +146,7 @@ fn lift(age:u32,r:Rarity)->f32 {
     10.0+h*(PI*p).sin()+1.8*(a*0.09).sin()
 }
 
-fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[Vec2]){
+fn show(sprites:&Sprites,(item,origin):(Item,Option<Realm>),grade:Rarity,age:u32,x:f32,base:f32,bodies:&[Vec2]){
     let y=base-lift(age,grade);
     beacon(x,base,grade,age,bodies);
     aura(x,y,grade,age);
@@ -156,7 +157,7 @@ fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[
     };
     let (sheet,id,corner,angle,scale)=match item{
         Item::Wear(slot,family)=>(Sheet::Wear,hud::wear_frame(slot,family),(x-8.0,y-8.0),turn,1.25),
-        Item::Weapon(id)=>(Sheet::Swords,id as u32,(x-20.0,y-8.0),turn-PI*0.25,0.78),
+        Item::Weapon(id)=>(Sheet::Swords,art::sword_frame(id,origin),(x-20.0,y-8.0),turn-PI*0.25,0.78),
         Item::Amulet(k)=>(Sheet::Loot,k as u32,(x-8.0,y-8.0),turn,1.25),
     };
     let look=Look{turn:angle,scale:scale*(1.0-0.42*p),..Look::default()};
@@ -180,7 +181,8 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
         // O clarão de uma peça logo abaixo da tela ainda aparece nela.
         let reach=Rect::new(view.x-24.0,view.y,view.w+48.0,view.h+height(r));
         if !reach.contains(vec2(d.pos.x,d.pos.y)) {continue;}
-        show(sprites,item,r,d.age,d.pos.x,d.pos.y,&bodies);
+        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
+        show(sprites,(item,origin),r,d.age,d.pos.x,d.pos.y,&bodies);
         let gap=(d.pos-s.world.player.pos).length();
         if gap<dist && d.age>135 && view.contains(vec2(d.pos.x,d.pos.y)) {
             nearest=Some((d,item,r));dist=gap;
@@ -213,8 +215,9 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         draw_rectangle(x,y,2.0,31.0,c);
         draw_rectangle(x,y+30.0,w*(1.0-r.age as f32/142.0),1.0,c);
         match r.item{
-            Item::Wear(..)=>hud::item_icon(sprites,r.item,(x+16.0,y+15.0),1.18),
-            Item::Weapon(id)=>hud::sword_icon(sprites,id as u32,x+16.0,y+15.0,0.86),
+            Item::Wear(..)=>hud::item_icon(sprites,(r.item,None),(x+16.0,y+15.0),1.18),
+            // O cartão não guarda o reino da peça; a tarefa 9 decide se precisa.
+            Item::Weapon(id)=>hud::sword_icon(sprites,art::sword_frame(id,None),x+16.0,y+15.0,0.86),
             Item::Amulet(k)=>hud::charm_icon(sprites,k,(x+16.0,y+15.0),1.42,WHITE),
         }
         font.draw(name,x+35.0,y+2.0,PAPER);

@@ -2,6 +2,7 @@
 
 use crate::data::SwordId;
 use crate::enemy::{EntityId, MAX_DOSES};
+use crate::lands::Realm;
 use crate::math::Vec2;
 use crate::player::{Action, Around, Phase};
 use crate::soul::{FULL_MOON, MAX_ROSES};
@@ -95,6 +96,7 @@ impl World {
         };
         let pos = target.pos;
         let pace = self.data.sword(blow.sword).light_s;
+        let realm = self.player.realm_of(blow.sword);
         target.stand_up(self.data.foe(target));
         events.push(Event::Finished {
             pos,
@@ -113,25 +115,6 @@ impl World {
             SwordId::UltimaGota => {
                 let life = self.player.soul.take_all_drops();
                 self.player.heal(life, events);
-            }
-            SwordId::Podadeira | SwordId::FerraoRubro | SwordId::HasteCarmesim => {
-                self.player.heal(self.player.max_hp * DRINK, events);
-            }
-            SwordId::FioDaForja | SwordId::Aticador | SwordId::LancaDoPortao => {
-                let pulse = blow
-                    .offshoot(BURN_POWER * 2.0 / pace, 0.0, 0.0, blow.dir)
-                    .amount();
-                for enemy in &mut self.enemies {
-                    if (enemy.pos - pos).length() <= BLAZE_RADIUS {
-                        enemy.ignite(pulse, blow.sword);
-                    }
-                }
-            }
-            SwordId::Presa | SwordId::LinguaBifida | SwordId::Mandibula | SwordId::CaudaLonga => {
-                let pulse = blow
-                    .offshoot(DOSE_POWER * DOSE_PACE / pace, 0.0, 0.0, blow.dir)
-                    .amount();
-                target.dose(MAX_DOSES, pulse, blow.sword);
             }
             SwordId::Agulha => {
                 for enemy in &mut self.enemies {
@@ -155,6 +138,40 @@ impl World {
                 }
                 self.pull_thread(&landed, blow.sword, events);
             }
+            // As outras seguem o reino delas. As do viajante ganham o seu nas tarefas 3 e 4.
+            _ => self.finish_of_realm(realm, (id, pos, pace), blow, events),
+        }
+    }
+
+    /// O golpe final das armas comuns de um reino, com o alvo `id`, que estava em `pos`.
+    fn finish_of_realm(
+        &mut self,
+        realm: Option<Realm>,
+        (id, pos, pace): (EntityId, Vec2, f32),
+        blow: &Blow,
+        events: &mut Vec<Event>,
+    ) {
+        match realm {
+            Some(Realm::Blood) => self.player.heal(self.player.max_hp * DRINK, events),
+            Some(Realm::Forge) => {
+                let pulse = blow
+                    .offshoot(BURN_POWER * 2.0 / pace, 0.0, 0.0, blow.dir)
+                    .amount();
+                for enemy in &mut self.enemies {
+                    if (enemy.pos - pos).length() <= BLAZE_RADIUS {
+                        enemy.ignite(pulse, blow.sword);
+                    }
+                }
+            }
+            Some(Realm::Venom) => {
+                let pulse = blow
+                    .offshoot(DOSE_POWER * DOSE_PACE / pace, 0.0, 0.0, blow.dir)
+                    .amount();
+                if let Some(target) = self.enemies.iter_mut().find(|e| e.id == id) {
+                    target.dose(MAX_DOSES, pulse, blow.sword);
+                }
+            }
+            None => {}
         }
     }
 }

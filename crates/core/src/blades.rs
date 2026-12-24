@@ -2,9 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::{EnemyKind, SwordId};
+use crate::data::{ClassId, EnemyKind, GameData, SwordId};
 use crate::gear::{Gear, GearId};
-use crate::lands::Realm;
+use crate::lands::{Place, Realm};
 use crate::loot::{Rarity, Reward, promote, roll};
 use crate::math::Rng;
 use crate::player::Player;
@@ -56,10 +56,20 @@ impl Player {
             .or_else(|| self.best_gear(sword))
     }
 
-    /// A de maior grau; entre iguais, a mais antiga.
+    /// A mais forte, contando reino e grau; entre iguais, a mais antiga.
     pub(crate) fn best_gear(&self, sword: SwordId) -> Option<&Gear> {
         let mine = self.gear.iter().filter(|g| g.sword() == Some(sword));
-        mine.min_by_key(|g| std::cmp::Reverse(g.rarity))
+        mine.min_by(|a, b| b.strength().total_cmp(&a.strength()))
+    }
+
+    /// O reino desta arma: o da peça que vale, nas do viajante, e o da arma, nas antigas. É o que
+    /// decide o efeito dela.
+    pub fn realm_of(&self, sword: SwordId) -> Option<Realm> {
+        if sword.traveler() {
+            self.gear_of(sword).and_then(|g| g.origin)
+        } else {
+            sword.realm()
+        }
     }
 
     /// Põe esta peça em um espaço. Devolve `false` se ela não existe ou não deu para equipar.
@@ -86,9 +96,9 @@ impl Player {
         self.gear_of(id).map_or(Rarity::Common, |g| g.rarity)
     }
 
-    /// Quanto o grau da peça que vale multiplica o dano desta arma.
+    /// Quanto a peça que vale multiplica o dano desta arma.
     pub fn edge(&self, id: SwordId) -> f32 {
-        EDGE[self.rarity(id) as usize]
+        self.gear_of(id).map_or(1.0, Gear::strength)
     }
 
     /// O baú guarda a peça agora e só preenche a mão ao concluir a escolha.
@@ -119,6 +129,24 @@ impl Player {
         self.next_gear = id.saturating_add(1);
         id
     }
+}
+
+/// Metade das vezes, uma arma das famílias da classe; na outra, qualquer uma das que podem cair.
+pub(crate) fn pick_blade(
+    data: &GameData,
+    class: ClassId,
+    pool: &[SwordId],
+    luck: &mut Rng,
+) -> Option<SwordId> {
+    let kinds = class.kinds();
+    let fits = |id: &SwordId| kinds.contains(&data.sword(*id).kind);
+    let mine: Vec<SwordId> = pool.iter().copied().filter(fits).collect();
+    let from = if luck.below(2) == 0 && !mine.is_empty() {
+        &mine
+    } else {
+        pool
+    };
+    (!from.is_empty()).then(|| from[luck.below(from.len())])
 }
 
 /// A raridade sorteada com estas chances.
@@ -176,26 +204,48 @@ impl World {
         self.collect_gear(gear, events);
     }
 
-    /// A arma que um inimigo deixa. Fora dos reinos, só cópias das que o jogador já conquistou: as da
-    /// vila e as das missões não caem de graça.
-    pub(crate) fn draw_blade(&mut self, kind: EnemyKind, realm: Option<Realm>) -> Option<Blade> {
+    /// A peça de uma arma que caiu aqui. As do viajante nascem com o reino do lugar.
+    pub(crate) fn roll_fallen(&mut self, id: SwordId, rarity: Rarity) -> Gear {
+        let mut gear = self.roll_gear(Item::Weapon(id), rarity);
+        gear.origin = self.place.realm().filter(|_| id.traveler());
+        gear
+    }
+
+    /// As armas que podem cair aqui: as antigas pela regra delas e as do viajante, em todo lugar.
+    pub(crate) fn droppable(&self) -> Vec<SwordId> {
+        let mut pool: Vec<SwordId> = match self.place.realm() {
+            Some(realm) => SwordId::of(realm).filter(|id| !id.exclusive()).collect(),
+            // Fora dos reinos, só cópias das que o jogador já conquistou: as das missões não caem de
+            // graça.
+            None => {
+                let mine = self.player.owned.iter().copied();
+                mine.filter(|id| id.realm().is_none() && !id.traveler())
+                    .collect()
+            }
+        };
+        // Quem começa com outra classe não recebe todas as três do ferreiro: depois dos dois baús,
+        // as que faltaram aparecem na Floresta.
+        if self.place == Place::Forest && self.flags.chests == [true; 2] {
+            let given = self.player.class.starters();
+            for id in SwordId::STARTERS {
+                if !given.contains(&id) && !pool.contains(&id) {
+                    pool.push(id);
+                }
+            }
+        }
+        pool.extend(SwordId::ALL.into_iter().filter(|id| id.traveler()));
+        pool
+    }
+
+    /// A arma que um inimigo deixa.
+    pub(crate) fn draw_blade(&mut self, kind: EnemyKind) -> Option<Blade> {
         let def = self.data.loot.drop(kind);
         let (chance, rare, legendary) = def.blade;
         if roll(&mut self.luck) >= chance * (1.0 + self.player.bonus.luck) {
             return None;
         }
-        let owned = &self.player.owned;
-        let ids: Vec<SwordId> = match realm {
-            Some(realm) => SwordId::of(realm).filter(|id| !id.exclusive()).collect(),
-            None => {
-                let loose = owned.iter().filter(|id| id.realm().is_none());
-                loose.copied().collect()
-            }
-        };
-        if ids.is_empty() {
-            return None;
-        }
-        let id = ids[self.luck.below(ids.len())];
+        let pool = self.droppable();
+        let id = pick_blade(&self.data, self.player.class, &pool, &mut self.luck)?;
         let rarity = rarity_of(rare, legendary, &mut self.luck);
         let rarity = if kind.vassal().is_some() {
             rarity.max(Rarity::Rare)

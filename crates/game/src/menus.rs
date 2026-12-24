@@ -1,3 +1,4 @@
+use laminas_core::blades::EDGE;
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use laminas_core::lands::Realm;
@@ -10,6 +11,7 @@ use laminas_core::workshop::Item;
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
@@ -231,7 +233,8 @@ fn saves(app: &App, font: &Font, sprites: &Sprites) {
         } else {
             Color::new(0.56, 0.52, 0.72, 1.0)
         };
-        let source = Rect::new(save.class as u32 as f32 * 192.0 + 5.0, 2.0, 182.0, 100.0);
+        let column = art::portrait_column(save.class) as f32;
+        let source = Rect::new(column * 192.0 + 5.0, 2.0, 182.0, 100.0);
         let to = Rect::new(x + 3.5, 18.0, 91.0, 50.0);
         sprites.piece(Sheet::Portraits, source, to, tint);
         let who = format!("{}  Nv {}", app.data.class(save.class).name, save.level);
@@ -262,17 +265,20 @@ fn saves(app: &App, font: &Font, sprites: &Sprites) {
 fn classes(app: &App, font: &Font, sprites: &Sprites) {
     waves();
     font.centered("Escolha o seu espadachim", MIDDLE, 1.0, GOLD);
-    cards(sprites, app.cursor, 15.0, 152.0, |i, x| {
-        let id = ClassId::ALL[i];
+    // Três cartões por vez, até a tarefa 9 redesenhar a tela para as sete.
+    let from = (app.cursor / 3 * 3).min(ClassId::ALL.len() - 3);
+    cards(sprites, app.cursor - from, 15.0, 152.0, |i, x| {
+        let id = ClassId::ALL[from + i];
         let def = app.data.class(id);
-        let chosen = i == app.cursor;
+        let chosen = from + i == app.cursor;
         // Quem não está escolhido fica na sombra.
         let tint = if chosen {
             WHITE
         } else {
             Color::new(0.56, 0.52, 0.72, 1.0)
         };
-        let source = Rect::new(i as f32 * 192.0 + 5.0, 2.0, 182.0, 100.0);
+        let column = art::portrait_column(id) as f32;
+        let source = Rect::new(column * 192.0 + 5.0, 2.0, 182.0, 100.0);
         draw_rectangle(x + 3.0, 18.0, 92.0, 51.0, DARK);
         sprites.piece(
             Sheet::Portraits,
@@ -289,7 +295,7 @@ fn classes(app: &App, font: &Font, sprites: &Sprites) {
         let corner = (x + 72.0, 44.0);
         sprites.draw(
             Sheet::Player,
-            i as u32 * 48 + step,
+            art::player_row(id) * 48 + step,
             corner,
             Look {
                 tint,
@@ -307,7 +313,8 @@ fn starters(app: &App, font: &Font, sprites: &Sprites) {
     waves();
     font.paragraph(&app.texts.smith_offer, 10.0, 3.0, 300, GOLD);
     cards(sprites, app.cursor, 29.0, 135.0, |i, x| {
-        let id = SwordId::STARTERS[i];
+        let class = app.session.as_ref().map(|s| s.world.player.class);
+        let id = class.unwrap_or(ClassId::Ronin).starters()[i];
         if i == app.cursor {
             // Raios girando devagar atrás da espada escolhida.
             for k in 0..8 {
@@ -318,7 +325,7 @@ fn starters(app: &App, font: &Font, sprites: &Sprites) {
                 draw_triangle(center, center + a * 17.0, center + b * 17.0, glow);
             }
         }
-        sword_icon(sprites, id as u32, x + 49.0, 49.0, 1.0);
+        sword_icon(sprites, art::sword_frame(id, None), x + 49.0, 49.0, 1.0);
         let def = app.data.sword(id);
         font.centered(&def.name, x + 49.0, 67.0, PAPER);
         font.centered(kind_name(def.kind), x + 49.0, 78.0, SKY);
@@ -333,6 +340,11 @@ fn kind_name(kind: SwordKind) -> &'static str {
         SwordKind::Greatsword => "Montante",
         SwordKind::Rapier => "Rapieira",
         SwordKind::Lance => "Lança",
+        SwordKind::Daggers => "Adagas",
+        SwordKind::Bow => "Arco",
+        SwordKind::Staff => "Cajado",
+        SwordKind::Pole => "Bastão",
+        SwordKind::Fists => "Punhos",
     }
 }
 
@@ -425,9 +437,9 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         let (row, col) = shelf_of(i);
         let at = Rect::new(
             8.0 + col as f32 * 22.4,
-            17.0 + row as f32 * 21.2,
+            17.0 + row as f32 * 19.8,
             20.4,
-            19.4,
+            18.8,
         );
         if col == 0 {
             // A cor do reino, na ponta da fila.
@@ -445,7 +457,8 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
             font.centered("?", middle.x, middle.y - 6.0, FADED);
             continue;
         }
-        sword_icon(sprites, id as u32, middle.x, middle.y, 0.55);
+        let frame = art::sword_frame(id, player.realm_of(id));
+        sword_icon(sprites, frame, middle.x, middle.y, 0.55);
         draw_rectangle(at.x + 2.0, at.bottom() - 5.0, 4.0, 3.0, DARK);
         let gem = rarity_color(player.rarity(id));
         draw_rectangle(at.x + 2.5, at.bottom() - 4.5, 3.0, 2.0, gem);
@@ -462,7 +475,7 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
     font.draw(
         &points,
         8.0,
-        102.0,
+        115.0,
         if player.points > 0 { GOLD } else { FADED },
     );
     let stats = [
@@ -471,7 +484,7 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         ("Fôlego", player.endurance),
     ];
     for (i, (name, value)) in stats.into_iter().enumerate() {
-        let y = 116.0 + i as f32 * 12.0;
+        let y = 128.0 + i as f32 * 12.0;
         let chosen = app.cursor == RACK.len() + i;
         if chosen {
             draw_rectangle(5.0, y, 114.0, 12.0, EMPTY);
@@ -525,7 +538,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let grade = format!(
         "{} +{}%",
         blade_rarity(rarity),
-        ((player.edge(id) - 1.0) * 100.0).round()
+        ((EDGE[rarity as usize] - 1.0) * 100.0).round()
     );
     font.draw(&grade, 40.0, 1.0, rarity_color(rarity));
     let in_first = player.equipped[0] == Some(id);
@@ -547,7 +560,8 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
         return;
     }
     sprites.frame(SLOT_CHOSEN, Rect::new(282.0, 16.0, 32.0, 32.0), WHITE);
-    sword_icon(sprites, id as u32, 298.0, 32.0, 0.95);
+    let frame = art::sword_frame(id, player.realm_of(id));
+    sword_icon(sprites, frame, 298.0, 32.0, 0.95);
     font.draw(&def.name, X, 16.0, rarity_color(rarity));
     let kind = kind_name(def.kind);
     font.draw(kind, X + font.width(&def.name) as f32 + 6.0, 16.0, SKY);
@@ -788,7 +802,8 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         draw_rectangle(x,y,23.0,23.0,Color{a:if marked {0.27}else{0.11},..tint});
         draw_rectangle_lines(x+0.5,y+0.5,22.0,22.0,1.3,Color{a:0.8,..tint});
         draw_rectangle(x+4.0,y+21.0,15.0,1.5,c);
-        item_icon(sprites,item,(x+11.0,y+11.0),0.95);
+        let origin=p.gear_by(piece).and_then(|g|g.origin);
+        item_icon(sprites,(item,origin),(x+11.0,y+11.0),0.95);
         if p.protected(piece) {
             let lock=if p.favorite(piece){GOLD}else{PAPER};
             draw_rectangle(x+1.0,y+1.0,7.0,8.0,DARK);
@@ -826,7 +841,8 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         draw_rectangle(3.0,17.0,169.0,127.0,Color{a:0.55,..DARK});
         panel(sprites,32.0,top,111.0,height);
         if let Some((item,rarity))=look(p,open.piece) {
-            item_icon(sprites,item,(87.0,top+10.0),1.13);
+            let origin=p.gear_by(open.piece).and_then(|g|g.origin);
+            item_icon(sprites,(item,origin),(87.0,top+10.0),1.13);
             draw_rectangle(72.0,top+18.0,30.0,1.0,rarity_color(rarity));
         }
         for (i,choice) in all.iter().enumerate() {
@@ -1012,9 +1028,11 @@ fn workshop_lessons(app: &App, font: &Font, sprites: &Sprites, cursor: usize) {
     panel(sprites, 4.0, 17.0, 149.0, 126.0);
     panel(sprites, 156.0, 17.0, 160.0, 126.0);
 
-    for (i, &skill) in offered.iter().enumerate() {
+    // Quatro por vez, em volta do cursor.
+    let from = cursor / 4 * 4;
+    for (i, &skill) in offered.iter().skip(from).take(4).enumerate() {
         let y = 24.0 + i as f32 * 28.0;
-        let chosen = i == cursor;
+        let chosen = from + i == cursor;
         let known = p.knows(skill);
         if chosen {
             draw_rectangle(9.0, y - 1.0, 139.0, 25.0, EMPTY);

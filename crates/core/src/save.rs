@@ -348,6 +348,10 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
             .is_none_or(|effect| Effect::of(gear.item).contains(&effect)),
         "efeito de outra peça",
     )?;
+    rule(
+        gear.origin.is_none() || gear.sword().is_some_and(SwordId::traveler),
+        "reino de nascença em peça que não tem",
+    )?;
     for (i, affix) in gear.affixes.iter().enumerate() {
         let fits = match gear.item.slot() {
             None => AffixKind::SWORD.contains(&affix.kind),

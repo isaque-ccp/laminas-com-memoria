@@ -199,6 +199,41 @@ pub fn pose(sword: Option<SwordId>, t: u32) -> Pose {
             ghosts: (2, 8.0),
             ..still
         },
+        // As das armas novas são provisórias, até a tarefa 10.
+        Some(SwordId::DuasIrmas) => Pose {
+            col: RUN + 1,
+            turn: 0.20 * arc(t),
+            ghosts: (3, 6.0),
+            ..still
+        },
+        Some(SwordId::FimDeTarde) => Pose {
+            col: READY,
+            turn: -0.25 * arc(t),
+            high: arc(t) * 6.0,
+            ghosts: (2, 9.0),
+            ..still
+        },
+        Some(SwordId::VelaDeOsso) => Pose {
+            col: READY,
+            alpha: 1.0 - 0.60 * arc(t),
+            high: arc(t) * 2.0,
+            ghosts: (3, 10.0),
+            ..still
+        },
+        Some(SwordId::CaminhoLongo) => Pose {
+            col: GUARD,
+            high: arc(t) * 9.0,
+            sword: Some(0.5 * PI),
+            ghosts: (1, 8.0),
+            ..still
+        },
+        Some(SwordId::MaosVazias) => Pose {
+            col: CURLED,
+            turn: -done(t) * TAU,
+            high: -2.0 * arc(t),
+            ghosts: (2, 9.0),
+            ..still
+        },
     }
 }
 
@@ -508,6 +543,12 @@ pub fn wake(sword: Option<SwordId>, t: u32, at: Pos, dir: Pos, sprites: &Sprites
                 draw_circle(p.x, p.y, size, faded(scale, 0.95));
             }
         }
+        // Sem rastro próprio até a tarefa 10.
+        SwordId::DuasIrmas
+        | SwordId::FimDeTarde
+        | SwordId::VelaDeOsso
+        | SwordId::CaminhoLongo
+        | SwordId::MaosVazias => {}
     }
 }
 

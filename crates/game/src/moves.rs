@@ -22,6 +22,11 @@ pub fn finisher(sword: SwordId) -> &'static str {
         SwordId::LinguaBifida => "Dupla mordida",
         SwordId::Mandibula => "Mastigada",
         SwordId::CaudaLonga => "Chicotada",
+        SwordId::DuasIrmas => "Reencontro",
+        SwordId::FimDeTarde => "Último raio",
+        SwordId::VelaDeOsso => "Vela apagada",
+        SwordId::CaminhoLongo => "Fim da estrada",
+        SwordId::MaosVazias => "Palma aberta",
     }
 }
 
@@ -32,5 +37,11 @@ pub fn branches(kind: SwordKind) -> [&'static str; 2] {
         SwordKind::Greatsword => ["Ombrada: interrompe", "Salto: cai com força"],
         SwordKind::Rapier => ["Recuo: fere e se afasta", "Trinca: três estocadas"],
         SwordKind::Lance => ["Varrida: afasta todos", "Carga: atravessa a fila"],
+        // Os golpes emprestados até as tarefas 3 e 4.
+        SwordKind::Daggers => ["Salto: cai com força", "Giro: corta em volta"],
+        SwordKind::Pole => ["Salto: cai com força", "Varrida: afasta todos"],
+        SwordKind::Fists => ["Ombrada: interrompe", "Trinca: três estocadas"],
+        SwordKind::Bow => ["Flecha forte", "Flecha forte"],
+        SwordKind::Staff => ["Orbe forte", "Orbe forte"],
     }
 }

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::data::SwordId;
+use crate::data::{ClassId, SwordId};
 use crate::lands::Place;
 use crate::map::Marker;
 use crate::modifier::{ModId, ModKind};
@@ -42,7 +42,7 @@ pub struct Loadout {
 impl Player {
     pub fn knows(&self, skill: SkillId) -> bool {
         self.loadout.taught.contains(&skill)
-            || (self.level >= 4 && skill.class() == Some(self.class))
+            || ((self.level >= 4 || self.class == ClassId::Mage) && skill.class() == Some(self.class))
             || SwordId::ALL
                 .into_iter()
                 .any(|id| self.mastered(id) && SkillId::taught_by(id) == skill)
@@ -115,6 +115,8 @@ impl Player {
 
     pub fn open_slots(&self) -> usize {
         match self.level {
+            // A Ressonância pede duas skills desde o começo.
+            0..=5 if self.class == ClassId::Mage => 2,
             0..=5 => 1,
             6..=13 => 2,
             _ => 3,
@@ -192,9 +194,15 @@ impl World {
     }
 
     pub fn owes_build(&self) -> bool {
-        !SkillId::of_class(self.player.class)
-            .into_iter()
-            .any(|s| self.player.knows(s))
+        let p = &self.player;
+        !SkillId::of_class(p.class).into_iter().any(|s| {
+            // O Mago conhece as duas desde o começo: o que ainda falta é escolher.
+            if p.class == ClassId::Mage {
+                p.loadout.taught.contains(&s)
+            } else {
+                p.knows(s)
+            }
+        })
     }
 
     pub fn start_build(&mut self, skill: SkillId, id: ModId) -> bool {
@@ -212,6 +220,12 @@ impl World {
         if self.player.loadout.slots[0].is_none() {
             self.player.put_skill(0, Some(skill));
             self.fit(0, id);
+            if self.player.class == ClassId::Mage {
+                let other = SkillId::of_class(ClassId::Mage)
+                    .into_iter()
+                    .find(|&s| s != skill);
+                self.player.put_skill(1, other);
+            }
         }
         true
     }

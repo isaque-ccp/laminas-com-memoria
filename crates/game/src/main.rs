@@ -1,4 +1,5 @@
 mod app;
+mod art;
 mod atlas;
 mod audio;
 mod backpack;

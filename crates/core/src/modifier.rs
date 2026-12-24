@@ -56,9 +56,18 @@ impl ModId {
     pub fn fits(self, skill: SkillId) -> bool {
         use SkillId::*;
         match self {
-            Self::Leque => matches!(skill, Risco | LaminaRubra | Crescente),
-            Self::Retorno => matches!(skill, Risco | LaminaRubra | MareRubra),
-            Self::Pavio => matches!(skill, Roda | Badalada | Desafio | Machadada),
+            Self::Leque => matches!(
+                skill,
+                Risco | LaminaRubra | Crescente | Kunai | TiroRecuado | BolaDeFogo | PalmaDeVento
+            ),
+            Self::Retorno => matches!(
+                skill,
+                Risco | LaminaRubra | MareRubra | Kunai | TiroRecuado | PalmaDeVento
+            ),
+            Self::Pavio => matches!(
+                skill,
+                Roda | Badalada | Desafio | Machadada | ChuvaDeFlechas | PrisaoDeGelo
+            ),
             Self::Brasa | Self::Peconha | Self::Sangria => true,
         }
     }

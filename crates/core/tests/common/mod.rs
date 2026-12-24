@@ -19,6 +19,9 @@ use laminas_core::skill::SkillId;
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
+/// As classes que os robôs já sabem jogar. As quatro novas entram na tarefa de equilíbrio.
+pub const PLAYED: [ClassId; 3] = [ClassId::Ronin, ClassId::Knight, ClassId::Berserker];
+
 pub const NONE: Input = Input {
     mv: Vec2::ZERO,
     light: false,

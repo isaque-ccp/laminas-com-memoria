@@ -570,7 +570,7 @@ fn wins(class: ClassId, level: u32, think: fn(&World) -> Input) -> (usize, u32) 
 
 #[test]
 fn she_rewards_reading_her_punishes_distraction_and_never_falls_to_mashing() {
-    let fights: Vec<_> = ClassId::ALL
+    let fights: Vec<_> = PLAYED
         .into_iter()
         .map(|class| {
             std::thread::spawn(move || {

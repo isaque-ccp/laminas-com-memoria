@@ -130,6 +130,12 @@ impl Sfx {
             SwordId::LinguaBifida => Sfx::SwingTongue,
             SwordId::Mandibula => Sfx::SwingJaw,
             SwordId::CaudaLonga => Sfx::SwingTail,
+            // Sons emprestados de outras coisas até a tarefa 10.
+            SwordId::DuasIrmas => Sfx::Dodge,
+            SwordId::FimDeTarde => Sfx::Return,
+            SwordId::VelaDeOsso => Sfx::Rise,
+            SwordId::CaminhoLongo => Sfx::Charge,
+            SwordId::MaosVazias => Sfx::Hit,
         }
     }
 }

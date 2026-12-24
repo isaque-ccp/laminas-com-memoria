@@ -30,7 +30,7 @@ pub enum Place {
 }
 
 /// Os três reinos.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Realm {
     Forge,
     Blood,

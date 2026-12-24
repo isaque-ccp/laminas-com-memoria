@@ -14,6 +14,7 @@ use crate::modifier::ModId;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
 use crate::relic::RelicState;
+use crate::rules::{Rule, Strike};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::skill::SkillId;
 use crate::world::Event;
@@ -132,11 +133,24 @@ pub enum Move {
 }
 
 /// O botão e a força ficam decididos no uso, inclusive para as emendas e os espinhos.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Cast {
     pub(crate) mods: crate::modifier::Modifiers,
     pub slot: usize,
     pub power: f32,
+    /// O que a regra da classe multiplica neste golpe, decidido quando ele começa.
+    pub(crate) boost: f32,
+}
+
+impl Default for Cast {
+    fn default() -> Self {
+        Cast {
+            mods: Default::default(),
+            slot: 0,
+            power: 0.0,
+            boost: 1.0,
+        }
+    }
 }
 
 impl Cast {
@@ -202,6 +216,10 @@ impl AttackState {
             Move::Skill(id) => id.total(),
         };
         let advance = match (mv, sword.kind) {
+            // Quem atira fica onde está.
+            (Move::Light(_) | Move::Heavy | Move::Transition, kind) if kind.shoots() => {
+                [Vec2::ZERO; 2]
+            }
             (Move::Heavy, SwordKind::Rapier) => [Vec2::ZERO, dir * RAPIER_CHARGE],
             (Move::Heavy, SwordKind::Lance) => [Vec2::ZERO, dir * LANCE_CHARGE],
             (Move::Skill(id), _) => [dir * id.leap(), dir * id.dash()],
@@ -399,6 +417,8 @@ impl AttackState {
         }
         Some(match (self.mv, self.kind) {
             (Move::Skill(id), _) => return id.shape(),
+            // O disparo sai em `unleash`. Só o golpe final chega perto.
+            (mv, kind) if kind.shoots() && mv != Move::Finisher => return None,
             (Move::Branch(branch), _) => branch.shape(reach),
             (Move::Finisher, _) => Shape::Arc {
                 reach: finish::REACH,
@@ -423,6 +443,11 @@ impl AttackState {
             },
             (Move::Heavy, SwordKind::Lance) => Shape::Thrust { reach: reach + 6.0 },
             (_, SwordKind::Lance) => Shape::Thrust { reach },
+            // Cortes simples até a tarefa 3.
+            (_, SwordKind::Daggers | SwordKind::Fists) => Shape::Arc { reach, cos: 0.5 },
+            (_, SwordKind::Pole) => Shape::Arc { reach, cos: 0.2 },
+            // Só o golpe final, que já saiu acima.
+            (_, SwordKind::Bow | SwordKind::Staff) => Shape::Arc { reach, cos: 0.5 },
         })
     }
 }
@@ -446,7 +471,10 @@ pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> Gu
         kind if kind.holds_guard() && player.spend(BLOCK_COST) => GuardResult::Blocked {
             taken: incoming * (1.0 - sword.block),
         },
-        SwordKind::Rapier if in_time => GuardResult::Parried,
+        // O arco apara como a rapieira até a tarefa 4.
+        SwordKind::Rapier | SwordKind::Daggers | SwordKind::Fists | SwordKind::Bow if in_time => {
+            GuardResult::Parried
+        }
         SwordKind::Katana if in_time => GuardResult::Countered,
         _ => GuardResult::None,
     }
@@ -506,6 +534,8 @@ pub struct Player {
     pub soul: Soul,
     /// E o que os efeitos das peças guardam.
     pub relic: RelicState,
+    /// E o que a regra da classe guarda.
+    pub rule: Rule,
     /// E o que os do anel e do amuleto guardam.
     pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
@@ -572,6 +602,7 @@ impl Player {
             impacts: 0,
             soul: Soul::default(),
             relic: RelicState::default(),
+            rule: Rule::default(),
             charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
             loadout: Loadout::default(),
@@ -664,6 +695,7 @@ impl Player {
         self.soul = Soul::default();
         self.end_relic();
         self.charmed = CharmedState::default();
+        self.rule = Rule::default();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -758,6 +790,7 @@ impl Player {
         self.focus = self.focus.saturating_sub(1);
         self.wear_relic();
         self.wear_charms();
+        self.rule_step();
         self.transition_wait = self.transition_wait.saturating_sub(1);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, PLAYER_HALF, pushed);
@@ -846,6 +879,7 @@ impl Player {
             };
             self.action = Action::Dodge { t: 0, dir };
             self.rewarded = false;
+            self.rule_dodge();
             events.push(Event::Dodged);
             return;
         }
@@ -861,7 +895,7 @@ impl Player {
         let slot =
             (0..self.open_slots()).find(|&i| input.skills[i] && self.loadout.slots[i].is_some());
         if (free || recovering)
-            && self.charges > 0
+            && (self.charges > 0 || self.rule_ready())
             && let Some(slot) = slot
         {
             self.start_skill(slot, stick, sword, data, events);
@@ -903,6 +937,7 @@ impl Player {
             slot,
             power: data.skill(id).power * self.spend_charge(sword),
             mods: crate::modifier::Modifiers::new(self.loadout.fits[slot]),
+            boost: self.rule_start(Strike::Skill, Some(id)),
         };
         self.face(stick);
         if id == SkillId::Roseira {
@@ -916,11 +951,13 @@ impl Player {
         events.push(Event::Skill(id));
     }
 
-    /// Gasta uma carga. Devolve a força dela contra a da arma na mão, para trocar de arma só na hora da
-    /// skill não render mais.
+    /// Gasta uma carga, se a regra da classe não pagar no lugar. Devolve a força dela contra a da arma
+    /// na mão, para trocar de arma só na hora da skill não render mais.
     fn spend_charge(&mut self, sword: &SwordDef) -> f32 {
-        self.charges -= 1;
-        let power = std::mem::take(&mut self.charge_power[usize::from(self.charges)]);
+        let power = self.rule_pay().unwrap_or_else(|| {
+            self.charges -= 1;
+            std::mem::take(&mut self.charge_power[usize::from(self.charges)])
+        });
         if power > 0.0 { power / sword.base } else { 1.0 }
     }
 
@@ -1166,6 +1203,7 @@ impl Player {
         let mut attack = AttackState::new(Move::Counter, sword, Vec2::ZERO);
         attack.t = attack.marks().0;
         attack.hit.extend(struck);
+        attack.cast.boost = self.rule_start(Strike::Counter, None);
         let attack = self.keen(attack);
         self.action = Action::Attack(attack.clone());
         attack
@@ -1176,6 +1214,10 @@ impl Player {
         // O contra-ataque e o que volta de uma defesa não passam por aqui: foram eles que
         // concederam o Bastião, e não o levam.
         attack.stamp = self.next_stamp();
+        // A skill já passou pela regra ao ser usada, e as emendas dela não contam de novo.
+        if !matches!(attack.mv, Move::Skill(_)) {
+            attack.cast.boost = self.rule_start(Strike::of(attack.mv), None);
+        }
         self.action = Action::Attack(self.keen(attack));
     }
 
@@ -1228,6 +1270,7 @@ impl Player {
     pub(crate) fn endure(&mut self, amount: f32, events: &mut Vec<Event>) {
         let amount = self.softened(amount, events);
         self.safe = ticks(HURT_SAFE_S);
+        self.rule_hurt();
         events.push(Event::Endured {
             amount: amount.round() as i32,
         });
@@ -1306,6 +1349,7 @@ impl Player {
         self.push = Push::new(dir, HURT_PUSH);
         self.safe = ticks(HURT_SAFE_S);
         self.action = Action::Hurt { t: 0 };
+        self.rule_hurt();
         events.push(Event::PlayerHurt {
             amount: amount.round() as i32,
         });

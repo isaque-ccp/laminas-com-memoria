@@ -180,7 +180,7 @@ fn duel(class: ClassId, kind: EnemyKind, seed: u64, attentive: bool) -> (f32, f3
 
 #[test]
 fn both_punish_mashing_and_reward_reading_the_warnings() {
-    for class in ClassId::ALL {
+    for class in PLAYED {
         for kind in [EnemyKind::Viper, EnemyKind::Toad, EnemyKind::Scaled] {
             let mean = |attentive| {
                 let all: Vec<_> = (0..20).map(|n| duel(class, kind, n, attentive)).collect();

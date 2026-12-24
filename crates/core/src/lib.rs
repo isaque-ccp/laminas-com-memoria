@@ -28,6 +28,7 @@ pub mod murasaki;
 pub mod player;
 pub mod progress;
 pub mod relic;
+pub mod rules;
 pub mod save;
 pub mod seen;
 pub mod soul;

@@ -7,8 +7,10 @@ use crate::field::Wave;
 use crate::gear::AffixKind;
 use crate::math::Vec2;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
+use crate::rules::{Landing, Strike};
+use crate::lands::Realm;
 use crate::trick::Shot;
-use crate::world::{Echo, Event};
+use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Echo, Event};
 
 /// O crescente do duelista, devolvido.
 const RETURN_POWER: f32 = 2.4;
@@ -30,6 +32,11 @@ pub(crate) struct Blow {
     pub stamp: Option<u32>,
     pub push: f32,
     pub dir: Vec2,
+    /// O tipo do golpe e o que a regra da classe multiplicou nele.
+    #[allow(dead_code)]
+    pub strike: Strike,
+    #[allow(dead_code)]
+    pub boost: f32,
 }
 
 impl Blow {
@@ -88,7 +95,7 @@ impl Blow {
 pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, dir: Vec2) -> Blow {
     let class_mult = match player.class {
         ClassId::Knight => attack.impact_bonus,
-        ClassId::Ronin | ClassId::Berserker => player.class_mult(false),
+        _ => player.class_mult(false),
     };
     let bonus = attack.outfit.unwrap_or(player.bonus);
     let edge = player.affix_of(sword.id, AffixKind::Edge);
@@ -102,6 +109,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             strength: player.strength,
             sword_level: player.memory(sword.id).level,
             class_mult: class_mult
+                * attack.cast.boost
                 * (1.0 + bonus.damage + edge)
                 * player.edge(sword.id)
                 * attack.swap_power
@@ -111,7 +119,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         },
         posture: match attack.posture(sword) {
             PostureHit::Points(points) => {
-                PostureHit::Points(points * (1.0 + bonus.weight + weight))
+                PostureHit::Points(points * (1.0 + bonus.weight + weight) * attack.cast.boost)
             }
             other => other,
         },
@@ -122,6 +130,57 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         stamp: attack.stamp,
         push: attack.push(),
         dir,
+        strike: Strike::of(attack.mv),
+        boost: attack.cast.boost,
+    }
+}
+
+/// Um golpe do jogador encosta em um inimigo, passando pela regra da classe. Devolve o dano, como
+/// `strike_at`.
+pub(crate) fn land(
+    player: &mut Player,
+    enemy: &mut Enemy,
+    def: &EnemyDef,
+    (touch, blow): (Touch, &Blow),
+    events: &mut Vec<Event>,
+) -> Option<i32> {
+    let distance = (touch.at - player.pos).length();
+    let dir = blow.dir;
+    let mut blow = blow.clone();
+    let hit = Landing {
+        enemy,
+        distance,
+        dir,
+    };
+    player.rule_aim(&mut blow, hit);
+    let done = strike_at(enemy, def, (touch, &blow), events);
+    if done.is_some() {
+        let hit = Landing {
+            enemy,
+            distance,
+            dir,
+        };
+        player.rule_landed(&blow, hit);
+    }
+    done
+}
+
+/// O que a arma de um reino põe em quem ela acerta: fogo, da Forja, e veneno, do Pântano. `light_s`
+/// é o tempo do leve dela.
+pub(crate) fn brand(
+    (realm, sword): (Option<Realm>, SwordId),
+    enemy: &mut Enemy,
+    blow: &Blow,
+    light_s: f32,
+) {
+    let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
+    match realm {
+        Some(Realm::Forge) => enemy.ignite(pulse(BURN_POWER / light_s), sword),
+        // A Presa cuida das doses dela à parte.
+        Some(Realm::Venom) if !sword.exclusive() => {
+            enemy.dose(1, pulse(DOSE_POWER * DOSE_PACE / light_s), sword);
+        }
+        _ => {}
     }
 }
 
@@ -214,7 +273,11 @@ pub(crate) fn receive(
         thorn.stamp = player.next_stamp();
         let blow = blow_of(&thorn, player, sword, toward);
         let blow = blow.sharpened(player).braced(player);
-        if strike(enemy, def, &blow, events).is_some() {
+        let touch = Touch {
+            at: enemy.pos,
+            coil: None,
+        };
+        if land(player, enemy, def, (touch, &blow), events).is_some() {
             player.relic.take_bastion(blow.stamp);
         }
         enemy.root(def);
@@ -248,7 +311,11 @@ pub(crate) fn receive(
             let attack = player.counter(sword, toward, Some(enemy.id));
             enemy.stagger(def);
             let blow = blow_of(&attack, player, sword, toward).sharpened(player);
-            strike(enemy, def, &blow, events);
+            let touch = Touch {
+                at: enemy.pos,
+                coil: None,
+            };
+            land(player, enemy, def, (touch, &blow), events);
             player.landed_hit(Some(sword.base));
             player.remember(sword.id, Move::Counter, true);
         }

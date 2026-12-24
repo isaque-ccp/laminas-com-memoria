@@ -69,6 +69,11 @@ pub fn color_of(sword: SwordId) -> Color {
         SwordId::LinguaBifida => Color::new(0.76, 0.52, 1.0, 1.0),
         SwordId::Mandibula => Color::new(0.82, 0.92, 0.34, 1.0),
         SwordId::CaudaLonga => Color::new(0.40, 0.88, 0.68, 1.0),
+        SwordId::DuasIrmas => Color::new(0.80, 0.86, 0.96, 1.0),
+        SwordId::FimDeTarde => Color::new(1.0, 0.62, 0.46, 1.0),
+        SwordId::VelaDeOsso => Color::new(0.96, 0.92, 0.76, 1.0),
+        SwordId::CaminhoLongo => Color::new(0.68, 0.84, 0.46, 1.0),
+        SwordId::MaosVazias => Color::new(0.94, 0.76, 0.60, 1.0),
     }
 }
 
@@ -836,7 +841,7 @@ pub fn around(player: &Player, sprites: &Sprites, clock: u32) {
                 icon(sprites, BLOOD, bx, by, 0.55, 0.0, alpha);
             }
         }
-        id if id.realm() == Some(Realm::Blood) && soul.thirsty() => {
+        id if player.realm_of(id) == Some(Realm::Blood) && soul.thirsty() => {
             // Uma gota avisa que o próximo acerto traz vida.
             let a = t / 20.0;
             let (bx, by) = (x + a.cos() * 14.0, y + 2.0 + a.sin() * 6.0);

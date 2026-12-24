@@ -1,4 +1,4 @@
-use laminas_core::data::{EnemyKind, SwordId};
+use laminas_core::data::{ClassId, EnemyKind, SwordId};
 
 use crate::storage;
 
@@ -73,7 +73,8 @@ pub const SAVE_AND_LEAVE: &str = "Salvar e sair";
 pub const PAUSE_ITEMS: [&str; 4] = [CONTINUE, VOLUME, SHAKE, SAVE_AND_LEAVE];
 pub const DOOR_ITEMS: [&str; 2] = ["Enfrentar de novo", "Sair do castelo"];
 pub const CONFIRM_ITEMS: [&str; 2] = ["Voltar", "Apagar"];
-/// As armas no inventário: as da vila e das missões, e uma fila para cada reino, com a do chefe no fim.
+/// As armas no inventário: as da vila e das missões, uma fila para cada reino, com a do chefe no fim, e
+/// uma para as do viajante.
 pub const RACK: [SwordId; SwordId::ALL.len()] = [
     SwordId::VentoRaso,
     SwordId::QuebraMuro,
@@ -92,10 +93,15 @@ pub const RACK: [SwordId; SwordId::ALL.len()] = [
     SwordId::Mandibula,
     SwordId::CaudaLonga,
     SwordId::Presa,
+    SwordId::DuasIrmas,
+    SwordId::FimDeTarde,
+    SwordId::VelaDeOsso,
+    SwordId::CaminhoLongo,
+    SwordId::MaosVazias,
 ];
 /// Onde cada fila começa e quantas casas ela tem. As três últimas são os atributos.
-pub const SHELVES: [(usize, usize); 7] =
-    [(0, 5), (5, 4), (9, 4), (13, 4), (17, 1), (18, 1), (19, 1)];
+pub const SHELVES: [(usize, usize); 8] =
+    [(0, 5), (5, 4), (9, 4), (13, 4), (17, 5), (22, 1), (23, 1), (24, 1)];
 /// As armas e os três atributos.
 pub const INVENTORY_ROWS: usize = RACK.len() + 3;
 
@@ -143,7 +149,8 @@ impl Screen {
             Screen::Title => title_items(has_save).len(),
             Screen::Saves => storage::SAVES,
             Screen::ConfirmErase => CONFIRM_ITEMS.len(),
-            Screen::ClassSelect | Screen::Starter | Screen::Boon(_) => 3,
+            Screen::ClassSelect => ClassId::ALL.len(),
+            Screen::Starter | Screen::Boon(_) => 3,
             Screen::Door(_) => DOOR_ITEMS.len(),
             Screen::Backpack=>1, Screen::ConfirmPieces=>2,
             Screen::Inventory => INVENTORY_ROWS,

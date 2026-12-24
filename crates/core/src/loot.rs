@@ -2,8 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::blades::{boss_index, rarity_of};
-use crate::data::SwordId;
+use crate::blades::{boss_index, pick_blade, rarity_of};
 use crate::data::{EnemyKind, GameData};
 use crate::gear::{AffixDef, AffixKind, EffectDef, Gear, GearId, Slot};
 use crate::lands::Realm;
@@ -365,7 +364,10 @@ impl World {
 
     /// Dá ao jogador uma peça do baú, sem anunciar: quem a mostra é a tela do baú.
     pub fn grant(&mut self, item: Item, rarity: Rarity, lucky: bool) -> Reward {
-        let gear = self.roll_gear(item, rarity);
+        let gear = match item {
+            Item::Weapon(id) => self.roll_fallen(id, rarity),
+            _ => self.roll_gear(item, rarity),
+        };
         let piece = gear.id;
         let first = self.player.receive_gear(gear, false);
         Reward {
@@ -394,7 +396,7 @@ impl World {
         let rarity = promote(base, fortune, &mut self.luck);
         let item = draw_wear(Some(realm), &mut self.luck);
         rewards.push(self.grant(item, rarity, rarity != base));
-        let weapons: Vec<_> = SwordId::of(realm).filter(|id| !id.exclusive()).collect();
+        let weapons = self.droppable();
         // O bônus usa um sorteio próprio para não deslocar o próximo drop do mundo.
         let seed = self.luck.below(u32::MAX as usize) as u32;
         let mut bonus_rng = Rng::new(seed as u64);
@@ -411,7 +413,10 @@ impl World {
             let base = rarity_of(0.55, 0.12, rng);
             let rarity = promote(base, fortune, rng);
             let item = match rng.below(100) {
-                0..35 => Item::Weapon(weapons[rng.below(weapons.len())]),
+                0..35 => {
+                    let id = pick_blade(&self.data, self.player.class, &weapons, rng);
+                    Item::Weapon(id.expect("as do viajante caem em todo lugar"))
+                }
                 35..80 => draw_wear(Some(realm), rng),
                 _ => Item::Amulet(CharmKind::of(realm).nth(rng.below(3)).unwrap()),
             };
@@ -505,10 +510,10 @@ impl World {
             let weapon = self.boss_spoils(kind, fortune);
             let rewards = weapon.into_iter().chain(amulet).collect();
             self.treasure(kind, fortune, rewards, events);
-        } else if let Some(mut blade) = self.draw_blade(kind, realm) {
+        } else if let Some(mut blade) = self.draw_blade(kind) {
             blade.rarity = self.lucky_grade(blade.rarity, fortune, events);
             let aside = Vec2 { x: 0.0, y: -7.0 };
-            let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
+            let gear = self.roll_fallen(blade.id, blade.rarity);
             self.leave(Prize::Gear(gear), pos + aside, kind.elite());
         }
         let feast = if self.player.bonus.feast { FEAST } else { 0.0 };

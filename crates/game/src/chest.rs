@@ -269,7 +269,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
         draw_circle(px, py, 10.0, DARK);
         draw_circle(px, py, 9.0, Color { a: 0.2, ..color });
         draw_circle_lines(px, py, 10.0, 1.0, color);
-        hud::item_icon(sprites, reward.item, (px, py), 1.0);
+        let piece = app.session.as_ref().and_then(|s| s.world.player.gear_by(reward.piece));
+        let origin = piece.and_then(|g| g.origin);
+        hud::item_icon(sprites, (reward.item, origin), (px, py), 1.0);
         if !ready {
             continue;
         }

@@ -17,12 +17,24 @@ pub enum SwordKind {
     Greatsword,
     Rapier,
     Lance,
+    Daggers,
+    Bow,
+    Staff,
+    /// O bastão do Monge.
+    Pole,
+    Fists,
 }
 
 impl SwordKind {
     /// Se o bloqueio vale enquanto o botão está apertado. As outras aparam no instante certo.
     pub fn holds_guard(self) -> bool {
-        matches!(self, SwordKind::Greatsword | SwordKind::Lance)
+        use SwordKind::*;
+        matches!(self, Greatsword | Lance | Pole | Staff)
+    }
+
+    /// Se os golpes dela são disparos, e não cortes.
+    pub fn shoots(self) -> bool {
+        matches!(self, SwordKind::Bow | SwordKind::Staff)
     }
 }
 
@@ -46,13 +58,19 @@ pub enum SwordId {
     LinguaBifida,
     Mandibula,
     CaudaLonga,
+    /// As armas do viajante. Cada peça delas guarda o reino em que nasceu.
+    DuasIrmas,
+    FimDeTarde,
+    VelaDeOsso,
+    CaminhoLongo,
+    MaosVazias,
 }
 
 impl SwordId {
     /// As que o ferreiro oferece.
     pub const STARTERS: [SwordId; 3] = [SwordId::VentoRaso, SwordId::QuebraMuro, SwordId::Agulha];
 
-    pub const ALL: [SwordId; 17] = [
+    pub const ALL: [SwordId; 22] = [
         SwordId::VentoRaso,
         SwordId::QuebraMuro,
         SwordId::Agulha,
@@ -70,13 +88,28 @@ impl SwordId {
         SwordId::LinguaBifida,
         SwordId::Mandibula,
         SwordId::CaudaLonga,
+        SwordId::DuasIrmas,
+        SwordId::FimDeTarde,
+        SwordId::VelaDeOsso,
+        SwordId::CaminhoLongo,
+        SwordId::MaosVazias,
     ];
 
-    /// O reino de onde ela cai. As do ferreiro e as das missões não são de nenhum.
+    /// Se é uma das armas do viajante, que caem em todos os mundos e valem o reino onde nasceram.
+    pub fn traveler(self) -> bool {
+        use SwordId::*;
+        matches!(
+            self,
+            DuasIrmas | FimDeTarde | VelaDeOsso | CaminhoLongo | MaosVazias
+        )
+    }
+
+    /// O reino de onde ela cai. As do ferreiro, as das missões e as do viajante não são de nenhum.
     pub fn realm(self) -> Option<Realm> {
         use SwordId::*;
         match self {
             VentoRaso | QuebraMuro | Agulha | LuaPartida | EspinhoDaRainha => None,
+            DuasIrmas | FimDeTarde | VelaDeOsso | CaminhoLongo | MaosVazias => None,
             Juramento | FioDaForja | Aticador | LancaDoPortao => Some(Realm::Forge),
             UltimaGota | Podadeira | FerraoRubro | HasteCarmesim => Some(Realm::Blood),
             Presa | LinguaBifida | Mandibula | CaudaLonga => Some(Realm::Venom),
@@ -100,10 +133,46 @@ pub enum ClassId {
     Ronin,
     Knight,
     Berserker,
+    Assassin,
+    Archer,
+    Mage,
+    Monk,
 }
 
 impl ClassId {
-    pub const ALL: [ClassId; 3] = [ClassId::Ronin, ClassId::Knight, ClassId::Berserker];
+    pub const ALL: [ClassId; 7] = [
+        ClassId::Ronin,
+        ClassId::Knight,
+        ClassId::Berserker,
+        ClassId::Assassin,
+        ClassId::Archer,
+        ClassId::Mage,
+        ClassId::Monk,
+    ];
+
+    /// As três armas que o ferreiro oferece. A primeira das classes novas é a da classe.
+    pub fn starters(self) -> [SwordId; 3] {
+        use SwordId::*;
+        match self {
+            ClassId::Ronin | ClassId::Knight | ClassId::Berserker => SwordId::STARTERS,
+            ClassId::Assassin => [DuasIrmas, Agulha, VentoRaso],
+            ClassId::Archer => [FimDeTarde, Agulha, VentoRaso],
+            ClassId::Mage => [VelaDeOsso, VentoRaso, QuebraMuro],
+            ClassId::Monk => [MaosVazias, CaminhoLongo, QuebraMuro],
+        }
+    }
+
+    /// As famílias dessas três, na mesma ordem. Metade das armas que caem é de uma delas.
+    pub fn kinds(self) -> [SwordKind; 3] {
+        use SwordKind::*;
+        match self {
+            ClassId::Ronin | ClassId::Knight | ClassId::Berserker => [Katana, Greatsword, Rapier],
+            ClassId::Assassin => [Daggers, Rapier, Katana],
+            ClassId::Archer => [Bow, Rapier, Katana],
+            ClassId::Mage => [Staff, Katana, Greatsword],
+            ClassId::Monk => [Fists, Pole, Greatsword],
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]

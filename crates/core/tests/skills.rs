@@ -240,9 +240,18 @@ fn a_modifier_lives_in_one_skill() {
 #[test]
 fn modifiers_fit_only_their_skills() {
     let forms: [(ModId, &[SkillId]); 3] = [
-        (Leque, &[Risco, LaminaRubra, Crescente]),
-        (Retorno, &[Risco, LaminaRubra, MareRubra]),
-        (Pavio, &[Roda, Badalada, Desafio, Machadada]),
+        (
+            Leque,
+            &[Risco, LaminaRubra, Crescente, Kunai, TiroRecuado, BolaDeFogo, PalmaDeVento],
+        ),
+        (
+            Retorno,
+            &[Risco, LaminaRubra, MareRubra, Kunai, TiroRecuado, PalmaDeVento],
+        ),
+        (
+            Pavio,
+            &[Roda, Badalada, Desafio, Machadada, ChuvaDeFlechas, PrisaoDeGelo],
+        ),
     ];
     for skill in SkillId::ALL {
         let mut w = with_skill(skill);

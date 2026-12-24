@@ -12,6 +12,7 @@ use laminas_core::world::World;
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::art;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
 use crate::hud::{
@@ -407,7 +408,7 @@ fn tile(sprites: &Sprites, r: Rect, gear: &Gear) {
     );
     outline(r, -0.5, 1.4, c);
     let middle = r.center();
-    hud::item_icon(sprites, gear.item, (middle.x, middle.y), 1.0);
+    hud::item_icon(sprites, (gear.item, gear.origin), (middle.x, middle.y), 1.0);
 }
 
 /// O desenho apagado de um lugar vazio.
@@ -495,7 +496,7 @@ fn figure(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
     draw_circle(80.0, 62.0, 30.0, Color { a: 0.35, ..EMPTY });
     draw_circle(80.0, 62.0, 22.0, Color { a: 0.35, ..EMPTY });
     draw_ellipse(80.0, 87.0, 20.0, 5.0, 0.0, Color { a: 0.5, ..DARK });
-    let frame = p.class as u32 * 48 + app.clock / 16 % 4;
+    let frame = art::player_row(p.class) * 48 + app.clock / 16 % 4;
     let look = Look {
         scale: 3.0,
         ..Look::default()

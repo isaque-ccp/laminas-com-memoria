@@ -24,6 +24,7 @@ use laminas_core::world::{Echo, MATRON_CUP};
 use macroquad::prelude::*;
 
 use crate::app::App;
+use crate::art;
 use crate::atlas::Atlas;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner, fit};
@@ -1241,7 +1242,7 @@ impl Canvas {
         {
             (view, flip_x) = dodges::spin(*t);
         }
-        let row = (player.class as u32 * 3 + view) * PLAYER_ROW;
+        let row = (art::player_row(player.class) * 3 + view) * PLAYER_ROW;
         let (x, mut y) = (player.pos.x - 16.0, player.pos.y - 24.0 - lift(player));
         let mut look = Look {
             flip_x,
@@ -1316,6 +1317,18 @@ impl Canvas {
                 WaveKind::Returned => {
                     let id = session.world.player.sword().unwrap_or(SwordId::LuaPartida);
                     self.crescent(wave.pos, wave.dir, ahead, id, WHITE);
+                    continue;
+                }
+                // Provisórios até a tarefa 8 desenhar a flecha e o orbe.
+                WaveKind::Arrow => {
+                    let (from, to) = (wave.pos - wave.dir * 9.0, wave.pos);
+                    draw_line(from.x, from.y - 5.0, to.x, to.y - 5.0, 1.5, PALE);
+                    continue;
+                }
+                WaveKind::Orb => {
+                    let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
+                    draw_circle(x, y, 4.5, aura::VIOLET);
+                    draw_circle(x, y, 2.0, PALE);
                     continue;
                 }
                 WaveKind::Shard => {
@@ -1432,7 +1445,7 @@ impl Canvas {
             ..Look::default()
         };
         let (x, y) = (at.x - half - dir.x * 14.0, at.y - half - dir.y * 14.0);
-        self.sprite(Sheet::Slash, row as u32 * SLASH_ROW + 2, x, y, look);
+        self.sprite(Sheet::Slash, art::trail_row(row) * SLASH_ROW + 2, x, y, look);
     }
 
     /// Cinco cortes que fecham a volta toda.
@@ -1530,7 +1543,7 @@ impl Canvas {
         };
         self.sprite(
             Sheet::Swords,
-            id as u32,
+            art::sword_frame(id, player.realm_of(id)),
             center.x - 20.0,
             center.y - 8.0,
             look,
@@ -1544,9 +1557,18 @@ impl Canvas {
         if !(0.0..1.7).contains(&cut) || cut == 0.0 {
             return;
         }
+        // Um disparo não deixa rastro de corte.
+        if attack.kind.shoots() && !matches!(attack.mv, Move::Skill(_) | Move::Finisher) {
+            return;
+        }
         if let Move::Skill(skill) = attack.mv {
             match skill {
-                SkillId::Risco | SkillId::LaminaRubra => return,
+                SkillId::Risco
+                | SkillId::LaminaRubra
+                | SkillId::Kunai
+                | SkillId::TiroRecuado
+                | SkillId::BolaDeFogo
+                | SkillId::PalmaDeVento => return,
                 SkillId::Roda | SkillId::Badalada | SkillId::Desafio | SkillId::Machadada => {
                     // Com o Pavio, o golpe só aparece quando a marca sai.
                     if attack.cast.form() != Some(ModId::Pavio) {
@@ -1567,10 +1589,10 @@ impl Canvas {
             ..Look::default()
         };
         let trail = match (attack.mv, player.sword()) {
-            (Move::Skill(id), _) => id.sword().unwrap_or(attack.sword) as u32,
+            (Move::Skill(id), _) => art::trail_row(id.sword().unwrap_or(attack.sword)),
             _ if attack.gift == Gift::FullMoon => SwordId::LuaPartida as u32,
             _ if attack.crit && attack.gift != Gift::Blood => CRIT_TRAIL,
-            (_, Some(id)) => id as u32,
+            (_, Some(id)) => art::trail_row(id),
             (_, None) => return,
         };
         let sweep = trail * SLASH_ROW + ((cut * 3.6) as u32).min(SLASH_ROW - 1);

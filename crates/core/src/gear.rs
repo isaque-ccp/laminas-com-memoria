@@ -1,5 +1,7 @@
 //! A peça de equipamento: status sorteados e limitados pela raridade.
 
+use std::sync::LazyLock;
+
 use serde::{Deserialize, Serialize};
 
 use crate::blades::EDGE;
@@ -179,6 +181,13 @@ pub type GearId = u32;
 /// limite, para o jogo nunca gravar o que depois recusa.
 pub const MAX_AFFIX_VALUE: u32 = 100;
 
+/// Os multiplicadores de `origins.ron`, na ordem de `Realm::ALL`.
+static ORIGINS: LazyLock<[f32; 3]> = LazyLock::new(|| {
+    let text = include_str!("../../../data/origins.ron");
+    let (forge, blood, venom) = ron::from_str(text).expect("origins.ron faz parte do programa");
+    [forge, blood, venom]
+});
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gear {
     pub id: GearId,
@@ -187,6 +196,9 @@ pub struct Gear {
     pub affixes: Vec<Affix>,
     pub effect: Option<Effect>,
     pub favorite: bool,
+    /// O reino em que a peça nasceu. Só as armas do viajante têm; sem ele, a força é a do ferreiro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Realm>,
 }
 
 impl Rarity {
@@ -211,6 +223,7 @@ impl Gear {
             affixes: Vec::new(),
             effect: None,
             favorite: false,
+            origin: None,
         }
     }
 
@@ -278,13 +291,20 @@ impl Gear {
         }
     }
 
+    /// Quanto a peça multiplica o dano da arma, contando o reino em que nasceu e o grau. É o que
+    /// decide qual de duas peças da mesma arma é a melhor.
+    pub fn strength(&self) -> f32 {
+        let origin = self.origin.map_or(1.0, |realm| ORIGINS[realm as usize]);
+        origin * EDGE[self.rarity as usize]
+    }
+
     /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma. `worn` é o dano do que
     /// se veste: ele se soma ao Fio, então pesa em quanto o Fio rende.
     pub fn pace(&self, data: &GameData, worn: f32) -> f32 {
         self.sword().map_or(0.0, |id| {
             let sword = data.sword(id);
             let edge = 1.0 + worn + self.value(AffixKind::Edge) as f32 / 100.0;
-            sword.base / sword.light_s * EDGE[self.rarity as usize] * edge
+            sword.base / sword.light_s * self.strength() * edge
         })
     }
 }

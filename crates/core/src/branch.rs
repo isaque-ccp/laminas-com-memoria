@@ -39,6 +39,13 @@ impl Branch {
             (SwordKind::Rapier, 2) => Branch::Triple,
             (SwordKind::Lance, 1) => Branch::Sweep,
             (SwordKind::Lance, 2) => Branch::Skewer,
+            // Os golpes mais parecidos de hoje, até a tarefa 3. Arco e cajado dão o pesado comum até a 4.
+            (SwordKind::Daggers, 1) => Branch::Leap,
+            (SwordKind::Daggers, 2) => Branch::Spin,
+            (SwordKind::Pole, 1) => Branch::Leap,
+            (SwordKind::Pole, 2) => Branch::Sweep,
+            (SwordKind::Fists, 1) => Branch::Shoulder,
+            (SwordKind::Fists, 2) => Branch::Triple,
             _ => return None,
         })
     }

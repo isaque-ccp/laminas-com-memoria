@@ -82,7 +82,8 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
 }
 
 /// Vai até a peça que interessa e a pega: arma nova ou de grau maior, e amuleto melhor que o seu.
-fn plunder(w: &World) -> Option<Input> {
+/// Devolve também qual, para o robô poder desistir dela como desiste de um inimigo.
+fn plunder(w: &World, given_up: &[u32]) -> Option<(u32, Input)> {
     let wanted = |drop: &&Drop| match &drop.prize {
         Prize::Orb => false,
         Prize::Gear(gear) => match gear.item {
@@ -95,11 +96,12 @@ fn plunder(w: &World) -> Option<Input> {
     };
     let from = w.player.pos;
     let pieces = w.drops.iter().filter(wanted);
+    let pieces = pieces.filter(|d| !given_up.contains(&d.id));
     let near = pieces
         .filter(|d| w.map.reachable(from, d.pos))
         .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))?;
     let close = (near.pos - from).length() < 20.0;
-    Some(match w.focus() {
+    let input = match w.focus() {
         // Com duas peças juntas, um toque leva a da frente e o próximo, a outra.
         Some(Focus::Drop(_)) if close => INTERACT,
         // No mesmo bloco, o caminho já acabou: chega mais perto em linha reta.
@@ -108,7 +110,8 @@ fn plunder(w: &World) -> Option<Input> {
             ..NONE
         },
         _ => walk(w, near.pos),
-    })
+    };
+    Some((near.id, input))
 }
 
 /// Quem está distraído ignora um terço dos avisos.
@@ -291,13 +294,13 @@ struct Journey {
 }
 
 /// Põe na mão a arma que mais machuca por segundo, como faria quem lê o inventário. Fica com as
-/// curtas, que é como o robô sabe lutar.
+/// curtas, que é como o robô sabe lutar. As do viajante ficam na mochila: ele ainda não as joga.
 fn arm(w: &mut World) {
     let force = |id: SwordId| {
         let sword = w.data.sword(id);
         sword.base / sword.light_s * w.player.edge(id)
     };
-    let short = |id: &SwordId| w.data.sword(*id).kind != SwordKind::Greatsword;
+    let short = |id: &SwordId| w.data.sword(*id).kind != SwordKind::Greatsword && !id.traveler();
     let mine = w.player.owned.iter().copied().filter(short);
     let best = mine.max_by(|a, b| force(*a).total_cmp(&force(*b)));
     if let Some(id) = best {
@@ -393,6 +396,8 @@ fn play(
     // sem sair dele, esquece esse inimigo por vinte.
     let (mut stood, mut since) = (Vec2::ZERO, 0);
     let (mut shunned, mut shuns_until) = (None, 0);
+    // O mesmo com uma peça atrás de uma quina, em que o corpo para.
+    let (mut chased, mut given_up) = (None, Vec::new());
     // E um do outro lado de uma parede o faz andar de um lado a outro sem nunca acertar.
     let mut hit_at = 0;
     // Quem está caçando, para não ir e voltar entre dois à mesma distância.
@@ -416,6 +421,7 @@ fn play(
         }
         if step - since > 600 || step - hit_at > 30 * 60 {
             shunned = threat(&w, None).map(|e| e.id).or(prey);
+            given_up.extend(chased.take());
             (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
         }
         // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
@@ -437,7 +443,10 @@ fn play(
             input
         } else if let Some(foe) = threat(&w, shunned) {
             fight(&w, foe, distracted)
-        } else if let Some(input) = plunder(&w).filter(|_| !w.arena_locked) {
+        } else if let Some((piece, input)) =
+            plunder(&w, &given_up).filter(|_| !w.arena_locked)
+        {
+            chased = Some(piece);
             input
         } else {
             let place = if resting && !w.arena_locked {
@@ -643,12 +652,13 @@ fn four_builds_per_class_finish_the_game() {
                 ClassId::Ronin => SwordId::VentoRaso,
                 ClassId::Knight => SwordId::QuebraMuro,
                 ClassId::Berserker => SwordId::Agulha,
+                _ => unreachable!("não há montagem das classes novas"),
             };
             let run = std::thread::spawn(move || play(plan.class, starter, 3, false, Some(plan)));
             (plan, run)
         })
         .collect();
-    for class in ClassId::ALL {
+    for class in PLAYED {
         assert_eq!(PLANS.iter().filter(|p| p.class == class).count(), 4);
     }
     for (plan, run) in runs {

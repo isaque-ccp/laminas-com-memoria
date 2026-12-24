@@ -17,6 +17,7 @@ use laminas_core::soul::{FULL_MOON, MAX_DROPS, MAX_ROSES, MAX_WIND, charge_level
 use laminas_core::world::World;
 use macroquad::prelude::*;
 
+use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::Font;
@@ -164,13 +165,13 @@ const SKILL_KEYS: [&str; 3] = ["L", "U", "O"];
 
 /// O ícone de uma skill, com o centro em `at`. Com `scale` 1 ele tem 16 pixels.
 pub fn skill_icon(sprites: &Sprites, id: SkillId, at: (f32, f32), scale: f32, tint: Color) {
-    build_icon(sprites, id as u32, at, scale, tint);
+    build_icon(sprites, art::skill_frame(id), at, scale, tint);
 }
 
 /// O ícone de um modificador. Na folha, eles vêm depois das skills.
 #[allow(dead_code)]
 pub fn mod_icon(sprites: &Sprites, id: ModId, at: (f32, f32), scale: f32, tint: Color) {
-    build_icon(sprites, SkillId::ALL.len() as u32 + id as u32, at, scale, tint);
+    build_icon(sprites, art::mod_frame(id), at, scale, tint);
 }
 
 fn build_icon(sprites: &Sprites, frame: u32, (x, y): (f32, f32), scale: f32, tint: Color) {
@@ -197,10 +198,16 @@ pub fn wear_frame(slot: Slot, family: Family) -> u32 {
     slot as u32 * 4 + family as u32
 }
 
-/// O ícone de qualquer peça no mesmo tamanho aparente. Em `scale` 1, cabe em uns 20 pixels.
-pub fn item_icon(sprites: &Sprites, item: Item, (x, y): (f32, f32), scale: f32) {
+/// O ícone de qualquer peça no mesmo tamanho aparente. Em `scale` 1, cabe em uns 20 pixels. `origin`
+/// é o reino em que a peça nasceu.
+pub fn item_icon(
+    sprites: &Sprites,
+    (item, origin): (Item, Option<Realm>),
+    (x, y): (f32, f32),
+    scale: f32,
+) {
     match item {
-        Item::Weapon(id) => sword_icon(sprites, id as u32, x, y, 0.62 * scale),
+        Item::Weapon(id) => sword_icon(sprites, art::sword_frame(id, origin), x, y, 0.62 * scale),
         Item::Amulet(kind) => charm_icon(sprites, kind, (x, y), 1.2 * scale, WHITE),
         Item::Wear(slot, family) => {
             let look = Look {
@@ -301,7 +308,7 @@ fn vitals(player: &Player, clock: u32, font: &Font, sprites: &Sprites) {
     let frame = (clock / 15 % 4) as f32;
     let source = Rect::new(
         frame * 64.0 + 10.0,
-        player.class as u32 as f32 * 192.0 + 4.0,
+        art::player_row(player.class) as f32 * 192.0 + 4.0,
         44.0,
         44.0,
     );
@@ -397,7 +404,8 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
         };
         sprites.frame(style, Rect::new(x, top, 26.0, 26.0), WHITE);
         if let Some(id) = slot {
-            sword_icon(sprites, *id as u32, x + 13.0, top + 13.0, 0.75);
+            let frame = art::sword_frame(*id, player.realm_of(*id));
+            sword_icon(sprites, frame, x + 13.0, top + 13.0, 0.75);
         }
     }
     // As três joias sobem na vertical, acompanhando a altura dos espaços das espadas.
@@ -557,7 +565,7 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             let most = foes.map(|e| e.stitches).max().unwrap_or(0);
             row(most, MAX_STITCHES, aura::NEEDLE);
         }
-        id if id.realm() == Some(Realm::Venom) => {
+        id if player.realm_of(id) == Some(Realm::Venom) => {
             let near = |p| laminas_core::math::Vec2::length(p - player.pos) < 160.0;
             let foes = world.enemies.iter().filter(|e| near(e.pos));
             let most = foes.map(|e| e.doses).max().unwrap_or(0);
@@ -584,8 +592,10 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             );
             bar(19.0, y - 2.5, 40.0, 5.0, part, ORANGE);
         }
-        id if id.realm() == Some(Realm::Blood) => row(u8::from(soul.thirsty()), 1, aura::BLOOD),
-        _ => {
+        id if player.realm_of(id) == Some(Realm::Blood) => {
+            row(u8::from(soul.thirsty()), 1, aura::BLOOD);
+        }
+        id if player.realm_of(id) == Some(Realm::Forge) => {
             // As da Forja mostram quanto fogo resta em quem está queimando por perto.
             let near = |p| laminas_core::math::Vec2::length(p - player.pos) < 160.0;
             let foes = world.enemies.iter().filter(|e| near(e.pos));
@@ -596,6 +606,8 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             aura::icon(sprites, aura::OATH, 11.0, y, 0.7, 0.0, alpha);
             bar(19.0, y - 2.5, 40.0, 5.0, part.min(1.0), ORANGE);
         }
+        // As do viajante sem reino ainda não guardam nada.
+        _ => {}
     }
 }
 

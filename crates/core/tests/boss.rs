@@ -276,7 +276,7 @@ fn masher(w: &World) -> Input {
 
 #[test]
 fn reading_the_warnings_wins_and_mashing_loses() {
-    let fights: Vec<_> = ClassId::ALL
+    let fights: Vec<_> = PLAYED
         .into_iter()
         .map(|class| {
             std::thread::spawn(move || {

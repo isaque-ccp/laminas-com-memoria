@@ -2,4 +2,8 @@
     (id: Ronin, name: "Ronin", base_hp: 100),
     (id: Knight, name: "Cavaleiro", base_hp: 125),
     (id: Berserker, name: "Berserker", base_hp: 110),
+    (id: Assassin, name: "Assassino", base_hp: 90),
+    (id: Archer, name: "Arqueiro", base_hp: 95),
+    (id: Mage, name: "Mago", base_hp: 85),
+    (id: Monk, name: "Monge", base_hp: 105),
 ]

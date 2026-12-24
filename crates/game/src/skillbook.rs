@@ -30,8 +30,14 @@ const OPENS: [u32; 3] = [1, 6, 14];
 /// Passos em que uma escolha aberta no meio do jogo não aceita E: o toque dado junto com um golpe
 /// não pode gastar uma escolha que não se desfaz.
 pub const GUARD: u32 = 30;
-/// Quantas skills ficam na fila de cima, a das classes.
-const CLASSED: usize = 6;
+/// Quantas skills são de classe. Vêm primeiro na grade, em duas filas.
+const CLASSED: usize = ClassId::ALL.len() * 2;
+/// Onde cada fila da grade começa e quantas casas tem: duas de classes e uma de armas.
+const ROWS: [(usize, usize); 3] = [
+    (0, CLASSED / 2),
+    (CLASSED / 2, CLASSED / 2),
+    (CLASSED, SkillId::ALL.len() - CLASSED),
+];
 const WHERE: &str = "Troque na vila, fogueira acesa ou porta de chefe";
 const ALLOWED: &str = "troca liberada";
 const NOT_YOURS: &str = "Você ainda não tem esta skill";
@@ -84,13 +90,13 @@ impl Skillbook {
 }
 
 /// As skills na ordem da grade: as da classe, as das outras e as das armas.
-pub fn order(class: ClassId) -> [SkillId; 14] {
+pub fn order(class: ClassId) -> [SkillId; SkillId::ALL.len()] {
     let classes = [class]
         .into_iter()
         .chain(ClassId::ALL.into_iter().filter(|&c| c != class));
     let mut all: Vec<SkillId> = classes.flat_map(SkillId::of_class).collect();
     all.extend(SkillId::ALL.into_iter().filter(|s| s.class().is_none()));
-    all.try_into().expect("são catorze skills")
+    all.try_into().expect("cada skill aparece uma vez")
 }
 
 fn list_of(names: &[&str]) -> String {
@@ -581,18 +587,19 @@ impl App {
                 _ => {}
             },
             Panel::Skills(at) => {
-                // Duas filas: as das classes e as das armas. Os lados dão a volta na fila.
-                let (from, len) = if at < CLASSED {
-                    (0, CLASSED)
-                } else {
-                    (CLASSED, 14 - CLASSED)
-                };
+                // Os lados dão a volta na fila, e as setas de cima e de baixo, nas filas.
+                let row = ROWS.iter().rposition(|(from, _)| *from <= at).unwrap_or(0);
+                let (from, len) = ROWS[row];
                 let col = at - from;
+                let jump = |row: usize| {
+                    let (from, len) = ROWS[row % ROWS.len()];
+                    Panel::Skills(from + col.min(len - 1))
+                };
                 match action {
                     Left => book.panel = Panel::Skills(from + (col + len - 1) % len),
                     Right => book.panel = Panel::Skills(from + (col + 1) % len),
-                    Up | Down if from == 0 => book.panel = Panel::Skills(CLASSED + col),
-                    Up | Down => book.panel = Panel::Skills(col.min(CLASSED - 1)),
+                    Up => book.panel = jump(row + ROWS.len() - 1),
+                    Down => book.panel = jump(row + 1),
                     Back => book.panel = Panel::Slots,
                     Confirm => {
                         let skill = order(world.player.class)[at];
@@ -767,23 +774,20 @@ fn slot_row(app: &App, font: &Font, sprites: &Sprites, world: &World, n: usize) 
 }
 
 fn tile_rect(at: usize) -> Rect {
-    let (col, y) = if at < CLASSED {
-        (at, 104.0)
-    } else {
-        (at - CLASSED, 137.0)
-    };
-    Rect::new(5.0 + col as f32 * 19.2, y, 18.0, 18.0)
+    let row = ROWS.iter().rposition(|(from, _)| *from <= at).unwrap_or(0);
+    let y = [101.0, 119.0, 147.0][row];
+    Rect::new(5.0 + (at - ROWS[row].0) as f32 * 19.2, y, 17.0, 17.0)
 }
 
-/// As catorze skills, com as que faltam apagadas.
+/// Todas as skills, com as que faltam apagadas.
 fn grid(app: &App, font: &Font, sprites: &Sprites, world: &World) {
     let p = &world.player;
     let all = order(p.class);
-    font.draw("Das classes", 5.0, 92.0, FADED);
-    font.draw("Das armas", 5.0, 125.0, FADED);
+    font.draw("Das classes", 5.0, 90.0, FADED);
+    font.draw("Das armas", 5.0, 136.0, FADED);
     let have = all.iter().filter(|&&s| p.knows(s)).count();
     let count = format!("{have} de {}", all.len());
-    font.draw(&count, 156.0 - font.width(&count) as f32, 92.0, SKY);
+    font.draw(&count, 156.0 - font.width(&count) as f32, 90.0, SKY);
     for (at, &skill) in all.iter().enumerate() {
         let r = tile_rect(at);
         let known = p.knows(skill);
@@ -1108,6 +1112,7 @@ fn new_mod(app: &App, font: &Font, sprites: &Sprites, world: &World) {
         font.draw("Ele fica guardado para quando aceitar", 16.0, 146.0, FADED);
     } else {
         font.draw("Serve em:", 16.0, 141.0, FADED);
+        // Até a tarefa 9, só os que cabem na linha.
         for (n, &skill) in fit.iter().take(14).enumerate() {
             let x = 72.0 + n as f32 * 17.0;
             skill_icon(sprites, skill, (x, 146.5), 1.0, WHITE);
@@ -1169,6 +1174,7 @@ pub fn sample(world: &mut World) {
         ClassId::Ronin => SkillId::Risco,
         ClassId::Berserker => SkillId::LaminaRubra,
         ClassId::Knight => SkillId::Crescente,
+        other => SkillId::of_class(other)[0],
     };
     for (slot, skill) in [main, SkillId::MilPontos, class[0]].into_iter().enumerate() {
         world.player.put_skill(slot, Some(skill));
@@ -1551,7 +1557,7 @@ mod tests {
         assert!(!from(w, SkillId::Badalada).contains("depois de vencer"));
         assert_eq!(
             serves(&data, ModId::Pavio),
-            "Serve em Roda, Badalada, Desafio e Machadada."
+            "Serve em Roda, Badalada, Desafio, Machadada, Chuva de Flechas e Prisão de Gelo."
         );
     }
 

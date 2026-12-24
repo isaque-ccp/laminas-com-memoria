@@ -21,6 +21,14 @@ pub enum SkillId {
     Desafio,
     Machadada,
     LaminaRubra,
+    Kunai,
+    PassoSombrio,
+    ChuvaDeFlechas,
+    TiroRecuado,
+    BolaDeFogo,
+    PrisaoDeGelo,
+    PalmaDeVento,
+    CemPunhos,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -73,6 +81,10 @@ pub const LAMINA_RUBRA_RADIUS: f32 = 12.0;
 pub const LAMINA_RUBRA_SPEED: f32 = 3.5;
 pub const LAMINA_RUBRA_COST: f32 = 0.06;
 
+/// Os alcances provisórios das skills novas que cortam em volta.
+const CHUVA_RADIUS: f32 = 40.0;
+const PRISAO_RADIUS: f32 = 40.0;
+
 /// Quantas estocadas têm os Mil Pontos, e de quantos em quantos passos.
 const STABS: u32 = 8;
 const STAB_EVERY: u32 = 4;
@@ -101,7 +113,7 @@ pub const SERPENT_RADIUS: f32 = 7.0;
 pub const SERPENT_BITES: u8 = 3;
 
 impl SkillId {
-    pub const ALL: [SkillId; 14] = [
+    pub const ALL: [SkillId; 22] = [
         SkillId::PassoCortante,
         SkillId::Tremor,
         SkillId::MilPontos,
@@ -116,6 +128,14 @@ impl SkillId {
         SkillId::Desafio,
         SkillId::Machadada,
         SkillId::LaminaRubra,
+        SkillId::Kunai,
+        SkillId::PassoSombrio,
+        SkillId::ChuvaDeFlechas,
+        SkillId::TiroRecuado,
+        SkillId::BolaDeFogo,
+        SkillId::PrisaoDeGelo,
+        SkillId::PalmaDeVento,
+        SkillId::CemPunhos,
     ];
 
     pub fn of_class(class: ClassId) -> [SkillId; 2] {
@@ -123,6 +143,10 @@ impl SkillId {
             ClassId::Ronin => [Self::Roda, Self::Risco],
             ClassId::Knight => [Self::Badalada, Self::Desafio],
             ClassId::Berserker => [Self::Machadada, Self::LaminaRubra],
+            ClassId::Assassin => [Self::Kunai, Self::PassoSombrio],
+            ClassId::Archer => [Self::ChuvaDeFlechas, Self::TiroRecuado],
+            ClassId::Mage => [Self::BolaDeFogo, Self::PrisaoDeGelo],
+            ClassId::Monk => [Self::PalmaDeVento, Self::CemPunhos],
         }
     }
 
@@ -151,14 +175,21 @@ impl SkillId {
             SwordId::Presa | SwordId::LinguaBifida | SwordId::Mandibula | SwordId::CaudaLonga => {
                 SkillId::SerpenteViva
             }
+            SwordId::DuasIrmas => SkillId::Kunai,
+            SwordId::FimDeTarde => SkillId::TiroRecuado,
+            SwordId::VelaDeOsso => SkillId::BolaDeFogo,
+            SwordId::CaminhoLongo => SkillId::PalmaDeVento,
+            SwordId::MaosVazias => SkillId::CemPunhos,
         }
     }
 
     /// A arma que dá a cor a uma skill universal.
     pub fn sword(self) -> Option<SwordId> {
+        // Uma skill de classe tem a cor de quem a usa, mesmo que uma arma também a ensine.
+        let universal = self.class().is_none();
         SwordId::ALL
             .into_iter()
-            .find(|s| SkillId::taught_by(*s) == self)
+            .find(|s| universal && SkillId::taught_by(*s) == self)
     }
 
     pub(crate) fn total(self) -> u32 {
@@ -177,6 +208,12 @@ impl SkillId {
             // Um corte pesado, no tempo do pesado de um montante. Mais curto, o Berserker com Sangria
             // terminava a Akane depressa demais.
             Self::LaminaRubra => ticks(0.90),
+            // Até as tarefas 5 e 6, um corte ou um disparo simples.
+            Self::Kunai => ticks(0.35),
+            Self::PassoSombrio | Self::PalmaDeVento => ticks(0.45),
+            Self::TiroRecuado | Self::BolaDeFogo => ticks(0.50),
+            Self::PrisaoDeGelo => ticks(0.55),
+            Self::ChuvaDeFlechas | Self::CemPunhos => ticks(0.60),
         }
     }
 
@@ -252,6 +289,11 @@ impl SkillId {
             SkillId::MilPontos => Some(Shape::Thrust { reach: 36.0 }),
             Self::Roda => around(RODA_RADIUS),
             Self::Machadada => around(MACHADADA_RADIUS),
+            // Até as tarefas 5 e 6, um corte simples.
+            Self::PassoSombrio => Some(Shape::Thrust { reach: 26.0 }),
+            Self::ChuvaDeFlechas => around(CHUVA_RADIUS),
+            Self::PrisaoDeGelo => around(PRISAO_RADIUS),
+            Self::CemPunhos => Some(Shape::Thrust { reach: 30.0 }),
             Self::Badalada => Some(Shape::Arc {
                 reach: BADALADA_RADIUS,
                 cos: BADALADA_COS,
@@ -265,7 +307,11 @@ impl SkillId {
             | Self::MareRubra
             | Self::SerpenteViva
             | Self::Risco
-            | Self::LaminaRubra => None,
+            | Self::LaminaRubra
+            | Self::Kunai
+            | Self::TiroRecuado
+            | Self::BolaDeFogo
+            | Self::PalmaDeVento => None,
         }
     }
 }

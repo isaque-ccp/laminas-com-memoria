@@ -1,8 +1,8 @@
 //! Os covis: em cada mundo, três esconderijos com um campeão que guarda um baú. Descansar traz os
 //! dois de volta.
 
-use crate::blades::rarity_of;
-use crate::data::{EnemyKind, SwordId};
+use crate::blades::{pick_blade, rarity_of};
+use crate::data::EnemyKind;
 use crate::enemy::Enemy;
 use crate::lands::Place;
 use crate::loot::{CharmKind, Prize};
@@ -77,27 +77,19 @@ impl World {
         }
     }
 
-    /// Uma arma e um amuleto do reino deste mundo. Na Floresta, que não é de reino nenhum, a arma é
-    /// cópia de uma das que o jogador já conquistou.
+    /// Uma arma, um amuleto e uma peça do reino deste mundo. A arma é uma das que podem cair aqui.
     fn den_prizes(&mut self, at: Vec2, events: &mut Vec<Event>) {
         let fortune = self.fortune();
         let realm = self.place.realm();
-        let weapons: Vec<SwordId> = match realm {
-            Some(realm) => SwordId::of(realm).filter(|id| !id.exclusive()).collect(),
-            None => {
-                let mine = self.player.owned.iter().copied();
-                mine.filter(|id| id.realm().is_none()).collect()
-            }
-        };
+        let weapons = self.droppable();
         let charms: Vec<CharmKind> = match realm {
             Some(realm) => CharmKind::of(realm).collect(),
             None => CharmKind::ALL.to_vec(),
         };
-        if !weapons.is_empty() {
-            let id = weapons[self.luck.below(weapons.len())];
+        if let Some(id) = pick_blade(&self.data, self.player.class, &weapons, &mut self.luck) {
             let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
             let rarity = self.lucky_grade(rarity, fortune, events);
-            let gear = self.roll_gear(Item::Weapon(id), rarity);
+            let gear = self.roll_fallen(id, rarity);
             self.let_fall(Prize::Gear(gear), at + vec2(-9.0, 15.0));
         }
         let kind = charms[self.luck.below(charms.len())];
