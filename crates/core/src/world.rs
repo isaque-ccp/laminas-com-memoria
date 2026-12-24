@@ -800,6 +800,9 @@ impl World {
     pub fn step(&mut self, input: &Input) -> Vec<Event> {
         let mut events = Vec::new();
         self.steps += 1;
+        for enemy in &mut self.enemies {
+            enemy.ice = enemy.ice.saturating_sub(1);
+        }
         if self.steps.is_multiple_of(LOOK_EVERY) {
             self.seen.look(self.player.pos);
             if self.place.castle() && self.player.alive() {
@@ -943,7 +946,11 @@ impl World {
         if attack.mv == Move::Skill(SkillId::PassoSombrio) && attack.just_opened() {
             self.shadow_step(attack.aim, events);
         }
-        let dir = self.heading(&attack);
+        let dir = if attack.mv == Move::Skill(SkillId::CemPunhos) {
+            self.follow_fists(attack.aim)
+        } else {
+            self.heading(&attack)
+        };
         let sword = self.data.sword(attack.sword);
         let blow = blow_of(&attack, &self.player, sword, dir);
         if attack.just_opened() && attack.link == 1 {
@@ -1014,29 +1021,41 @@ impl World {
                 }),
             };
             let free = !enemy.airborne() && !attack.hit.contains(&enemy.id);
-            let walled = matches!(
-                attack.mv,
-                Move::Branch(Branch::Nova) | Move::Skill(SkillId::PassoSombrio)
-            ) && !self.map.clear(from, enemy.pos);
-            let Some(touch) = touch.filter(|_| free && !walled) else {
+            let visible = |t: &Touch| match attack.mv {
+                Move::Branch(Branch::Nova) | Move::Skill(SkillId::PassoSombrio) => {
+                    self.map.clear(from, enemy.pos)
+                }
+                Move::Skill(SkillId::PrisaoDeGelo | SkillId::CemPunhos) => {
+                    self.map.clear(from, t.at)
+                }
+                _ => true,
+            };
+            let Some(touch) = touch.filter(|t| free && visible(t)) else {
                 continue;
             };
             reached.push(enemy.id);
-            let mut radial;
+            let mut local;
             let around = matches!(
                 attack.mv,
                 Move::Skill(SkillId::Roda | SkillId::Machadada) | Move::Branch(Branch::Nova)
             );
             let blow = if around {
-                radial = blow.clone();
-                radial.dir = (touch.at - from).normalized();
-                &radial
+                local = blow.clone();
+                local.dir = (touch.at - from).normalized();
+                &local
+            } else if attack.mv == Move::Skill(SkillId::PrisaoDeGelo) && !enemy.elite() {
+                local = blow.clone();
+                local.posture = crate::combat::PostureHit::Points(0.0);
+                &local
             } else {
                 &blow
             };
             let Some(amount) = land(&mut self.player, enemy, def, (touch, blow), events) else {
                 continue;
             };
+            if attack.mv == Move::Skill(SkillId::PrisaoDeGelo) {
+                enemy.freeze();
+            }
             landed.push((enemy.id, amount));
             let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
             brand((realm, sword.id), enemy, blow, sword.light_s);
@@ -1228,7 +1247,7 @@ impl World {
         let mut bites = false;
         let mut brood = Vec::new();
         let young = self.enemies.iter().filter(|e| e.brood).count();
-        let busy = |e: &&Enemy| e.attacking();
+        let busy = |e: &&Enemy| !e.frozen() && e.attacking();
         let mut attackers = self.enemies.iter().filter(busy).count();
         let mut pouncing = self
             .enemies
@@ -1237,7 +1256,7 @@ impl World {
             .filter(|e| self.data.foe(e).circles)
             .count();
         for enemy in &mut self.enemies {
-            if enemy.hp <= 0.0 {
+            if enemy.hp <= 0.0 || enemy.frozen() {
                 continue;
             }
             let def = self.data.foe(enemy);

@@ -82,7 +82,13 @@ pub const LAMINA_RUBRA_SPEED: f32 = 3.5;
 pub const LAMINA_RUBRA_COST: f32 = 0.06;
 
 pub const CHUVA_RADIUS: f32 = 30.0;
-const PRISAO_RADIUS: f32 = 40.0;
+pub const PRISAO_RADIUS: f32 = 42.0;
+pub const FIREBALL_RADIUS: f32 = 28.0;
+pub const GUST_RANGE: f32 = 80.0;
+pub const FIST_REACH: f32 = 30.0;
+const FIST_WINDUP: u32 = 4;
+const FIST_EVERY: u32 = 5;
+const FIST_END: u32 = FIST_WINDUP + 10 * FIST_EVERY;
 
 /// Quantas estocadas têm os Mil Pontos, e de quantos em quantos passos.
 const STABS: u32 = 8;
@@ -207,18 +213,19 @@ impl SkillId {
             // Um corte pesado, no tempo do pesado de um montante. Mais curto, o Berserker com Sangria
             // terminava a Akane depressa demais.
             Self::LaminaRubra => ticks(0.90),
-            // Até as tarefas 5 e 6, um corte ou um disparo simples.
             Self::Kunai => ticks(0.35),
             Self::PassoSombrio | Self::PalmaDeVento => ticks(0.45),
             Self::TiroRecuado | Self::BolaDeFogo => ticks(0.50),
             Self::PrisaoDeGelo => ticks(0.55),
-            Self::ChuvaDeFlechas | Self::CemPunhos => ticks(0.60),
+            Self::ChuvaDeFlechas => ticks(0.60),
+            Self::CemPunhos => FIST_END + ticks(0.10),
         }
     }
 
     /// Passos em que a preparação e o corte terminam.
     pub(crate) fn marks(self) -> (u32, u32) {
         match self {
+            Self::CemPunhos => (FIST_WINDUP, FIST_END),
             SkillId::MilPontos => (STAB_WINDUP, STAB_WINDUP + STABS * STAB_EVERY),
             SkillId::PassoSombrio => (ticks(0.15), ticks(0.27)),
             // A Machadada salta na preparação e cai no primeiro passo do corte.
@@ -234,9 +241,12 @@ impl SkillId {
 
     /// Se neste passo do corte uma nova estocada começa e pode acertar os mesmos alvos.
     pub(crate) fn repeats(self, t: u32) -> bool {
-        self == SkillId::MilPontos
-            && t > STAB_WINDUP
-            && (t - STAB_WINDUP - 1).is_multiple_of(STAB_EVERY)
+        let (windup, every) = match self {
+            Self::MilPontos => (STAB_WINDUP, STAB_EVERY),
+            Self::CemPunhos => (FIST_WINDUP, FIST_EVERY),
+            _ => return false,
+        };
+        t > windup && (t - windup - 1).is_multiple_of(every)
     }
 
     /// Quanto o jogador salta na preparação, antes de cair batendo.
@@ -264,6 +274,8 @@ impl SkillId {
     pub(crate) fn push(self) -> f32 {
         match self {
             SkillId::MilPontos => 1.0,
+            Self::CemPunhos => 3.0,
+            Self::PalmaDeVento | Self::PrisaoDeGelo => 0.0,
             SkillId::SerpenteViva => 2.0,
             SkillId::Investida | SkillId::Desafio | SkillId::ChuvaDeFlechas => 0.0,
             SkillId::LaminaRubra => 12.0,
@@ -273,10 +285,11 @@ impl SkillId {
 
     pub(crate) fn posture(self, sword: &SwordDef) -> PostureHit {
         PostureHit::Points(match self {
-            SkillId::Tremor => SHAKE_POSTURE,
+            SkillId::Tremor | Self::PrisaoDeGelo => SHAKE_POSTURE,
             SkillId::Badalada => BADALADA_POSTURE,
             SkillId::Desafio => DESAFIO_POSTURE,
             SkillId::MilPontos => sword.posture,
+            Self::CemPunhos => sword.posture * 0.4,
             _ => sword.posture * 2.0,
         })
     }
@@ -293,7 +306,7 @@ impl SkillId {
             Self::PassoSombrio => Some(Shape::Thrust { reach: 26.0 }),
             Self::ChuvaDeFlechas => around(CHUVA_RADIUS),
             Self::PrisaoDeGelo => around(PRISAO_RADIUS),
-            Self::CemPunhos => Some(Shape::Thrust { reach: 30.0 }),
+            Self::CemPunhos => Some(Shape::Thrust { reach: FIST_REACH }),
             Self::Badalada => Some(Shape::Arc {
                 reach: BADALADA_RADIUS,
                 cos: BADALADA_COS,

@@ -148,6 +148,7 @@ pub struct Enemy {
     pub(crate) bleed: Option<Bleed>,
     /// Passos preso pelas raízes da Roseira.
     pub rooted: u32,
+    pub(crate) ice: u32,
     /// Se o que pinga é veneno, e não sangue.
     pub(crate) poisoned: bool,
     /// Chamado por outro inimigo. Não deixa nada ao cair.
@@ -228,6 +229,7 @@ impl Enemy {
             stitch_left: 0,
             bleed: None,
             rooted: 0,
+            ice: 0,
             poisoned: false,
             brood: false,
             den: None,
@@ -611,6 +613,17 @@ impl Enemy {
         hit.min_by(|a, b| far(a).total_cmp(&far(b))).map(ring)
     }
 
+    pub fn frozen(&self) -> bool {
+        self.ice > 0
+    }
+
+    pub(crate) fn freeze(&mut self) {
+        if !self.elite() && !self.frozen() {
+            self.ice = ticks(1.5);
+            self.push = Push::default();
+        }
+    }
+
     pub fn stunned(&self) -> bool {
         matches!(self.state, EnemyState::Stunned { .. })
     }
@@ -657,6 +670,9 @@ impl Enemy {
     }
 
     pub(crate) fn shift(&mut self, def: &EnemyDef, map: &Map, delta: Vec2) {
+        if self.frozen() {
+            return;
+        }
         self.pos = map.slide(self.pos, vec2(def.size - 1.0, def.size - 2.0), delta);
     }
 

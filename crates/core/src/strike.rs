@@ -213,7 +213,9 @@ pub(crate) fn strike(
     }
     let amount = blow.modified_hit(enemy)?;
     enemy.hp -= amount as f32;
-    enemy.push = Push::new(blow.dir, blow.push);
+    if !enemy.frozen() {
+        enemy.push = Push::new(blow.dir, blow.push);
+    }
     if !enemy.hit_by.contains(&blow.sword) {
         enemy.hit_by.push(blow.sword);
     }

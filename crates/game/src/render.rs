@@ -1340,7 +1340,7 @@ impl Canvas {
                     serpent::living(wave.pos, wave.dir, session.clock, &self.sprites);
                     continue;
                 }
-                WaveKind::Tide => {
+                WaveKind::Tide | WaveKind::Gust => {
                     aura::tide(wave.pos, wave.dir, session.clock);
                     continue;
                 }

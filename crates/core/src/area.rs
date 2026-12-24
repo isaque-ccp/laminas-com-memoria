@@ -2,8 +2,8 @@
 //! da marca no chão.
 
 use crate::math::Vec2;
-use crate::player::PLAYER_HALF;
-use crate::skill::{DESAFIO_PULL_RADIUS, DESAFIO_SPOT, MACHADADA_RADIUS, SkillId};
+use crate::player::{PLAYER_HALF, PLAYER_RADIUS};
+use crate::skill::{DESAFIO_PULL_RADIUS, DESAFIO_SPOT, FIST_REACH, MACHADADA_RADIUS, SkillId};
 use crate::world::{Event, World};
 
 impl World {
@@ -50,5 +50,26 @@ impl World {
                 });
             }
         }
+    }
+
+    pub(crate) fn follow_fists(&mut self, aim: Vec2) -> Vec2 {
+        let Some(id) = self.aimed(FIST_REACH + 12.0) else {
+            return aim;
+        };
+        let from = self.player.pos;
+        let target = self.enemies.iter().find(|e| e.id == id).unwrap();
+        let dir = (target.pos - from).normalized();
+        let next = self.map.slide(from, PLAYER_HALF, dir);
+        let blocked = self.enemies.iter().any(|e| {
+            let gap = (e.pos - next).length();
+            e.hp > 0.0
+                && !e.airborne()
+                && gap < self.data.foe(e).size + PLAYER_RADIUS
+                && gap < (e.pos - from).length()
+        });
+        if !blocked {
+            self.player.pos = next;
+        }
+        dir
     }
 }

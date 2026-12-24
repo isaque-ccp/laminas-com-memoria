@@ -1,14 +1,16 @@
 //! O que as técnicas deixam no mundo: cortes que voam, o muro, o fio e quem é arrastado.
 
 use crate::combat::{Push, Shape};
-use crate::data::SwordId;
-use crate::enemy::{EnemyState, EntityId};
+use crate::data::{EnemyDef, SwordId};
+use crate::enemy::{Enemy, EnemyState, EntityId};
+use crate::map::Map;
 use crate::math::{Vec2, ticks};
 use crate::modifier::ModId;
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
 use crate::ranged::Shaft;
 use crate::strike::{Blow, land, strike, wound};
 use crate::skill::{
+    FIREBALL_RADIUS, GUST_RANGE,
     LAMINA_RUBRA_RADIUS, LAMINA_RUBRA_RANGE, LAMINA_RUBRA_SPEED, RISCO_RADIUS, RISCO_RANGE,
     RISCO_SPEED, SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, SkillId, TIDE_DEPTH,
     TIDE_DRINK, TIDE_HALF, TIDE_MOST, TIDE_RANGE, TIDE_SPEED, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
@@ -36,7 +38,9 @@ pub(crate) const KUNAI_RADIUS: f32 = 2.0;
 const ARROW_RANGE: f32 = 150.0;
 const ARROW_SPEED: f32 = 6.0;
 pub(crate) const ARROW_RADIUS: f32 = 4.0;
-const ORB_RANGE: f32 = 120.0;
+const FIREBALL_RANGE: f32 = 140.0;
+const GUST_PUSH: f32 = 48.0;
+const GUST_SPEED: f32 = 4.0;
 pub(crate) const ORB_SPEED: f32 = 3.0;
 pub(crate) const ORB_RADIUS: f32 = 6.0;
 
@@ -81,6 +85,7 @@ pub enum WaveKind {
     Returned,
     /// A Maré Rubra, larga e que cura.
     Tide,
+    Gust,
     /// A Presa viva, que procura quem morder.
     Serpent,
     Kunai,
@@ -141,6 +146,14 @@ impl Wave {
         self.hit.clear();
     }
 
+    pub fn fireball(&self) -> bool {
+        self.kind == WaveKind::Orb && self.shaft.is_none()
+    }
+
+    pub fn returning(&self) -> bool {
+        self.returning
+    }
+
     /// O modificador de efeito que foi com este disparo.
     pub fn effect(&self) -> Option<ModId> {
         self.blow.mods.effect()
@@ -150,7 +163,7 @@ impl Wave {
     fn touches(&self, at: Vec2, size: f32) -> bool {
         let to = at - self.pos;
         let radius = match self.kind {
-            WaveKind::Tide => {
+            WaveKind::Tide | WaveKind::Gust => {
                 let ahead = to.dot(self.dir);
                 let aside = (to - self.dir * ahead).length();
                 return ahead.abs() <= TIDE_DEPTH + size && aside <= TIDE_HALF + size;
@@ -167,10 +180,40 @@ impl Wave {
         to.length() <= radius + size
     }
 
+    fn gust(
+        &self,
+        enemy: &mut Enemy,
+        def: &EnemyDef,
+        map: &Map,
+        hand: Vec2,
+        blow: &Blow,
+        events: &mut Vec<Event>,
+    ) -> Option<i32> {
+        if enemy.elite() || enemy.frozen() || enemy.hp <= 0.0 {
+            return None;
+        }
+        let delta = if self.returning {
+            let to = hand - enemy.pos;
+            to.normalized() * to.length().min(GUST_PUSH)
+        } else {
+            blow.dir * GUST_PUSH
+        };
+        let goal = enemy.pos + delta;
+        enemy.shift(def, map, delta);
+        if (goal - enemy.pos).length() <= SMASH_GAP {
+            return None;
+        }
+        let power = blow.damage.mv * SMASH_SHARE * blow.mods.form_power();
+        let mut smash = blow.offshoot(power, SMASH_POSTURE, 0.0, blow.dir);
+        // O Leque já marcou o alvo e o efeito já foi aplicado pela rajada.
+        smash.mods = Default::default();
+        smash_wall(enemy, def, &smash, events)
+    }
+
     /// Se passa por cima de uma poça de raio `radius` em `at`.
     pub(crate) fn washes(&self, at: Vec2, radius: f32) -> bool {
         match self.kind {
-            WaveKind::Tide => self.touches(at, radius),
+            WaveKind::Tide | WaveKind::Gust => self.touches(at, radius),
             _ => (self.pos - at).length() < radius,
         }
     }
@@ -212,9 +255,8 @@ impl World {
             Move::Skill(SkillId::TiroRecuado) => {
                 self.launch(WaveKind::Arrow, ARROW_RANGE, blow);
             }
-            Move::Skill(SkillId::BolaDeFogo | SkillId::PalmaDeVento) => {
-                self.launch(WaveKind::Orb, ORB_RANGE, blow);
-            }
+            Move::Skill(SkillId::BolaDeFogo) => self.launch(WaveKind::Orb, FIREBALL_RANGE, blow),
+            Move::Skill(SkillId::PalmaDeVento) => self.launch(WaveKind::Gust, GUST_RANGE, blow),
             Move::Light(_) | Move::Heavy | Move::Branch(_) | Move::Transition
                 if self.data.sword(blow.sword).kind.shoots() =>
             {
@@ -250,6 +292,7 @@ impl World {
                 WaveKind::Shard => SHARD_SPEED,
                 WaveKind::Returned => RETURNED_SPEED,
                 WaveKind::Tide => TIDE_SPEED,
+                WaveKind::Gust => GUST_SPEED,
                 WaveKind::Serpent => SERPENT_SPEED,
                 WaveKind::Kunai => KUNAI_SPEED,
                 WaveKind::Arrow => ARROW_SPEED,
@@ -273,7 +316,12 @@ impl World {
                 wave.blow.dir = wave.dir;
             }
             let from = wave.pos;
-            let next = wave.pos + wave.dir * speed;
+            let step = if wave.fireball() {
+                speed.min(wave.left)
+            } else {
+                speed
+            };
+            let next = wave.pos + wave.dir * step;
             wave.left -= speed;
             if wave.returning {
                 wave.pos = next;
@@ -291,7 +339,9 @@ impl World {
                     wave.turn_back(speed);
                     continue;
                 }
-                if wall {
+                if wall && wave.fireball() {
+                    wave.left = 0.0;
+                } else if wall {
                     if wave.kind == WaveKind::Serpent {
                         // Dá a volta em vez de se quebrar na parede.
                         (wave.dir, wave.rest) = (wave.dir * -1.0, 0);
@@ -300,6 +350,25 @@ impl World {
                     }
                     continue;
                 }
+            }
+            if wave.fireball() {
+                let contact = self.enemies.iter().any(|enemy| {
+                    enemy.hp > 0.0
+                        && (!enemy.airborne() || enemy.kind.boss())
+                        && enemy
+                            .touched(self.data.foe(enemy).size, wave.pos, |at, size| {
+                                wave.touches(at, size) && self.map.clear(wave.pos, at)
+                            })
+                            .is_some()
+                });
+                if !contact && wave.left > 0.0 {
+                    continue;
+                }
+                wave.left = 0.0;
+                events.push(Event::Blast {
+                    pos: wave.pos,
+                    radius: FIREBALL_RADIUS,
+                });
             }
             let single = matches!(wave.kind, WaveKind::Kunai | WaveKind::Arrow);
             // Depois de acertar na volta, só falta chegar à mão.
@@ -332,17 +401,25 @@ impl World {
                         .filter(|(id, _)| *id == enemy.id)
                         .map(|(_, touch)| touch)
                 } else {
-                    // A maré é larga, mas não atravessa paredes pelas pontas.
+                    // O alcance pelas pontas não atravessa paredes.
                     enemy.touched(def.size, wave.pos, |at, size| {
+                        if wave.fireball() {
+                            return (at - wave.pos).length() <= FIREBALL_RADIUS
+                                && self.map.clear(wave.pos, at);
+                        }
                         wave.touches(at, size)
-                            && (wave.kind != WaveKind::Tide || self.map.clear(wave.pos, at))
+                            && (!matches!(wave.kind, WaveKind::Tide | WaveKind::Gust)
+                                || self.map.clear(wave.pos, at))
                     })
                 };
                 let free = !enemy.airborne() && !wave.hit.contains(&enemy.id) && wave.rest == 0;
                 // O último passo ainda corta; só a serpente some na última mordida.
                 let alive = wave.kind != WaveKind::Serpent || wave.left > 0.0;
                 if let Some(touch) = touch.filter(|_| free && alive) {
-                    let blow = wave.blow.sharpened(&player).braced(&player);
+                    let mut blow = wave.blow.sharpened(&player).braced(&player);
+                    if wave.fireball() && touch.at != wave.pos {
+                        blow.dir = (touch.at - wave.pos).normalized();
+                    }
                     if wave.kind == WaveKind::Serpent {
                         (wave.bites, wave.rest) = (wave.bites + 1, SERPENT_REST);
                         if wave.bites == SERPENT_BITES {
@@ -366,6 +443,12 @@ impl World {
                         }
                         let base = (!blow.skill).then_some(blow.damage.base);
                         landed.push(((enemy.id, amount), wave.blow.sword, base));
+                        if wave.kind == WaveKind::Gust
+                            && let Some(extra) =
+                                wave.gust(enemy, def, &self.map, hand, &blow, events)
+                        {
+                            landed.push(((enemy.id, extra), blow.sword, None));
+                        }
                         player.relic.take_bastion(blow.stamp);
                         if wave.kind == WaveKind::Tide {
                             let room = player.max_hp * TIDE_MOST - wave.drunk;
@@ -644,8 +727,7 @@ impl World {
         for enemy in &mut self.enemies {
             if smashed.contains(&enemy.id) {
                 let def = self.data.foe(enemy);
-                events.push(Event::Smashed { pos: enemy.pos });
-                if let Some(amount) = strike(enemy, def, &blow, events) {
+                if let Some(amount) = smash_wall(enemy, def, &blow, events) {
                     landed.push((enemy.id, amount));
                 }
             }
@@ -655,4 +737,14 @@ impl World {
         }
         self.pull_thread(&landed, sword, events);
     }
+}
+
+fn smash_wall(
+    enemy: &mut Enemy,
+    def: &EnemyDef,
+    blow: &Blow,
+    events: &mut Vec<Event>,
+) -> Option<i32> {
+    events.push(Event::Smashed { pos: enemy.pos });
+    strike(enemy, def, blow, events)
 }

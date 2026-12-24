@@ -132,6 +132,15 @@ impl Modifiers {
         self.fit.as_ref()?.effect
     }
 
+    pub fn form_power(&self) -> f32 {
+        match self.form() {
+            Some(ModId::Leque) => FAN_POWER,
+            Some(ModId::Retorno) => RETURN_POWER,
+            Some(ModId::Pavio) => FUSE_POWER,
+            _ => 1.0,
+        }
+    }
+
     pub fn turn_back(&mut self) {
         self.back = true;
     }
@@ -243,13 +252,10 @@ impl Blow {
         let Some(cast) = &self.mods.fit else {
             return Some(damage(&hit));
         };
-        hit.mv *= match cast.form {
-            Some(ModId::Leque) if !enemy.marks.first(cast, self.mods.back) => return None,
-            Some(ModId::Leque) => FAN_POWER,
-            Some(ModId::Retorno) => RETURN_POWER,
-            Some(ModId::Pavio) => FUSE_POWER,
-            _ => 1.0,
-        };
+        if cast.form == Some(ModId::Leque) && !enemy.marks.first(cast, self.mods.back) {
+            return None;
+        }
+        hit.mv *= self.mods.form_power();
         if let Some(effect) = cast.effect {
             let rule = lingers(effect);
             let amount = damage(&hit) as f32 * rule.share;
