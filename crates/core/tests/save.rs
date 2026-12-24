@@ -409,6 +409,8 @@ fn impossible_loadouts_are_refused() {
 fn migration_preserves_every_other_saved_field() {
     for old in [UNARMED, LEVEL_TWO, TWO, PINNED] {
         let new = to_text(&load(old).unwrap());
+        // As fogueiras acesas são um campo novo, e a da vila já vem acesa.
+        let new = new.replace("    fires: Some([\n        0,\n    ]),\n", "");
         let unchanged = |text: &str, field: &str| {
             let (before, rest) = text.split_once(field).unwrap();
             let (_, after) = rest.split_once("chests:").unwrap();

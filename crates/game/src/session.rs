@@ -152,6 +152,8 @@ pub enum Moment {
     Victory,
     /// Acordou na porta deste chefe.
     Door(EnemyKind),
+    /// Descansou, e daqui dá para viajar para estas fogueiras.
+    Fire(Vec<u8>),
 }
 
 /// Quantos passos a tela leva para clarear depois de uma porta.
@@ -167,6 +169,25 @@ pub fn place_name(place: Place) -> &'static str {
         Place::Nest => "Ninho de Escamas",
         Place::Forge => "Fortaleza da Forja",
         Place::Palace => "Palácio Carmesim",
+    }
+}
+
+/// O nome de cada fogueira, pelo lugar onde ela fica.
+pub fn fire_name(n: u8) -> &'static str {
+    match n {
+        0 => "Vila do ferreiro",
+        1 => "Entrada da Floresta",
+        4 => "Campina dos Uivos",
+        2 => "Entrada das Ruínas",
+        10 => "Portões da Fortaleza",
+        8 => "Fortaleza da Forja",
+        3 => "Entrada do Jardim",
+        5 => "Bosque Rubro",
+        9 => "Palácio Carmesim",
+        6 => "Entrada do Pântano",
+        11 => "Trilha do sul",
+        7 => "Ninho de Escamas",
+        _ => "Fogueira",
     }
 }
 
@@ -718,6 +739,23 @@ impl Session {
             Event::Rested => {
                 self.toast("Você descansou. Os monstros voltaram");
                 self.save_due = true;
+                let trips = self.world.fire_trips();
+                if !trips.is_empty() {
+                    self.moment = Some(Moment::Fire(trips));
+                }
+            }
+            Event::FireLit(n) => {
+                self.toast(format!("Fogueira acesa: {}", fire_name(n)));
+                self.save_due = true;
+            }
+            Event::Rode(n) => {
+                self.reveals.clear();
+                self.chime = None;
+                self.fx.clear();
+                self.flash.clear();
+                self.veil = VEIL;
+                self.toast(fire_name(n));
+                self.save_due = true;
             }
             Event::Respawned => {
                 self.fx.clear();
@@ -1104,6 +1142,8 @@ mod tests {
             Event::AkaneDefeated,
             Event::MurasakiDefeated,
             Event::Checkpoint,
+            Event::FireLit(4),
+            Event::Rode(0),
             Event::SealBroken {
                 kind: EnemyKind::Warden,
             },

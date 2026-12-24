@@ -80,6 +80,11 @@ impl Place {
         }
     }
 
+    /// O mundo a que este lugar pertence: o de um castelo é o de fora dele.
+    pub fn world(self) -> Place {
+        if self.castle() { self.outside() } else { self }
+    }
+
     /// O chefe que precisa cair para o portal deste mundo se abrir.
     pub fn warden(self) -> Option<EnemyKind> {
         match self {

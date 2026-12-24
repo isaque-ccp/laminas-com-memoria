@@ -23,6 +23,7 @@ use crate::hud::{
 use crate::moves;
 use crate::naming::{self, piece_name};
 use crate::scenery::scatter;
+use crate::session::fire_name;
 use crate::screens::{
     CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
     title_items,
@@ -76,6 +77,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Victory => victory(app, font, sprites),
         Screen::Boon(boss) => boons(app, font, sprites, *boss),
         Screen::Door(boss) => door(app, font, sprites, *boss),
+        Screen::Fire(trips) => fire(app, font, sprites, trips),
     }
 }
 
@@ -717,6 +719,41 @@ fn door(app: &App, font: &Font, sprites: &Sprites, boss: EnemyKind) {
     font.centered(text, MIDDLE, 122.0, FADED);
 }
 
+/// As linhas da fogueira: ficar e os destinos.
+fn fire_items(trips: &[u8]) -> Vec<&'static str> {
+    [STAY].into_iter().chain(trips.iter().map(|&n| fire_name(n))).collect()
+}
+
+/// O que ainda falta acender neste mundo.
+fn dark_note(dark: usize) -> String {
+    match dark {
+        0 => "Todas as fogueiras daqui estão acesas".into(),
+        1 => "Falta achar 1 fogueira neste mundo".into(),
+        n => format!("Faltam {n} fogueiras neste mundo"),
+    }
+}
+
+fn fire(app: &App, font: &Font, sprites: &Sprites, trips: &[u8]) {
+    let Some(session) = &app.session else { return };
+    let world = &session.world;
+    let items = fire_items(trips);
+    let tall = 62.0 + items.len() as f32 * 13.0;
+    let top = ((180.0 - tall) / 2.0).round();
+    veil();
+    panel(sprites, 50.0, top, 220.0, tall);
+    font.centered("Fogueira", MIDDLE, top + 7.0, FADED);
+    font.centered(fire_name(world.last_campfire), MIDDLE, top + 20.0, GOLD);
+    options(font, &items, app.cursor, top + 38.0);
+    let note = match app.cursor.checked_sub(1).and_then(|i| trips.get(i)) {
+        None => dark_note(world.dark_fires()),
+        Some(0) => "Os portais dos outros mundos ficam na vila".into(),
+        Some(_) => "Viajar até lá".into(),
+    };
+    font.centered(&note, MIDDLE, top + tall - 17.0, FADED);
+}
+
+const STAY: &str = "Continuar aqui";
+
 fn victory(app: &App, font: &Font, sprites: &Sprites) {
     let Some(session) = &app.session else { return };
     let world = &session.world;
@@ -1086,6 +1123,31 @@ fn workshop_lessons(app: &App, font: &Font, sprites: &Sprites, cursor: usize) {
 mod tests {
     use super::*;
     use crate::spoils::{Tone, layout, row_width};
+
+    #[test]
+    fn every_fire_has_a_name_that_fits() {
+        use laminas_core::lands::Place;
+        use laminas_core::map::Marker;
+        let font = crate::font::for_tests();
+        let lands = crate::load_lands(&crate::root()).unwrap();
+        let mut fires = Vec::new();
+        for map in Place::ALL.into_iter().filter_map(|place| lands.map(place)) {
+            fires.extend(map.markers().iter().filter_map(|(m, _)| match m {
+                Marker::Campfire(n) => Some(*n),
+                _ => None,
+            }));
+        }
+        assert_eq!(fires.len(), usize::from(laminas_core::campfire::FIRES));
+        let names: Vec<_> = fires.iter().map(|&n| fire_name(n)).collect();
+        for (i, name) in names.iter().enumerate() {
+            assert!(font.width(name) <= 160, "{name}");
+            assert!(*name != "Fogueira" && !names[..i].contains(name), "{name}");
+        }
+        for text in [dark_note(0), dark_note(1), dark_note(2)] {
+            assert!(font.width(&text) <= 210, "{text}");
+        }
+        assert!(font.width("Os portais dos outros mundos ficam na vila") <= 210);
+    }
 
     #[test]
     fn the_story_of_every_sword_fits_on_the_screen() {

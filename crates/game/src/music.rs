@@ -139,7 +139,7 @@ impl Music {
         });
         let active = self.selection.update(next, dt);
         let master = (f32::from(app.settings.volume) / 10.0).powi(2);
-        let menu = if matches!(app.screen, Screen::Playing | Screen::Door(_)) {
+        let menu = if matches!(app.screen, Screen::Playing | Screen::Door(_) | Screen::Fire(_)) {
             1.0
         } else {
             0.55

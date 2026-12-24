@@ -494,6 +494,7 @@ fn play(
         if (w.player.pos - stood).length() > 72.0 || w.arena_locked {
             (stood, since) = (w.player.pos, step);
         }
+        let stuck = step - since > 600;
         if step - since > 600 || step - hit_at > patience * 60 {
             shunned = threat(&w, None).map(|e| e.id).or(prey);
             given_up.extend(chased.take());
@@ -625,6 +626,10 @@ fn play(
         {
             input.light = false;
             input.heavy = w.player.action == Action::Free;
+        }
+        // Quem volta por um portal só entra nele de novo depois de parar.
+        if stuck {
+            input = NONE;
         }
         for event in w.step(&input) {
             if let Event::Skill(id) = event {
@@ -807,7 +812,7 @@ fn four_builds_per_class_finish_the_game() {
             "{:?} {}: {:.0} min, {} mortes",
             plan.class, plan.name, journey.minutes, journey.deaths
         );
-        assert!(journey.minutes > 0.0, "{} não terminou", plan.name);
+        assert!(journey.minutes > 0.0, "{} não terminou: {:?}", plan.name, journey.log);
         assert_eq!(journey.cast, [true; 3], "{}", plan.name);
     }
 }

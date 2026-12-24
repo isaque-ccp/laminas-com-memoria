@@ -60,6 +60,8 @@ pub enum Screen {
     Boon(EnemyKind),
     /// De volta à porta do chefe: tentar de novo ou sair do castelo.
     Door(EnemyKind),
+    /// Depois de descansar: ficar, ou viajar para uma destas fogueiras.
+    Fire(Vec<u8>),
     Quit,
 }
 
@@ -152,6 +154,7 @@ impl Screen {
             Screen::ClassSelect => ClassId::ALL.len(),
             Screen::Starter | Screen::Boon(_) => 3,
             Screen::Door(_) => DOOR_ITEMS.len(),
+            Screen::Fire(trips) => trips.len() + 1,
             Screen::Backpack=>1, Screen::ConfirmPieces=>2,
             Screen::Inventory => INVENTORY_ROWS,
             Screen::Outfit => crate::outfit::SPOTS.len(),
@@ -210,6 +213,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         | (Screen::Starter, Confirm | Back)
         | (Screen::Boon(_), Confirm)
         | (Screen::Door(_), Confirm | Back)
+        | (Screen::Fire(_), Confirm | Back | Pause)
         | (Screen::Dialog(_) | Screen::Victory, Confirm | Back) => Screen::Playing,
         _ => screen.clone(),
     }
@@ -290,6 +294,7 @@ mod tests {
             Screen::Victory,
             Screen::Boon(EnemyKind::Bragar),
             Screen::Door(EnemyKind::Akane),
+            Screen::Fire(vec![0]),
             Screen::Title,
         ] {
             assert!(!screen.runs_world(), "{screen:?}");
@@ -326,6 +331,7 @@ mod tests {
             Screen::Dialog("oi".into()),
             Screen::Victory,
             Screen::Door(EnemyKind::Bragar),
+            Screen::Fire(vec![0, 4]),
         ] {
             let after = next(&screen, MenuAction::Back, &at(0, true));
             assert_eq!(after, Screen::Playing, "{screen:?}");

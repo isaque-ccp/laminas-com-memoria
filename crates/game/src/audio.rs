@@ -255,7 +255,8 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Rematch | Event::TrialWave(_) => Sfx::Rise,
         Event::SealBroken { .. } => Sfx::Shatter,
         Event::SealTouched(_) => Sfx::Block,
-        Event::Checkpoint => Sfx::Ready,
+        Event::Checkpoint | Event::FireLit(_) => Sfx::Ready,
+        Event::Rode(_) => Sfx::Rise,
         Event::Sparks { .. } => Sfx::Burst,
         Event::Relic { effect, .. } => match effect {
             Effect::GhostCut => Sfx::Return,

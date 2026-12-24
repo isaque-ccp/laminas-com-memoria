@@ -288,6 +288,7 @@ impl App {
             Some(Moment::Say(text)) => self.go(Screen::Dialog(text)),
             Some(Moment::Victory) => self.go(Screen::Victory),
             Some(Moment::Door(boss)) => self.go(Screen::Door(boss)),
+            Some(Moment::Fire(trips)) => self.go(Screen::Fire(trips)),
             None => {
                 if let Some(boss) = offer {
                     self.go(Screen::Boon(boss));
@@ -518,6 +519,16 @@ impl App {
             (Screen::Door(_), MenuAction::Confirm) if self.cursor == 1 => {
                 if let Some(session) = &mut self.session {
                     for event in session.world.leave_castle() {
+                        session.react(event, &self.texts);
+                    }
+                    self.save();
+                }
+            }
+            (Screen::Fire(trips), MenuAction::Confirm) if self.cursor > 0 => {
+                let to = trips[self.cursor - 1];
+                if let Some(session) = &mut self.session {
+                    for event in session.world.ride(to) {
+                        self.sounds.extend(crate::audio::sound_for(&event, None));
                         session.react(event, &self.texts);
                     }
                     self.save();
@@ -1632,6 +1643,55 @@ mod tests {
             (&third.screen, place(&third)),
             (&Screen::Playing, Place::Ruins)
         );
+    }
+
+    #[test]
+    fn resting_offers_the_other_fires_and_the_trip_is_saved() {
+        use laminas_core::map::Marker;
+        let dir = folder("fogueira");
+        let mut app = open(&dir);
+        start(&mut app);
+        let stand = |app: &mut App, fire: u8| {
+            let world = &mut app.session.as_mut().unwrap().world;
+            let at = world.map.first(Marker::Campfire(fire)).unwrap();
+            world.player.pos = at + vec2(0.0, 16.0);
+            world.enemies.clear();
+            for _ in 0..40 {
+                app.tick(&mut Latch::default());
+            }
+        };
+        let rest = |app: &mut App| {
+            let mut latch = Latch::default();
+            latch.read(laminas_core::input::Input {
+                interact: true,
+                ..Default::default()
+            });
+            app.tick(&mut latch);
+        };
+        // Na vila não há para onde ir.
+        stand(&mut app, 0);
+        rest(&mut app);
+        assert_eq!(app.screen, Screen::Playing);
+        let world = &mut app.session.as_mut().unwrap().world;
+        world.travel(Place::Forest, &mut Vec::new());
+        stand(&mut app, 1);
+        stand(&mut app, 4);
+        rest(&mut app);
+        assert_eq!(app.screen, Screen::Fire(vec![0, 1]));
+        // A primeira linha é ficar.
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.screen, Screen::Playing);
+        rest(&mut app);
+        app.act(MenuAction::Down);
+        app.act(MenuAction::Down);
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.screen, Screen::Playing);
+        let world = |app: &App| app.session.as_ref().unwrap().world.clone();
+        assert_eq!((world(&app).place, world(&app).last_campfire), (Place::Forest, 1));
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        assert_eq!((world(&again).place, world(&again).last_campfire), (Place::Forest, 1));
+        assert!(world(&again).fire_lit(4));
     }
 
     #[test]

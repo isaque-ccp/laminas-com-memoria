@@ -165,6 +165,10 @@ pub enum Event {
     /// Acordou na última fogueira.
     Respawned,
     Rested,
+    /// Uma fogueira nova se acendeu.
+    FireLit(u8),
+    /// O jogador viajou para esta fogueira.
+    Rode(u8),
     SwordFound(SwordId),
     /// Baú fechado, porque o ferreiro ainda não deu a primeira espada.
     ChestClosed,
@@ -417,6 +421,8 @@ pub struct World {
     /// O que já apareceu no mapa.
     pub seen: Seen,
     pub last_campfire: u8,
+    /// As fogueiras em que o jogador já esteve, em ordem.
+    pub(crate) fires: Vec<u8>,
     /// O castelo em que o checkpoint está na porta do chefe.
     pub doorstep: Option<Place>,
     /// Passos jogados e mortes, para a tela final.
@@ -489,6 +495,7 @@ impl World {
             echoes: Vec::new(),
             flags: Flags::default(),
             last_campfire: 0,
+            fires: vec![0],
             doorstep: None,
             steps: 0,
             deaths: 0,
@@ -564,7 +571,7 @@ impl World {
     }
 
     /// Em que lugar fica esta fogueira.
-    fn fire_place(&self, n: u8) -> Option<Place> {
+    pub(crate) fn fire_place(&self, n: u8) -> Option<Place> {
         if self.map.first(Marker::Campfire(n)).is_some() {
             return Some(self.place);
         }
@@ -577,8 +584,7 @@ impl World {
         if from == to || !self.move_to(to) {
             return;
         }
-        self.picking = None;
-        self.clear_fuse(events);
+        self.leave_place(events);
         // Quem sai a pé do castelo deixa o checkpoint para trás.
         self.doorstep = self.doorstep.filter(|place| *place == to);
         self.populate();
@@ -589,9 +595,17 @@ impl World {
             && let Some(fire) = castle_fire(&self.map)
         {
             self.last_campfire = fire;
+            self.light(fire);
         }
         self.seen.look(at);
         events.push(Event::Entered(to));
+    }
+
+    /// O que não acompanha o jogador para outro lugar.
+    pub(crate) fn leave_place(&mut self, events: &mut Vec<Event>) {
+        self.picking = None;
+        self.passing = None;
+        self.clear_fuse(events);
     }
 
     /// Volta ao lugar da última fogueira, com todos em seus lugares. Devolve onde o jogador acorda.
@@ -728,6 +742,7 @@ impl World {
             }
             Some(Marker::Campfire(n)) => {
                 self.last_campfire = n;
+                self.light(n);
                 self.doorstep = None;
                 self.clear_fuse(events);
                 self.player.rest();
@@ -812,8 +827,11 @@ impl World {
         }
         if self.steps.is_multiple_of(LOOK_EVERY) {
             self.seen.look(self.player.pos);
-            if self.place.castle() && self.player.alive() {
-                self.reach_doorstep(&mut events);
+            if self.player.alive() {
+                self.warm_up(&mut events);
+                if self.place.castle() {
+                    self.reach_doorstep(&mut events);
+                }
             }
         }
         if !self.player.alive() {

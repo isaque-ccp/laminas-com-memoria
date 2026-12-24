@@ -256,7 +256,12 @@ impl Atlas {
             draw_circle_lines(at.x, at.y, 4.0 + t * 7.0, 1.0, ring);
         }
         for (pin, at) in &pins {
-            stamp(*pin, on_map(*at), WHITE);
+            // A fogueira ainda apagada aparece escura.
+            let dark = world.map.markers().iter().any(
+                |(m, p)| matches!(m, Marker::Campfire(n) if !world.fire_lit(*n)) && p == at,
+            );
+            let tint = if dark { Color::new(0.45, 0.42, 0.55, 1.0) } else { WHITE };
+            stamp(*pin, on_map(*at), tint);
         }
         // O jogador é uma seta que aponta para o lugar exato, e pula para chamar o olho.
         let at = on_map(world.player.pos);

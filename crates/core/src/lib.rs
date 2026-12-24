@@ -8,6 +8,7 @@ pub mod blood;
 pub mod boon;
 pub mod boss;
 pub mod branch;
+pub mod campfire;
 pub mod charmed;
 pub mod combat;
 pub mod data;

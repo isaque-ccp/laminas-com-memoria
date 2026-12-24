@@ -159,8 +159,9 @@ impl World {
         }
         let near = |at| (self.player.pos - at).length() <= INTERACT_REACH + 8.0;
         self.map
-            .first(Marker::Campfire(self.last_campfire))
-            .is_some_and(near)
+            .markers()
+            .iter()
+            .any(|(m, at)| matches!(m, Marker::Campfire(n) if self.fire_lit(*n)) && near(*at))
             || (!self.arena_locked
                 && self.boss_ahead().is_some()
                 && self.map.doorstep().is_some_and(near))

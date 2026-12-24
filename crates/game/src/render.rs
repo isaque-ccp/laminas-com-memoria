@@ -180,6 +180,7 @@ impl Canvas {
                 | Screen::Paused
                 | Screen::Victory
                 | Screen::Door(_)
+                | Screen::Fire(_)
         );
         if let (Some(session), true) = (&app.session, over_world) {
             let world = &session.world;
@@ -418,7 +419,7 @@ impl Canvas {
             }
         };
         for &(marker, at) in world.map.markers() {
-            if matches!(marker, Marker::Campfire(n) if n == world.last_campfire) {
+            if matches!(marker, Marker::Campfire(n) if world.fire_lit(n)) {
                 add(at, 92.0, FIRE);
             }
             // Envenenado, o jogador vê as flores que limpam o veneno brilhando.
@@ -552,7 +553,7 @@ impl Canvas {
             let (sheet, frame) = match marker {
                 Marker::Smith => (Sheet::People, breath),
                 Marker::Villager(n) => (Sheet::People, 4 + u32::from(n) * 4 + breath),
-                Marker::Campfire(n) if n == world.last_campfire => {
+                Marker::Campfire(n) if world.fire_lit(n) => {
                     (Sheet::Props, session.clock / 6 % 6)
                 }
                 Marker::Campfire(_) => (Sheet::Props, 6),

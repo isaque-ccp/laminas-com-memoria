@@ -90,6 +90,9 @@ struct SaveFile {
     pinned: Option<SkillId>,
     flags: Flags,
     last_campfire: u8,
+    /// Falta nos jogos salvos antes de as fogueiras guardarem onde o jogador já esteve.
+    #[serde(default)]
+    fires: Option<Vec<u8>>,
     /// O castelo cuja porta do chefe é o checkpoint.
     doorstep: Option<Place>,
     steps: u64,
@@ -135,6 +138,7 @@ pub fn to_text(world: &World) -> String {
         pinned: None,
         flags: world.flags,
         last_campfire: world.last_campfire,
+        fires: Some(world.fires.clone()),
         doorstep: world.doorstep,
         steps: world.steps,
         deaths: world.deaths,
@@ -259,6 +263,7 @@ fn open(
         let prize = Prize::Gear(saved.prize);
         world.lay_back(saved.place, vec2(saved.pos.0, saved.pos.1), prize);
     }
+    world.recall_fires(file.fires);
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
     let bed = world.wake();
     world.player.revive(bed);
