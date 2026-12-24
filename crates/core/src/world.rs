@@ -17,6 +17,7 @@ use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
 use crate::loot::{Drop, Rarity};
 use crate::map::{Map, Marker, TILE, Tile, tile_of};
 use crate::math::{Rng, Vec2, ticks, vec2};
+use crate::modifier::{Fuse, FuseMark, ModId};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
 use crate::progress::lesson;
 use crate::seen::Seen;
@@ -140,6 +141,9 @@ pub enum Event {
         kind: SwordKind,
     },
     Skill(SkillId),
+    FuseArmed(FuseMark),
+    FuseFired(FuseMark),
+    FuseVanished(FuseMark),
     LevelUp(u32),
     SwordLevel {
         id: SwordId,
@@ -362,6 +366,7 @@ pub struct World {
     pub enemies: Vec<Enemy>,
     /// Crescentes e estilhaços em pleno voo.
     pub waves: Vec<Wave>,
+    pub(crate) fuse: Option<Box<Fuse>>,
     /// O sangue no chão do Jardim.
     pub blood: Blood,
     /// O verde no chão do reino da serpente.
@@ -442,6 +447,7 @@ impl World {
             player,
             enemies: Vec::new(),
             waves: Vec::new(),
+            fuse: None,
             blood: Blood::default(),
             venom: Venom::default(),
             shots: Vec::new(),
@@ -543,6 +549,7 @@ impl World {
             return;
         }
         self.picking = None;
+        self.clear_fuse(events);
         // Quem sai a pé do castelo deixa o checkpoint para trás.
         self.doorstep = self.doorstep.filter(|place| *place == to);
         self.populate();
@@ -692,6 +699,7 @@ impl World {
             Some(Marker::Campfire(n)) => {
                 self.last_campfire = n;
                 self.doorstep = None;
+                self.clear_fuse(events);
                 self.player.rest();
                 if self.trial.is_some() {
                     events.push(Event::TrialLost);
@@ -811,6 +819,7 @@ impl World {
         self.use_hands(input, &mut events);
         self.guard_arena(&mut events);
         self.player_hits(&mut events);
+        self.tick_fuse(&mut events);
         self.waves_fly(&mut events);
         self.wash_under_waves(&mut events);
         if !self.slowed() {
@@ -846,6 +855,7 @@ impl World {
             self.picking = None;
         }
         if events.contains(&Event::Died) {
+            self.clear_fuse(&mut events);
             self.deaths += 1;
             self.fallen = 0;
         }
@@ -900,21 +910,47 @@ impl World {
         let Action::Attack(attack) = self.player.action.clone() else {
             return;
         };
-        let sword = self.data.sword(attack.sword).clone();
         if attack.phase() != Phase::Active {
             return;
         }
-        let (from, dir) = (self.player.pos, self.player.facing.vec());
-        let blow = blow_of(&attack, &self.player, &sword, dir);
+        let dir = self.player.facing.vec();
+        let blow = blow_of(&attack, &self.player, self.data.sword(attack.sword), dir);
+        if attack.just_opened() && attack.link == 1 {
+            blow.mods.pay(&mut self.player);
+        }
+        if let Move::Skill(skill) = attack.mv
+            && blow.mods.form() == Some(ModId::Pavio)
+        {
+            if attack.just_opened() {
+                let blow = blow.sharpened(&self.player).braced(&self.player);
+                self.arm_fuse(skill, attack, blow, events);
+            }
+            return;
+        }
         if attack.just_opened() {
             self.unleash(attack.mv, &blow, events);
         }
+        if attack.mv == Move::Skill(SkillId::LaminaRubra) && blow.mods.form().is_some() {
+            return;
+        }
         let blow = blow.sharpened(&self.player).braced(&self.player);
+        self.melee(attack, self.player.pos, blow, events);
+    }
+
+    pub(crate) fn melee(
+        &mut self,
+        attack: AttackState,
+        from: Vec2,
+        blow: crate::strike::Blow,
+        events: &mut Vec<Event>,
+    ) {
+        let sword = self.data.sword(attack.sword).clone();
+        let dir = blow.dir;
         let Some(shape) = attack.shape(&sword) else {
             return;
         };
-        self.wash_pools(shape, dir, events);
-        self.cut_lotus(shape, dir, events);
+        self.wash_pools(from, shape, dir, events);
+        self.cut_lotus(from, shape, dir, events);
         let roses = match sword.id {
             SwordId::EspinhoDaRainha if attack.mv != Move::Finisher => self.player.soul.roses,
             _ => 0,
@@ -950,7 +986,7 @@ impl World {
             landed.push((enemy.id, amount));
             let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
             match sword.id.realm() {
-                Some(Realm::Forge) => {
+                Some(Realm::Forge) if blow.mods.effect() != Some(ModId::Brasa) => {
                     enemy.ignite(pulse(BURN_POWER / sword.light_s), sword.id);
                 }
                 // A Presa cuida das doses dela logo abaixo.
@@ -1020,7 +1056,7 @@ impl World {
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }
         self.pull_thread(&landed, sword.id, events);
-        self.break_rampart(&attack, shape, &blow, events);
+        self.break_rampart(&attack, from, shape, &blow, events);
         // O Eco conta o ataque no primeiro alvo, e repete todos os que ele acertar.
         let mut echoing = attack.echoing;
         if !landed.is_empty() {
@@ -1032,7 +1068,9 @@ impl World {
         if echoing == Some(true) {
             self.echoes.extend(landed);
         }
-        if let Action::Attack(attack) = &mut self.player.action {
+        if blow.mods.form() != Some(ModId::Pavio)
+            && let Action::Attack(attack) = &mut self.player.action
+        {
             attack.hit.extend(reached);
             attack.echoing = echoing;
         }

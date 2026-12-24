@@ -20,11 +20,13 @@ const SCALES: f32 = 0.5;
 #[derive(Clone, Debug)]
 pub(crate) struct Blow {
     pub sword: SwordId,
+    pub light_s: f32,
     pub damage: DamageInput,
     pub posture: PostureHit,
     pub heavy: bool,
     pub light: bool,
     pub skill: bool,
+    pub mods: crate::modifier::Modifiers,
     /// O ataque de onde este golpe veio. Sem número, o Bastião não vale nele.
     pub stamp: Option<u32>,
     pub push: f32,
@@ -79,7 +81,7 @@ impl Blow {
             skill: true,
             push,
             dir,
-            ..*self
+            ..self.clone()
         }
     }
 }
@@ -94,6 +96,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
     let weight = player.affix_of(sword.id, AffixKind::Weight);
     Blow {
         sword: sword.id,
+        light_s: sword.light_s,
         damage: DamageInput {
             base: sword.base,
             mv: attack.power(),
@@ -117,6 +120,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
         skill: matches!(attack.mv, Move::Skill(_)),
+        mods: attack.cast.mods.clone(),
         stamp: attack.stamp,
         push: attack.push(),
         dir,
@@ -144,10 +148,7 @@ pub(crate) fn strike(
         }
         return None;
     }
-    let amount = damage(&DamageInput {
-        posture_broken: enemy.stunned(),
-        ..blow.damage
-    });
+    let amount = blow.modified_hit(enemy)?;
     enemy.hp -= amount as f32;
     enemy.push = Push::new(blow.dir, blow.push);
     if !enemy.hit_by.contains(&blow.sword) {

@@ -787,6 +787,9 @@ impl Session {
             | Event::Drank { .. }
             | Event::Transition { .. }
             | Event::Skill(_)
+            | Event::FuseArmed(_)
+            | Event::FuseFired(_)
+            | Event::FuseVanished(_)
             | Event::Charged(_)
             | Event::Rooted { .. }
             | Event::Died => {}

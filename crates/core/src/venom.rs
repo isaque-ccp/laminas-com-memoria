@@ -118,11 +118,16 @@ impl World {
     }
 
     /// Cortar uma lótus limpa o veneno. Sem veneno, a flor fica inteira para depois.
-    pub(crate) fn cut_lotus(&mut self, shape: Shape, dir: Vec2, events: &mut Vec<Event>) {
+    pub(crate) fn cut_lotus(
+        &mut self,
+        from: Vec2,
+        shape: Shape,
+        dir: Vec2,
+        events: &mut Vec<Event>,
+    ) {
         if self.player.venom <= 0.0 {
             return;
         }
-        let from = self.player.pos;
         let hit = self
             .lotus()
             .find(|(at, open)| *open && shape.reaches(from, dir, *at, LOTUS_SIZE));

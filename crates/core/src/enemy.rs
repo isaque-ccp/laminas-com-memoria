@@ -167,6 +167,7 @@ pub struct Enemy {
     /// Passos em chamas, o dano de cada pulso e a arma que o acendeu.
     pub burning: u32,
     burn: (i32, SwordId),
+    pub(crate) marks: crate::modifier::Marks,
 }
 
 /// Um círculo que um golpe marca no chão.
@@ -238,6 +239,7 @@ impl Enemy {
             dosed_by: SwordId::Presa,
             burning: 0,
             burn: (0, SwordId::Juramento),
+            marks: Default::default(),
         }
     }
 
@@ -556,6 +558,7 @@ impl Enemy {
         let phase = self.burning % BURN_EVERY;
         self.burning = ticks(BURN_S) + phase;
         self.burn = (damage.max(1), sword);
+        self.marks.embers = None;
     }
 
     /// O tempo do fogo. Devolve o pulso deste passo.
@@ -564,7 +567,14 @@ impl Enemy {
             return None;
         }
         self.burning -= 1;
-        self.burning.is_multiple_of(BURN_EVERY).then_some(self.burn)
+        if !self.burning.is_multiple_of(BURN_EVERY) {
+            return None;
+        }
+        if let Some(fire) = &mut self.marks.embers {
+            let amount = fire.pulse(self.burning / BURN_EVERY + 1);
+            return (amount > 0).then_some((amount, self.burn.1));
+        }
+        Some(self.burn)
     }
 
     /// O tempo do veneno. Devolve o pulso deste passo.

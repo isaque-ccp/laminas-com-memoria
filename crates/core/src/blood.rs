@@ -136,8 +136,13 @@ pub(crate) fn roomy(map: &Map, at: Vec2) -> bool {
 
 impl World {
     /// Um golpe de espada desfaz as poças que alcança.
-    pub(crate) fn wash_pools(&mut self, shape: Shape, dir: Vec2, events: &mut Vec<Event>) {
-        let from = self.player.pos;
+    pub(crate) fn wash_pools(
+        &mut self,
+        from: Vec2,
+        shape: Shape,
+        dir: Vec2,
+        events: &mut Vec<Event>,
+    ) {
         self.blood
             .wash(|at| shape.reaches(from, dir, at, POOL_RADIUS), events);
     }

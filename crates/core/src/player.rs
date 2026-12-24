@@ -131,8 +131,9 @@ pub enum Move {
 }
 
 /// O botão e a força ficam decididos no uso, inclusive para as emendas e os espinhos.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cast {
+    pub(crate) mods: crate::modifier::Modifiers,
     pub slot: usize,
     pub power: f32,
 }
@@ -889,9 +890,11 @@ impl Player {
         let cast = Cast {
             slot,
             power: data.skill(id).power * self.spend_charge(sword),
+            mods: crate::modifier::Modifiers::new(self.loadout.fits[slot]),
         };
         self.face(stick);
         if id == SkillId::Roseira {
+            cast.mods.pay(self);
             self.action = Action::Thorns { t: 0, cast };
         } else {
             let mut attack = AttackState::new(Move::Skill(id), sword, self.facing.vec());
@@ -1069,7 +1072,7 @@ impl Player {
                     }
                 }
                 if attack.chained && attack.links() && attack.phase() == Phase::Recovery {
-                    let link = (attack.link + 1, attack.cast);
+                    let link = (attack.link + 1, attack.cast.clone());
                     if let Some(sword) = sword {
                         self.next_link(link, stick, sword, around.nearest, events);
                     }
@@ -1167,8 +1170,8 @@ impl Player {
     /// Um espinho, que sai sem tirar o jogador do que está fazendo.
     pub(crate) fn thorn(&mut self, sword: &SwordDef) -> AttackState {
         let mut thorn = AttackState::thorn(sword);
-        if let Action::Thorns { cast, .. } = self.action {
-            thorn.cast = cast;
+        if let Action::Thorns { cast, .. } = &self.action {
+            thorn.cast = cast.clone();
         }
         self.keen(thorn)
     }

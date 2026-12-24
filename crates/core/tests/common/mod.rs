@@ -12,8 +12,8 @@ use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::player::Action;
-use laminas_core::skill::SkillId;
 use laminas_core::progress::Stat;
+use laminas_core::skill::SkillId;
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 

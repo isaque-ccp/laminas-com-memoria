@@ -4,6 +4,7 @@ use crate::combat::{Push, Shape};
 use crate::data::SwordId;
 use crate::enemy::{EnemyState, EntityId};
 use crate::math::{Vec2, ticks};
+use crate::modifier::ModId;
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
 use crate::strike::{Blow, strike, strike_at, wound};
 use crate::skill::{
@@ -77,6 +78,7 @@ pub struct Wave {
     pub kind: WaveKind,
     /// Pixels que ainda faltam voar.
     left: f32,
+    returning: bool,
     hit: Vec<EntityId>,
     blow: Blow,
     /// Vida que a Maré Rubra já devolveu.
@@ -98,6 +100,7 @@ impl Wave {
             dir: blow.dir,
             kind,
             left: range,
+            returning: false,
             hit: Vec::new(),
             blow,
             drunk: 0.0,
@@ -151,30 +154,15 @@ impl World {
     /// O que um golpe solta no primeiro passo do corte. O que voa se afia só quando acerta.
     pub(crate) fn unleash(&mut self, mv: Move, blow: &Blow, events: &mut Vec<Event>) {
         match mv {
-            Move::Skill(SkillId::Risco) => self.waves.push(Wave::new(
-                self.player.pos,
-                WaveKind::Risco,
-                RISCO_RANGE,
-                blow.clone(),
-            )),
-            Move::Skill(SkillId::Crescente) => self.waves.push(Wave::new(
-                self.player.pos,
-                WaveKind::Crescent { back: false },
-                WAVE_RANGE,
-                blow.clone(),
-            )),
-            Move::Skill(SkillId::MareRubra) => self.waves.push(Wave::new(
-                self.player.pos,
-                WaveKind::Tide,
-                TIDE_RANGE,
-                blow.clone(),
-            )),
-            Move::Skill(SkillId::SerpenteViva) => self.waves.push(Wave::new(
-                self.player.pos,
-                WaveKind::Serpent,
-                SERPENT_RANGE,
-                blow.clone(),
-            )),
+            Move::Skill(SkillId::Risco) => self.launch(WaveKind::Risco, RISCO_RANGE, blow),
+            Move::Skill(SkillId::LaminaRubra) if blow.mods.form().is_some() => {
+                self.launch(WaveKind::Risco, RISCO_RANGE, blow);
+            }
+            Move::Skill(SkillId::Crescente) => {
+                self.launch(WaveKind::Crescent { back: false }, WAVE_RANGE, blow);
+            }
+            Move::Skill(SkillId::MareRubra) => self.launch(WaveKind::Tide, TIDE_RANGE, blow),
+            Move::Skill(SkillId::SerpenteViva) => self.launch(WaveKind::Serpent, SERPENT_RANGE, blow),
             Move::Skill(SkillId::Tremor) => {
                 self.shatter(blow.dir, events);
                 self.raise_rampart(blow, events);
@@ -184,6 +172,15 @@ impl World {
                 self.burst(&blow, events);
             }
             _ => {}
+        }
+    }
+
+    fn launch(&mut self, kind: WaveKind, range: f32, blow: &Blow) {
+        let (range, angles) = blow.mods.shots(range);
+        for &angle in angles {
+            let mut shot = blow.clone();
+            shot.dir = shot.dir.turned(angle);
+            self.waves.push(Wave::new(self.player.pos, kind, range, shot));
         }
     }
 
@@ -213,46 +210,41 @@ impl World {
                     wave.blow.dir = wave.dir;
                 }
             }
-            if wave.kind == (WaveKind::Crescent { back: true }) {
+            if wave.returning {
                 wave.dir = (hand - wave.pos).normalized();
                 wave.blow.dir = wave.dir;
             }
             let next = wave.pos + wave.dir * speed;
             wave.left -= speed;
-            match wave.kind {
-                WaveKind::Crescent { back: false } => {
-                    let wall = self.map.solid_at(next);
-                    if !wall {
-                        wave.pos = next;
-                    }
-                    if wall || wave.left <= 0.0 {
-                        wave.kind = WaveKind::Crescent { back: true };
-                        wave.left = RETURN_STEPS * WAVE_SPEED;
-                        wave.hit.clear();
-                        continue;
-                    }
+            if wave.returning {
+                wave.pos = next;
+                if (hand - next).length() <= speed * 1.5 {
+                    wave.left = 0.0;
                 }
-                WaveKind::Crescent { back: true } => {
+            } else {
+                let wall = self.map.solid_at(next);
+                if !wall {
                     wave.pos = next;
-                    if (hand - next).length() <= speed * 1.5 {
+                }
+                let turns = matches!(wave.kind, WaveKind::Crescent { .. })
+                    || wave.blow.mods.form() == Some(ModId::Retorno);
+                if turns && (wall || wave.left <= 0.0) {
+                    wave.returning = true;
+                    if let WaveKind::Crescent { back } = &mut wave.kind {
+                        *back = true;
+                    }
+                    wave.left = RETURN_STEPS * speed;
+                    wave.hit.clear();
+                    continue;
+                }
+                if wall {
+                    if wave.kind == WaveKind::Serpent {
+                        // Dá a volta em vez de se quebrar na parede.
+                        (wave.dir, wave.rest) = (wave.dir * -1.0, 0);
+                    } else {
                         wave.left = 0.0;
                     }
-                }
-                WaveKind::Risco
-                | WaveKind::Shard
-                | WaveKind::Returned
-                | WaveKind::Tide
-                | WaveKind::Serpent => {
-                    if self.map.solid_at(next) {
-                        if wave.kind == WaveKind::Serpent {
-                            // Dá a volta em vez de se quebrar na parede.
-                            (wave.dir, wave.rest) = (wave.dir * -1.0, 0);
-                            continue;
-                        }
-                        wave.left = 0.0;
-                        continue;
-                    }
-                    wave.pos = next;
+                    continue;
                 }
             }
             for enemy in &mut self.enemies {
@@ -342,6 +334,7 @@ impl World {
     pub(crate) fn break_rampart(
         &mut self,
         attack: &AttackState,
+        from: Vec2,
         shape: Shape,
         blow: &Blow,
         events: &mut Vec<Event>,
@@ -351,7 +344,6 @@ impl World {
             Move::Skill(id) => id != SkillId::Tremor,
             _ => false,
         };
-        let from = self.player.pos;
         let reached = self.rampart.as_ref().is_some_and(|r| {
             let mut blocks = r.blocks.iter();
             blocks.any(|at| shape.reaches(from, blow.dir, *at, BLOCK_RADIUS))
