@@ -149,8 +149,8 @@ pub fn place_name(place: Place) -> &'static str {
 }
 
 pub struct Reveal {
-    pub item:Item, pub rarity:Rarity, pub pos:Vec2, pub age:u32,
-    pub automatic:bool, pub collected:bool, pub new:bool,
+    pub item:Item, pub rarity:Rarity, pub age:u32,
+    pub collected:bool, pub new:bool,
 }
 
 /// Uma partida em andamento, com o que a tela precisa além das regras.
@@ -402,7 +402,7 @@ impl Session {
             r.new=new;
             r.age=r.age.min(45);
         } else {
-            self.reveals.push(Reveal{item,rarity,pos:self.world.player.pos,age:0,automatic:false,collected:true,new});
+            self.reveals.push(Reveal{item,rarity,age:0,collected:true,new});
         }
     }
 
@@ -699,11 +699,11 @@ impl Session {
                     hud::rarity_name(rarity)
                 ));
             }
-            Event::Dropped{item,rarity,pos,automatic,kept}=>{
+            Event::Dropped{item,rarity,kept,..}=>{
                 // A peça que fica no save já vale, mesmo se o jogo fechar antes de ela ser pega.
                 self.save_due |= kept;
                 self.celebrate(rarity);
-                self.reveals.push(Reveal{item,rarity,pos,age:0,automatic,collected:false,new:false});
+                self.reveals.push(Reveal{item,rarity,age:0,collected:false,new:false});
             }
             Event::Scrapped { fragments, .. } => {
                 self.save_due = true;
@@ -926,7 +926,6 @@ mod tests {
             item: Item::Weapon(SwordId::VentoRaso),
             rarity: laminas_core::loot::Rarity::Rare,
             pos: Vec2::ZERO,
-            automatic: false,
             kept,
         };
         let (mut s, texts) = session();

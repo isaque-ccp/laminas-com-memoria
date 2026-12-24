@@ -199,7 +199,6 @@ impl World {
                     item,
                     rarity,
                     pos: drop.pos,
-                    automatic: false,
                     kept: drop.kept,
                 });
             }

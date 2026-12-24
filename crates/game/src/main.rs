@@ -10,6 +10,7 @@ mod controls;
 mod dodges;
 mod farewell;
 mod font;
+mod forge;
 mod glow;
 mod ground;
 mod hud;
@@ -273,6 +274,22 @@ async fn play_script(
                     session
                         .world
                         .collect(Charm { kind, rarity }, &mut Vec::new());
+                }
+            }
+            Cue::Bag => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    for (n, id) in SwordId::ALL.into_iter().enumerate() {
+                        for copy in 0..1 + n % 5 {
+                            let rarity = Rarity::ALL[(n + copy * 3) % Rarity::ALL.len()];
+                            world.collect_blade(Blade { id, rarity }, &mut Vec::new());
+                        }
+                    }
+                    // Uma favorita, para o cadeado aparecer.
+                    if let Some(id) = world.player.gear().last().map(|g| g.id) {
+                        world.player.toggle_favorite(laminas_core::workshop::Piece::Gear(id));
+                    }
+                    world.player.workshop.fragments = 5_000;
                 }
             }
             Cue::Loot => {

@@ -260,8 +260,8 @@ pub enum Event {
     },
     /// Um chefe voltou para mais uma luta.
     Rematch,
-    /// A peça apareceu no mundo. Os prêmios automáticos não ficam no chão.
-    Dropped { item:crate::workshop::Item, rarity:Rarity, pos:Vec2, automatic:bool, kept:bool },
+    /// A peça apareceu no mundo.
+    Dropped { item:crate::workshop::Item, rarity:Rarity, pos:Vec2, kept:bool },
     /// Reciclou uma peça do chão.
     Scrapped {
         fragments: u32,

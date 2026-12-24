@@ -59,6 +59,8 @@ pub enum Cue {
     /// Enche a bolsa de amuletos, ou deixa alguns no chão em volta.
     Charms,
     Loot,
+    /// Enche a mochila de espadas de todos os graus, com fragmentos para a Forja.
+    Bag,
     Portal,
     /// Mostra a tela final.
     Finish,
@@ -186,6 +188,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "veneno" => Some(Cue::Sick(number(word("a porcentagem")?)?)),
             "amuletos" => Some(Cue::Charms),
             "cai" => Some(Cue::Loot),
+            "mochila" => Some(Cue::Bag),
             "vitoria" => Some(Cue::Finish),
             "bau" => Some(Cue::Chest),
             "lugar" => Some(Cue::Place(
@@ -316,6 +319,11 @@ mod tests {
     #[test]
     fn a_script_can_open_a_boss_chest() {
         assert_eq!(parse("bau").unwrap(), [Cue::Chest]);
+    }
+
+    #[test]
+    fn a_script_can_fill_the_bag_with_varied_pieces() {
+        assert_eq!(parse("mochila").unwrap(), [Cue::Bag]);
     }
 
     #[test]

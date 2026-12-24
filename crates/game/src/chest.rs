@@ -87,19 +87,23 @@ fn gear_of(player: &Player, reward: &Reward) -> Gear {
     found.unwrap_or_else(|| Gear::plain(0, reward.item, reward.rarity))
 }
 
-/// Com o que comparar: a arma que estava na mão, ou o melhor amuleto do tipo sem contar este.
-fn against(player: &Player, gear: &Gear) -> Option<Gear> {
+/// Com o que comparar: a arma que estava na mão ou o melhor amuleto do tipo, sem contar as peças
+/// deste baú, que já estão na mochila.
+fn against(player: &Player, gear: &Gear, t: &Treasure) -> Option<Gear> {
+    let given = |id| t.rewards.iter().any(|r| r.piece == Piece::Gear(id));
     match gear.item {
         Item::Weapon(_) => {
             let hands = std::iter::once(player.sword()).chain(player.equipped);
             let held = hands.flatten().filter_map(|id| player.gear_of(id).cloned());
             let mut all = spoils::rival(player, gear).into_iter().chain(held);
-            all.find(|other| other.id != gear.id)
+            all.find(|other| !given(other.id))
         }
         Item::Amulet(_) => {
             let mut stock = player.stock(gear.item);
-            let mine = &mut stock[gear.rarity as usize];
-            *mine = mine.saturating_sub(1);
+            for reward in t.rewards.iter().filter(|r| r.item == gear.item) {
+                let new = &mut stock[reward.rarity as usize];
+                *new = new.saturating_sub(1);
+            }
             let mut best = Rarity::ALL.into_iter().rev();
             let rarity = best.find(|&r| stock[r as usize] > 0)?;
             Some(Gear::plain(0, gear.item, rarity))
@@ -339,7 +343,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
     font.draw(&sum, VIEW_W - 4.0 - font.width(&sum) as f32, 0.0, GOLD);
     if let Some(reward) = t.rewards.get(app.cursor) {
         let gear = gear_of(&world.player, reward);
-        let old = against(&world.player, &gear);
+        let old = against(&world.player, &gear, t);
         let footer = verdict(world, t, &app.chest, app.cursor);
         let card = Card {
             gear: &gear,
@@ -374,22 +378,41 @@ mod tests {
         let t = sample(&mut w);
         let first = gear_of(&w.player, &t.rewards[0]);
         w.player.equipped = [first.sword(), None];
-        assert_eq!(against(&w.player, &first), None);
-        // Com outra arma na outra mão, a comparação é com ela.
+        assert_eq!(against(&w.player, &first, &t), None);
+        // Nem com outra do mesmo baú, que foi para a outra mão.
         w.player.equipped = [first.sword(), Some(SwordId::FioDaForja)];
-        let other = against(&w.player, &first).unwrap();
-        assert_eq!(other.sword(), Some(SwordId::FioDaForja));
+        assert_eq!(against(&w.player, &first, &t), None);
+        // Com uma que já era do jogador, sim.
+        w.collect_blade(
+            Blade {
+                id: SwordId::Agulha,
+                rarity: Rarity::Rare,
+            },
+            &mut Vec::new(),
+        );
+        w.player.equipped = [first.sword(), Some(SwordId::Agulha)];
+        let other = against(&w.player, &first, &t).unwrap();
+        assert_eq!(other.sword(), Some(SwordId::Agulha));
     }
 
     #[test]
-    fn an_amulet_is_compared_with_another_one_of_its_kind() {
+    fn an_amulet_is_compared_with_the_one_the_player_already_had() {
         let mut w = world();
         let t = sample(&mut w);
         let rare = gear_of(&w.player, &t.rewards[1]);
-        let other = against(&w.player, &rare).unwrap();
-        assert_eq!(other.rarity, Rarity::Uncommon);
-        let only = gear_of(&w.player, &t.rewards[6]);
-        assert_eq!(against(&w.player, &only), None);
+        // O outro do mesmo tipo veio neste baú: o jogador não tinha nenhum.
+        assert_eq!(against(&w.player, &rare, &t), None);
+
+        let mut w = world();
+        let kind = CharmKind::Shell;
+        let mine = Charm {
+            kind,
+            rarity: Rarity::Common,
+        };
+        w.collect(mine, &mut Vec::new());
+        let t = sample(&mut w);
+        let other = against(&w.player, &rare, &t).unwrap();
+        assert_eq!(other.rarity, Rarity::Common);
     }
 
     #[test]

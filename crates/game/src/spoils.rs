@@ -186,11 +186,6 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
             nearest=Some((d,item,r));dist=gap;
         }
     }
-    for r in s.reveals.iter().filter(|r|r.automatic && r.age<68) {
-        let dir=if matches!(r.item,Item::Weapon(_)){1.0}else{-1.0};
-        let x=r.pos.x+dir*16.0*(r.age as f32/15.0).min(1.0);
-        show(sprites,r.item,r.rarity,r.age,x,r.pos.y-(r.age.saturating_sub(55) as f32)*1.5,&bodies);
-    }
     // A peça em foco já tem a ficha.
     if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
         let (name,grade)=label(s,item,r);
@@ -421,7 +416,7 @@ fn mark(line: &Line) -> String {
 
 /// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
 #[cfg(test)]
-fn row_width(font: &Font, line: &Line) -> u32 {
+pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
     let mut width = font.width(&line.text);
     if !line.value.is_empty() {
         // O valor começa na coluna dele, ou depois de um nome mais largo que ela.

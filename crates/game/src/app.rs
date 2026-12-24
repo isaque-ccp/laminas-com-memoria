@@ -16,6 +16,11 @@ use laminas_core::world::World;
 
 use crate::audio::Sfx;
 use crate::controls::Latch;
+use laminas_core::gear::Gear;
+use laminas_core::workshop::{Item, Piece};
+
+use crate::backpack::Backpack;
+use crate::forge;
 use crate::screens::{MenuAction, MenuCtx, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, next, stroll};
 use crate::session::{Moment, Session};
 use crate::storage::{self, LoadOutcome, SAVES, Settings};
@@ -66,6 +71,8 @@ pub struct App {
     pub chest: crate::chest::Choice,
     pub work_item: usize,
     pub work_note: String,
+    /// Na tela das armas: os status da peça em vez da memória.
+    pub status_view: bool,
     pub session: Option<Session>,
     pub settings: Settings,
     /// O resumo de cada save, ou nada se ele estiver vazio.
@@ -100,6 +107,7 @@ impl App {
             chest: Default::default(),
             work_item: 0,
             work_note: String::new(),
+            status_view: false,
             session: None,
             settings: Settings::load(&dir),
             saves: [None; SAVES],
@@ -204,7 +212,13 @@ impl App {
             0
         };
         if screen == Screen::Workshop && self.screen != Screen::Recycle {
-            self.work_item = 0;
+            // A Forja abre na espada que está na mão.
+            let held = self.session.as_ref().and_then(|s| {
+                let p = &s.world.player;
+                let id = p.gear_of(p.sword()?)?.id;
+                forge::pieces(p).iter().position(|&t| t == Upgrade::Gear(id))
+            });
+            self.work_item = held.unwrap_or(0);
             self.work_note.clear();
         }
         if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
@@ -296,16 +310,7 @@ impl App {
             }
             return;
         }
-        if self.screen==Screen::Backpack && !matches!(action,MenuAction::Back|MenuAction::Pause|MenuAction::Inventory|MenuAction::Map) {
-            let Some(session)=&self.session else{return};
-            if action==MenuAction::Erase {
-                if self.backpack.marked.is_empty() {self.backpack.note="Marque as peças com E".into();}
-                else {self.go(Screen::ConfirmPieces);}
-            }else{
-                let before=self.backpack.marked.len();
-                self.backpack.navigate(&session.world.player,action);
-                if before!=self.backpack.marked.len() {self.sounds.push(Sfx::Block);}
-            }
+        if self.screen==Screen::Backpack && self.in_backpack(action) {
             return;
         }
         if self.screen == Screen::Workshop
@@ -351,6 +356,42 @@ impl App {
             MenuAction::Right if cards => self.cursor = (self.cursor + 1) % rows,
             _ => self.choose(action),
         }
+    }
+
+    /// Os comandos que a mochila resolve sozinha. Devolve `false` para os que trocam de tela.
+    fn in_backpack(&mut self, action: MenuAction) -> bool {
+        use MenuAction::*;
+        let open = self.backpack.actions.is_some();
+        match action {
+            Back if !open => {
+                let Some(weapon) = self.backpack.from else {
+                    return false;
+                };
+                self.go(Screen::Inventory);
+                self.cursor = RACK.iter().position(|&id| id == weapon).unwrap_or(0);
+            }
+            Pause | Inventory | Map => return false,
+            Erase => {
+                self.backpack.actions = None;
+                if self.backpack.marked.is_empty() {
+                    self.backpack.note = "Marque as peças: E, Marcar".into();
+                } else {
+                    self.go(Screen::ConfirmPieces);
+                }
+            }
+            _ => {
+                let Some(session) = &mut self.session else {
+                    return true;
+                };
+                let marks = self.backpack.marked.len();
+                let changed = self.backpack.press(&mut session.world, action);
+                session.save_due |= changed;
+                if changed || marks != self.backpack.marked.len() {
+                    self.sounds.push(Sfx::Block);
+                }
+            }
+        }
+        true
     }
 
     fn choose(&mut self, action: MenuAction) {
@@ -411,24 +452,28 @@ impl App {
             (Screen::ConfirmPieces,MenuAction::Confirm) if self.cursor==1=>{
                 let Some(s)=&mut self.session else{return};
                 let p=&mut s.world.player;
-                let Some(result)=p.recycle_pieces(&self.backpack.marked) else {return};
-                self.backpack.marked.clear();
-                let n=crate::backpack::List::new(p,self.backpack.filter).len;
-                self.backpack.index=self.backpack.index.min(n.saturating_sub(1));
+                let Some(result)=self.backpack.recycle(p) else {return};
                 self.backpack.note=format!("+{} fragmentos recebidos",result.fragments);
                 self.sounds.push(Sfx::Shatter);
                 if !self.save(){ self.backpack.note="Erro ao salvar a reciclagem".into(); }
             }
             (Screen::Recycle, MenuAction::Confirm) if self.cursor == 1 => {
                 if let Some(session) = &mut self.session {
+                    let before = forge::pieces(&session.world.player);
                     let result = session.world.player.recycle();
+                    let after = forge::pieces(&session.world.player);
+                    self.work_item = forge::follow(&before, self.work_item, &after);
                     self.work_note =
                         format!("Reciclagem concluída. +{} fragmentos", result.fragments);
                     self.sounds.push(Sfx::Shatter);
                     self.save();
                 }
             }
-            (Screen::Inventory, _) if target == Screen::Inventory => self.manage(action),
+            (Screen::Inventory, _) if target == Screen::Inventory => {
+                // X abre a mochila de dentro de `manage`: a tela não volta.
+                self.manage(action);
+                return;
+            }
             (Screen::Charms, _) if target == Screen::Charms => self.sort_charms(action),
             (Screen::Paused, _) if target == Screen::Paused => self.adjust(action),
             (Screen::Paused, _) if target == Screen::Title => {
@@ -579,11 +624,10 @@ impl App {
 
     /// Comandos do inventário: pôr na mão, fixar a técnica e gastar pontos.
     fn work(&mut self, action: MenuAction) {
-        use laminas_core::workshop::Item;
         let Some(s) = &mut self.session else { return };
         let w = &mut s.world;
-        let items = w.player.collection();
-        let item = items.get(self.work_item).copied();
+        let items = forge::pieces(&w.player);
+        let target = items.get(self.work_item).copied();
         self.work_note.clear();
         if matches!(action, MenuAction::Left | MenuAction::Right) {
             let len = items.len().max(1);
@@ -595,8 +639,15 @@ impl App {
             self.work_item = (self.work_item + step) % len;
             return;
         }
-        // A Forja age na peça em uso de cada arma, e no melhor amuleto de cada tipo.
-        let piece = item.and_then(|i| w.player.current(i));
+        // A Forja age na espada escolhida, e no melhor amuleto de cada tipo.
+        let piece = target.and_then(|t| match t {
+            Upgrade::Gear(id) => Some(Piece::Gear(id)),
+            Upgrade::Charm(kind) => w.player.current(Item::Amulet(kind)),
+        });
+        let sword = target.and_then(|t| match t {
+            Upgrade::Gear(id) => w.player.gear_by(id).and_then(Gear::sword),
+            Upgrade::Charm(_) => None,
+        });
         let done = if action == MenuAction::Erase {
             let Some(piece) = piece else { return };
             w.player.toggle_favorite(piece);
@@ -612,10 +663,8 @@ impl App {
                     return;
                 }
                 1 if w.buy_fortune() => "Fortuna permanente +25",
-                2 if piece.is_some_and(|p| w.upgrade(Upgrade::from(p))) => "Grau melhorado",
-                3 if matches!(item,Some(Item::Weapon(id)) if w.craft_copy(id)) => {
-                    "Cópia comum criada"
-                }
+                2 if target.is_some_and(|t| w.upgrade(t)) => "Grau melhorado",
+                3 if sword.is_some_and(|id| w.craft_copy(id)) => "Cópia comum criada",
                 4 => {
                     let tip = s.smith_tip(&self.texts);
                     self.go(Screen::Dialog(tip));
@@ -627,7 +676,15 @@ impl App {
                 }
             }
         };
-        self.work_note = done.into();
+        // Melhorar e copiar mudam a ordem: a escolha continua na mesma peça.
+        let after = forge::pieces(&w.player);
+        self.work_item = forge::follow(&items, self.work_item, &after);
+        // Comprar Fortuna já mostra a chance nova.
+        self.work_note = if action == MenuAction::Confirm && self.cursor == 1 {
+            format!("+25!   {}", forge::note(1, w.fortune()))
+        } else {
+            done.into()
+        };
         self.sounds.push(if action == MenuAction::Erase {
             Sfx::Block
         } else {
@@ -642,6 +699,17 @@ impl App {
         };
         let player = &mut session.world.player;
         let blade = RACK.get(self.cursor).copied();
+        if action == MenuAction::Filter {
+            self.status_view = !self.status_view;
+            return;
+        }
+        if action == MenuAction::Erase {
+            if let Some(id) = blade.filter(|id| player.owned.contains(id)) {
+                self.go(Screen::Backpack);
+                self.backpack = Backpack::of_weapon(id);
+            }
+            return;
+        }
         let sound = match (blade, action) {
             (Some(id), MenuAction::Confirm) => {
                 // Quem já está em uma mão passa para a outra.
@@ -924,6 +992,174 @@ mod tests {
         assert_eq!(p.workshop.fortune, 25);
         assert_eq!(p.copies(id, Rarity::Rare), 0);
         assert_eq!(p.sword(), Some(id));
+    }
+
+    /// Um jogo novo com estas cópias na mochila.
+    fn with_blades(dir: &Folder, blades: &[(SwordId, Rarity)]) -> App {
+        let mut app = open(dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        for &(id, rarity) in blades {
+            world.collect_blade(Blade { id, rarity }, &mut vec![]);
+        }
+        app.session.as_mut().unwrap().save_due = false;
+        app
+    }
+
+    #[test]
+    fn confirm_opens_equip_mark_and_protect() {
+        use MenuAction::*;
+        let dir = folder("acoes");
+        let hand = SwordId::STARTERS[2];
+        let mut app = with_blades(&dir, &[(hand, Rarity::Epic)]);
+        app.act(Inventory);
+        app.act(Confirm);
+        let piece = app.backpack.actions.as_ref().unwrap().piece;
+        app.act(Back);
+        assert_eq!(app.screen, Screen::Backpack, "Esc fecha só a lista");
+        assert!(app.backpack.actions.is_none());
+        // A épica é a primeira; a peça na mão continua sendo a comum.
+        app.act(Confirm);
+        app.act(Confirm);
+        let session = app.session.as_ref().unwrap();
+        let used = session.world.player.gear_of(hand).unwrap().id;
+        assert_eq!(laminas_core::workshop::Piece::Gear(used), piece);
+        assert!(session.save_due);
+        // X com a lista aberta continua levando à confirmação das marcadas.
+        for a in [Right, Confirm, Down, Down, Confirm, Confirm, Erase] {
+            app.act(a);
+        }
+        assert_eq!(app.screen, Screen::ConfirmPieces);
+    }
+
+    #[test]
+    fn a_weapon_with_many_copies_leads_to_the_filtered_backpack() {
+        use MenuAction::*;
+        let dir = folder("filtrada");
+        let other = SwordId::STARTERS[1];
+        let hand = SwordId::STARTERS[2];
+        let blades = [(other, Rarity::Common), (other, Rarity::Rare), (hand, Rarity::Rare)];
+        let mut app = with_blades(&dir, &blades);
+        app.go(Screen::Inventory);
+        let at = RACK.iter().position(|&id| id == other).unwrap();
+        let mine = RACK.iter().position(|&id| id == hand).unwrap();
+        for (weapon, copies, cursor) in [(other, 2, at), (hand, 2, mine)] {
+            app.cursor = cursor;
+            app.act(Erase);
+            assert_eq!(app.screen, Screen::Backpack);
+            let p = &app.session.as_ref().unwrap().world.player;
+            let list = app.backpack.list(p);
+            assert_eq!(list.len, copies);
+            for i in 0..list.len {
+                let (item, _) = crate::backpack::look(p, list.get(i).unwrap()).unwrap();
+                assert_eq!(item, laminas_core::workshop::Item::Weapon(weapon));
+            }
+            // Esc fecha a lista de ações, e só depois volta às armas.
+            app.act(Confirm);
+            app.act(Back);
+            assert_eq!(app.screen, Screen::Backpack);
+            app.act(Back);
+            assert_eq!((&app.screen, app.cursor), (&Screen::Inventory, cursor));
+        }
+        // Com uma cópia só, X faz o mesmo; sem a arma, nada acontece.
+        app.cursor = RACK.iter().position(|&id| id == SwordId::Presa).unwrap();
+        app.act(Erase);
+        assert_eq!(app.screen, Screen::Inventory);
+        // F troca entre a memória da arma e os status da peça.
+        assert!(!app.status_view);
+        app.act(Filter);
+        assert!(app.status_view);
+        // Aberta pelo jogo, a mochila não tem para onde voltar além dele.
+        app.act(Back);
+        app.act(Inventory);
+        app.act(Back);
+        assert_eq!(app.screen, Screen::Playing);
+    }
+
+    #[test]
+    fn the_forge_works_on_one_piece() {
+        use MenuAction::*;
+        use laminas_core::workshop::{Item, Upgrade};
+        let dir = folder("forja-peca");
+        let hand = SwordId::STARTERS[2];
+        let blades = [(hand, Rarity::Epic), (hand, Rarity::Common)];
+        let mut app = with_blades(&dir, &blades);
+        let world = &mut app.session.as_mut().unwrap().world;
+        let amulet = laminas_core::loot::Charm {
+            kind: CharmKind::Shell,
+            rarity: Rarity::Epic,
+        };
+        world.collect(amulet, &mut vec![]);
+        world.player.workshop.fragments = 10_000;
+        app.go(Screen::Workshop);
+        let selected = |app: &App| {
+            let p = &app.session.as_ref().unwrap().world.player;
+            crate::forge::pieces(p)[app.work_item]
+        };
+        // A Forja abre na espada que está na mão.
+        let held = app.session.as_ref().unwrap().world.player.gear_of(hand).unwrap().id;
+        assert_eq!(selected(&app), Upgrade::Gear(held));
+        app.work_item = 0;
+        // Cada espada por si, e depois os amuletos.
+        let mut seen = vec![selected(&app)];
+        for _ in 0..3 {
+            app.act(Right);
+            seen.push(selected(&app));
+        }
+        assert_eq!(seen[3], Upgrade::Charm(CharmKind::Shell));
+        assert!(seen[..3].iter().all(|t| matches!(t, Upgrade::Gear(_))));
+        app.act(Right);
+        assert_eq!(selected(&app), seen[0]);
+        // A comum vem depois da épica. Melhorar age nela, e a escolha continua sobre ela.
+        app.act(Right);
+        app.act(Right);
+        let target = selected(&app);
+        let Upgrade::Gear(id) = target else {
+            panic!("{target:?}")
+        };
+        let gear = |app: &App| app.session.as_ref().unwrap().world.player.gear_by(id).cloned();
+        assert_eq!(gear(&app).unwrap().rarity, Rarity::Common);
+        app.cursor = 2;
+        for _ in 0..4 {
+            app.act(Confirm);
+            assert_eq!(selected(&app), target);
+        }
+        let raised = gear(&app).unwrap();
+        assert_eq!(raised.rarity, Rarity::Legendary);
+        assert_eq!(raised.affixes.len(), Rarity::Legendary.affixes());
+        // Proteger e copiar também agem na escolhida.
+        app.act(Erase);
+        assert!(gear(&app).unwrap().favorite);
+        assert_eq!(selected(&app), target);
+        app.cursor = 3;
+        let copies = |app: &App| app.session.as_ref().unwrap().world.player.stock(Item::Weapon(hand));
+        let before = copies(&app)[0];
+        app.act(Confirm);
+        assert_eq!(copies(&app)[0], before + 1);
+        assert_eq!(selected(&app), target);
+        // Reciclada a escolhida, o cursor fica em uma vizinha que ainda existe.
+        app.act(Left);
+        app.act(Right);
+        let p = &app.session.as_ref().unwrap().world.player;
+        let all = crate::forge::pieces(p);
+        let doomed = p.leftovers();
+        let at = all
+            .iter()
+            .position(|t| matches!(t, Upgrade::Gear(id) if doomed.contains(&laminas_core::workshop::Piece::Gear(*id))))
+            .expect("há sobra");
+        app.work_item = at;
+        let gone = selected(&app);
+        app.cursor = 0;
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Recycle);
+        app.act(Down);
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Workshop);
+        let p = &app.session.as_ref().unwrap().world.player;
+        let left = crate::forge::pieces(p);
+        assert!(!left.contains(&gone));
+        let next = all[at..].iter().find(|t| left.contains(t));
+        assert_eq!(next.copied().unwrap_or(left[left.len() - 1]), left[app.work_item]);
     }
 
     #[test]
