@@ -3,6 +3,7 @@ use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use laminas_core::lands::Realm;
 use laminas_core::loadout::LESSON_COST;
+use laminas_core::lands::Place;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::player::Player;
 use laminas_core::progress::{MAX_SWORD_LEVEL, sword_xp_for_next, xp_for_next};
@@ -23,7 +24,7 @@ use crate::hud::{
 use crate::moves;
 use crate::naming::{self, piece_name};
 use crate::scenery::scatter;
-use crate::session::fire_name;
+use crate::session::{fire_name, place_name};
 use crate::screens::{
     CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
     title_items,
@@ -733,20 +734,41 @@ fn dark_note(dark: usize) -> String {
     }
 }
 
+/// Quantas linhas da fogueira cabem de uma vez.
+const FIRE_ROWS: usize = 7;
+
+/// A primeira linha à mostra, para a escolhida ficar no meio quando a lista não cabe.
+fn first_row(cursor: usize, len: usize) -> usize {
+    cursor.saturating_sub(FIRE_ROWS / 2).min(len.saturating_sub(FIRE_ROWS))
+}
+
 fn fire(app: &App, font: &Font, sprites: &Sprites, trips: &[u8]) {
     let Some(session) = &app.session else { return };
     let world = &session.world;
     let items = fire_items(trips);
-    let tall = 62.0 + items.len() as f32 * 13.0;
+    let rows = items.len().min(FIRE_ROWS);
+    let tall = 62.0 + rows as f32 * 13.0;
     let top = ((180.0 - tall) / 2.0).round();
     veil();
     panel(sprites, 50.0, top, 220.0, tall);
     font.centered("Fogueira", MIDDLE, top + 7.0, FADED);
     font.centered(fire_name(world.last_campfire), MIDDLE, top + 20.0, GOLD);
-    options(font, &items, app.cursor, top + 38.0);
+    let first = first_row(app.cursor, items.len());
+    let y = top + 38.0;
+    options(font, &items[first..first + rows], app.cursor - first, y);
+    // Há mais linhas para cima ou para baixo.
+    if first > 0 {
+        font.draw("↑", 256.0, y, GOLD);
+    }
+    if first + rows < items.len() {
+        font.draw("↓", 256.0, y + (rows - 1) as f32 * 13.0, GOLD);
+    }
+    let home = world.place == Place::Village;
     let note = match app.cursor.checked_sub(1).and_then(|i| trips.get(i)) {
+        None if home => "Aqui aparecem as que você já acendeu".into(),
         None => dark_note(world.dark_fires()),
-        Some(0) => "Os portais dos outros mundos ficam na vila".into(),
+        Some(0) => "De lá dá para ir a qualquer fogueira acesa".into(),
+        Some(&n) if home => world.fire_world(n).map_or("", place_name).to_string(),
         Some(_) => "Viajar até lá".into(),
     };
     font.centered(&note, MIDDLE, top + tall - 17.0, FADED);
@@ -1126,7 +1148,6 @@ mod tests {
 
     #[test]
     fn every_fire_has_a_name_that_fits() {
-        use laminas_core::lands::Place;
         use laminas_core::map::Marker;
         let font = crate::font::for_tests();
         let lands = crate::load_lands(&crate::root()).unwrap();
@@ -1146,7 +1167,20 @@ mod tests {
         for text in [dark_note(0), dark_note(1), dark_note(2)] {
             assert!(font.width(&text) <= 210, "{text}");
         }
-        assert!(font.width("Os portais dos outros mundos ficam na vila") <= 210);
+        assert!(font.width("De lá dá para ir a qualquer fogueira acesa") <= 210);
+    }
+
+    #[test]
+    fn the_fire_list_always_shows_the_chosen_line() {
+        for len in 1..=12 {
+            for cursor in 0..len {
+                let first = first_row(cursor, len);
+                assert!((first..first + FIRE_ROWS).contains(&cursor));
+                assert!(first + len.min(FIRE_ROWS) <= len);
+            }
+        }
+        let font = crate::font::for_tests();
+        assert!(font.has('↑') && font.has('↓'));
     }
 
     #[test]

@@ -56,13 +56,14 @@ fn a_fire_lights_when_the_player_arrives_and_becomes_the_place_to_wake() {
 #[test]
 fn trips_go_to_the_village_and_to_lit_fires_of_the_same_world() {
     let mut w = begin();
-    // Na vila só há a dela: para os outros mundos, só pelos portais.
+    stand(&mut w, 0);
+    assert_eq!(w.fire_trips(), [], "nada aceso lá fora");
     go(&mut w, Place::Forest);
     stand(&mut w, 1);
     stand(&mut w, 4);
     go(&mut w, Place::Village);
     stand(&mut w, 0);
-    assert_eq!(w.fire_trips(), []);
+    assert_eq!(w.fire_trips(), [1, 4], "da vila, para todas as acesas");
     go(&mut w, Place::Ruins);
     stand(&mut w, 2);
     assert_eq!(w.fire_trips(), [0], "a outra das Ruínas ainda está apagada");
@@ -72,6 +73,11 @@ fn trips_go_to_the_village_and_to_lit_fires_of_the_same_world() {
     go(&mut w, Place::Forge);
     stand(&mut w, 8);
     assert_eq!(w.fire_trips(), [0, 2, 10]);
+    assert_eq!(w.ride(0), [Event::Rode(0)]);
+    assert_eq!(w.fire_trips(), [1, 4, 2, 10, 8]);
+    assert_eq!(w.fire_world(8), Some(Place::Ruins));
+    assert_eq!(w.ride(8), [Event::Rode(8)]);
+    assert_eq!((w.place, w.last_campfire), (Place::Forge, 8));
     // Longe de uma fogueira não se viaja.
     w.player.pos += vec2(0.0, 200.0);
     assert_eq!(w.fire_trips(), []);

@@ -1,5 +1,5 @@
 //! As fogueiras como checkpoints: acendem quando o jogador chega perto, dizem onde ele acorda e
-//! levam umas às outras. Só dentro do mesmo mundo, ou para a vila: ir a outro mundo é com os portais.
+//! levam umas às outras. A da vila leva a todas; as outras, só às do mesmo mundo e à da vila.
 
 use crate::lands::Place;
 use crate::map::{Marker, TILE};
@@ -64,8 +64,13 @@ impl World {
         }
     }
 
-    /// Para que fogueiras dá para viajar daqui: a da vila e as acesas deste mundo, com a do castelo
-    /// por último. Vazio longe de uma fogueira ou no meio de uma provação.
+    /// Em que mundo fica esta fogueira.
+    pub fn fire_world(&self, n: u8) -> Option<Place> {
+        self.fire_place(n).map(Place::world)
+    }
+
+    /// Para que fogueiras acesas dá para viajar daqui, mundo por mundo, com a do castelo por último: da
+    /// vila, para todas; das outras, para a vila e as do mesmo mundo. Vazio longe de uma fogueira ou no meio de uma provação.
     pub fn fire_trips(&self) -> Vec<u8> {
         let Some(Marker::Campfire(here)) = self.nearby() else {
             return Vec::new();
@@ -79,9 +84,11 @@ impl World {
             .iter()
             .filter(|&&n| n != here)
             .filter_map(|&n| Some((self.fire_place(n)?, n)))
-            .filter(|(place, _)| *place == Place::Village || place.world() == world)
+            .filter(|(place, _)| {
+                [*place, world].contains(&Place::Village) || place.world() == world
+            })
             .collect();
-        trips.sort_by_key(|(place, n)| (*place != Place::Village, place.castle(), *n));
+        trips.sort_by_key(|(place, n)| (place.world() as usize, place.castle(), *n));
         trips.into_iter().map(|(_, n)| n).collect()
     }
 
