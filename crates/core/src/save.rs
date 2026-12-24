@@ -13,10 +13,12 @@ use crate::map::TILE;
 use crate::math::vec2;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::loadout::Loadout;
+use crate::player::Player;
+use crate::skill::SkillId;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-pub const SAVE_VERSION: u32 = 5;
+pub const SAVE_VERSION: u32 = 6;
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -37,7 +39,7 @@ impl fmt::Display for SaveError {
             SaveError::Version(v) => {
                 write!(
                     f,
-                    "é da versão {v}, e este jogo lê apenas a versão {SAVE_VERSION}"
+                    "é da versão {v}, e este jogo lê as versões 5 e {SAVE_VERSION}"
                 )
             }
             SaveError::UnknownContent(what) => write!(f, "cita algo que não existe: {what}"),
@@ -83,7 +85,9 @@ struct SaveFile {
     swords: Vec<SavedSword>,
     equipped: [Option<SwordId>; 2],
     #[serde(default)]
-    loadout: Loadout,
+    loadout: Option<Loadout>,
+    #[serde(skip_serializing)]
+    pinned: Option<SkillId>,
     flags: Flags,
     last_campfire: u8,
     /// O castelo cuja porta do chefe é o checkpoint.
@@ -127,7 +131,8 @@ pub fn to_text(world: &World) -> String {
             })
             .collect(),
         equipped: p.equipped,
-        loadout: p.loadout.clone(),
+        loadout: Some(p.loadout.clone()),
+        pinned: None,
         flags: world.flags,
         last_campfire: world.last_campfire,
         doorstep: world.doorstep,
@@ -172,7 +177,7 @@ pub fn to_text(world: &World) -> String {
 /// Recria a partida, com o jogador na última fogueira.
 pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
-    if version != SAVE_VERSION {
+    if !matches!(version, 5 | SAVE_VERSION) {
         return Err(SaveError::Version(version));
     }
     let file: SaveFile = read(text)?;
@@ -213,8 +218,13 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     p.next_gear = file.next_gear;
     p.equipped = file.equipped;
     p.active = usize::from(p.equipped[0].is_none() && p.equipped[1].is_some());
-    p.loadout = file.loadout;
-    if !p.valid_loadout(world.flags.bragar) {
+    p.loadout = if version == 5 {
+        migrate_v5(p, file.pinned)?
+    } else {
+        file.loadout
+            .ok_or_else(|| SaveError::Unreadable("faltam as skills".into()))?
+    };
+    if !p.valid_loadout(&world.flags) {
         return Err(SaveError::Unreadable("skill ou encaixe impossível".into()));
     }
     p.worn = file.worn;
@@ -237,6 +247,28 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     world.player.charmed.spent = file.second_chance_used;
     world.seen.look(bed);
     Ok(world)
+}
+
+fn migrate_v5(p: &Player, pinned: Option<SkillId>) -> Result<Loadout, SaveError> {
+    // Antes de ensinar as equipadas, a técnica fixada já precisava vir de uma arma dominada.
+    if pinned.is_some_and(|id| id.class().is_some() || !p.knows(id)) {
+        return Err(SaveError::Unreadable(
+            "técnica fixada sem ter sido aprendida".into(),
+        ));
+    }
+    let mut build = Loadout::default();
+    let equipped = p.equipped.map(|sword| sword.map(SkillId::taught_by));
+    for id in equipped.into_iter().flatten() {
+        if !p.knows(id) && !build.taught.contains(&id) {
+            build.taught.push(id);
+        }
+    }
+    build.slots[0] = pinned.or(equipped[p.active]);
+    let other = equipped[1 - p.active];
+    if p.open_slots() >= 2 && other != build.slots[0] {
+        build.slots[1] = other;
+    }
+    Ok(build)
 }
 
 /// Recusa peças que o jogo nunca gravaria. Os limites são os do grau, e não os da tabela atual, para

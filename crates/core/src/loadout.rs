@@ -6,7 +6,7 @@ use crate::map::Marker;
 use crate::modifier::{ModId, ModKind};
 use crate::player::Player;
 use crate::skill::SkillId;
-use crate::world::{INTERACT_REACH, World};
+use crate::world::{Flags, INTERACT_REACH, World};
 
 pub const LESSON_COST: u32 = 60;
 
@@ -48,10 +48,41 @@ impl Player {
                 .any(|id| self.mastered(id) && SkillId::taught_by(id) == skill)
     }
 
-    pub(crate) fn valid_loadout(&self, bragar: bool) -> bool {
+    pub(crate) fn valid_loadout(&self, flags: &Flags) -> bool {
         let build = &self.loadout;
-        let repeated = |i: usize| build.mods[..i].contains(&build.mods[i]);
-        if (0..build.mods.len()).any(repeated) {
+        if build.mods.len() > flags.earned_mods()
+            || build
+                .mods
+                .iter()
+                .enumerate()
+                .any(|(i, id)| build.mods[..i].contains(id))
+        {
+            return false;
+        }
+        // Só a escolha inicial, as aulas da Forja e as armas da migração ficam gravadas.
+        let mut initial = 0;
+        let mut inherited = 0;
+        for (i, &id) in build.taught.iter().enumerate() {
+            let possible = match id.class() {
+                Some(class) if class == self.class => {
+                    initial += 1;
+                    initial == 1
+                }
+                Some(_) => flags.bragar,
+                None => {
+                    inherited += 1;
+                    inherited <= 2
+                        && self
+                            .owned
+                            .iter()
+                            .any(|&sword| SkillId::taught_by(sword) == id)
+                }
+            };
+            if !possible || build.taught[..i].contains(&id) {
+                return false;
+            }
+        }
+        if self.level < 4 && initial == 0 && !build.mods.is_empty() {
             return false;
         }
         let mut fitted = Vec::new();
@@ -64,7 +95,7 @@ impl Player {
                 return false;
             }
             let fit = build.fits[index];
-            if fit.form.is_some() && fit.effect.is_some() && !(index == 0 && bragar) {
+            if fit.form.is_some() && fit.effect.is_some() && !(index == 0 && flags.bragar) {
                 return false;
             }
             for (id, kind) in [(fit.form, ModKind::Form), (fit.effect, ModKind::Effect)] {
@@ -109,6 +140,13 @@ impl Player {
             build.fits[slot].retain_for(skill);
         }
         true
+    }
+}
+
+impl Flags {
+    fn earned_mods(&self) -> usize {
+        let dens = self.embers.iter().filter(|&&lit| lit).count();
+        1 + dens + usize::from(self.bragar) + usize::from(self.akane)
     }
 }
 
@@ -179,9 +217,9 @@ impl World {
     }
 
     pub fn owed_mods(&self) -> usize {
-        let dens = self.flags.embers.iter().filter(|&&lit| lit).count();
-        let earned = 1 + dens + usize::from(self.flags.bragar) + usize::from(self.flags.akane);
-        earned.saturating_sub(self.player.loadout.mods.len())
+        self.flags
+            .earned_mods()
+            .saturating_sub(self.player.loadout.mods.len())
     }
 
     pub fn choose_mod(&mut self, id: ModId) -> bool {

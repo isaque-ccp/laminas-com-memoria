@@ -18,9 +18,11 @@ use laminas_core::lands::Place;
 use laminas_core::loot::{Drop, Prize};
 use laminas_core::map::{Map, Marker, TILE, tile_of};
 use laminas_core::math::{Vec2, vec2};
+use laminas_core::modifier::ModId;
 use laminas_core::player::Action;
 use laminas_core::progress::{MAX_LEVEL, Stat};
 use laminas_core::save::{from_text, to_text};
+use laminas_core::skill::SkillId;
 use laminas_core::trick::Shot;
 use laminas_core::world::{Event, World};
 
@@ -112,6 +114,63 @@ fn looks_away(w: &World, distracted: bool) -> bool {
     distracted && (w.steps / 90).is_multiple_of(3)
 }
 
+fn train(w: &mut World) {
+    let p = &mut w.player;
+    if p.open_slots() >= 2 && p.loadout.slots[1].is_none() {
+        assert!(p.put_skill(1, Some(SkillId::of_class(p.class)[1])));
+    }
+    if p.open_slots() == 3
+        && p.loadout.slots[2].is_none()
+        && let Some(id) = p.owned.iter().copied().find(|&id| p.mastered(id))
+    {
+        assert!(p.put_skill(2, Some(SkillId::taught_by(id))));
+    }
+    while w.owed_mods() > 0 {
+        use ModId::*;
+        let slots = w.player.loadout.slots;
+        let (id, slot) = [
+            (Peconha, 1),
+            (Pavio, 0),
+            (Sangria, 2),
+            (Leque, 1),
+            (Retorno, 1),
+            (Brasa, 0),
+        ]
+        .into_iter()
+        .filter(|(id, _)| !w.player.loadout.mods.contains(id))
+        .find_map(|(id, preferred)| {
+            let accepts = |&slot: &usize| slots[slot].is_some_and(|s| id.fits(s));
+            [preferred, 0, 1, 2]
+                .into_iter()
+                .find(accepts)
+                .map(|slot| (id, slot))
+        })
+        .expect("falta uma skill compatível com os modificadores restantes");
+        assert!(w.choose_mod(id));
+        assert!(w.fit(slot, id));
+    }
+}
+
+fn cast(w: &World, foe: &Enemy) -> [bool; 3] {
+    let mut buttons = [false; 3];
+    if w.player.charges > 0 {
+        let slots = w.player.loadout.slots;
+        let group = w
+            .enemies
+            .iter()
+            .any(|e| e.id != foe.id && (e.pos - w.player.pos).length() < 34.0);
+        let slot = if group {
+            0
+        } else if foe.elite() && slots[2].is_some() {
+            2
+        } else {
+            usize::from(slots[1].is_some())
+        };
+        buttons[slot] = true;
+    }
+    buttons
+}
+
 /// Sai da frente dos avisos e bate nas aberturas.
 fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
     let to = foe.pos - w.player.pos;
@@ -121,7 +180,7 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
-        skills: [w.player.charges > 0, false, false],
+        skills: cast(w, foe),
         ..NONE
     };
     let open = matches!(
@@ -174,6 +233,7 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
 
 #[derive(Debug, Default)]
 struct Journey {
+    cast: [bool; 3],
     minutes: f32,
     deaths: u32,
     level: u32,
@@ -269,8 +329,8 @@ fn wear_if_better(w: &mut World, id: GearId) {
 
 fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journey {
     let mut w = World::new_game(data(), all_lands(), class, seed);
-    let first = laminas_core::skill::SkillId::of_class(class)[0];
-    assert!(w.start_build(first, laminas_core::modifier::ModId::Brasa));
+    let first = SkillId::of_class(class)[0];
+    assert!(w.start_build(first, ModId::Brasa));
     let mut journey = Journey::default();
     let (mut resting, mut lost) = (false, 0);
     // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos
@@ -286,6 +346,7 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
         if step == 8 * 60 * 60 {
             w = from_text(&to_text(&w), data(), all_lands()).unwrap();
         }
+        train(&mut w);
         while w.player.points > 0 {
             let stat = if w.player.points.is_multiple_of(2) {
                 Stat::Vigor
@@ -388,6 +449,16 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             }
         };
         for event in w.step(&input) {
+            if let Event::Skill(id) = event {
+                let slot = w
+                    .player
+                    .loadout
+                    .slots
+                    .iter()
+                    .position(|&s| s == Some(id))
+                    .unwrap();
+                journey.cast[slot] = true;
+            }
             if matches!(event, Event::Hit { .. }) {
                 hit_at = step;
             }
@@ -467,6 +538,7 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             w.place, w.player.pos, w.trial
         ));
     }
+    assert_eq!(w.owed_mods(), 0);
     journey.deaths = w.deaths;
     journey.level = w.player.level;
     journey.swords = w.player.owned.len();
@@ -492,6 +564,7 @@ fn every_class_can_finish_the_whole_game() {
         let journey = run.join().unwrap();
         println!("{class:?}, distraído {distracted}: {journey:?}");
         assert!(journey.minutes > 0.0, "{class:?} não terminou");
+        assert_eq!(journey.cast, [true; 3], "{class:?}");
         assert!(journey.swords >= 11, "{class:?}: {}", journey.swords);
         assert!(journey.level >= 30, "{class:?}: nível {}", journey.level);
     }

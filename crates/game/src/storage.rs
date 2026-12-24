@@ -243,7 +243,7 @@ mod tests {
     fn other_versions_are_refused_and_kept() {
         let dir = Folder::new("outras-versoes");
         let (data, lands, text) = game();
-        for version in [0, 1, 2, 3, 4, 6, 99] {
+        for version in [0, 1, 2, 3, 4, 7, 99] {
             let old = format!("(version: {version})");
             assert!(
                 matches!(from_text(&old,data.clone(),lands.clone()),Err(laminas_core::save::SaveError::Version(v)) if v==version)
@@ -257,6 +257,7 @@ mod tests {
                 panic!()
             };
             assert!(why.contains(&format!("versão {version}")));
+            assert!(why.contains("versões 5 e 6"));
             assert_eq!(fs::read_to_string(path).unwrap(), old);
             store(&dir.0, 0, &text).unwrap();
             assert_eq!(
@@ -264,6 +265,28 @@ mod tests {
                 old
             );
         }
+    }
+
+    #[test]
+    fn upgrading_keeps_the_original_version_five_bytes() {
+        let dir = Folder::new("migrar");
+        let (data, lands, _) = game();
+        let old = include_str!("../../core/tests/saves/v5_pinned.ron");
+        store(&dir.0, 1, old).unwrap();
+        let LoadOutcome::Loaded(world) = load(&dir.0, 1, &data, &lands) else {
+            panic!("deveria abrir a versão 5")
+        };
+        let new = to_text(&world);
+        assert_eq!(version_of(&new), Some(6));
+        assert_eq!(fs::read(dir.0.join("save-2.ron")).unwrap(), old.as_bytes());
+        store(&dir.0, 1, &new).unwrap();
+        store(&dir.0, 1, &new).unwrap();
+        assert_eq!(
+            fs::read(dir.0.join("save-2.versao-5.ron")).unwrap(),
+            old.as_bytes()
+        );
+        assert_eq!(fs::read_to_string(dir.0.join("save-2.ron")).unwrap(), new);
+        assert!(!dir.0.join("save-2.versao-5-2.ron").exists());
     }
 
     #[test]
@@ -280,7 +303,7 @@ mod tests {
         // Sobre a versão de agora não há o que guardar.
         store(&dir.0, 0, &new).unwrap();
         assert!(!dir.0.join("save.versao-3-2.ron").exists());
-        assert!(!dir.0.join("save.versao-5.ron").exists());
+        assert!(!dir.0.join("save.versao-6.ron").exists());
 
         // Um original que já está guardado não é copiado de novo.
         fs::write(dir.0.join("save.ron"), old).unwrap();

@@ -7,6 +7,7 @@ use laminas_core::gear::{AffixKind, Effect};
 use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
+use laminas_core::modifier::ModId;
 use laminas_core::progress::Stat;
 use laminas_core::save::{SAVE_VERSION, SaveError, from_text, to_text, version_of};
 use laminas_core::skill::SkillId;
@@ -141,7 +142,7 @@ fn gear_survives_closing_the_game() {
     let mut before = armoury();
     let mut after = load(&to_text(&before)).unwrap();
     assert_eq!(version_of(&to_text(&before)), Some(SAVE_VERSION));
-    assert_eq!(SAVE_VERSION, 5);
+    assert_eq!(SAVE_VERSION, 6);
     assert_eq!(after.player.gear(), before.player.gear());
     let id = SwordId::VentoRaso;
     assert_eq!(after.player.gear_of(id), before.player.gear_of(id));
@@ -255,4 +256,167 @@ fn impossible_pieces_are_refused() {
     let fewer = text.replacen("rarity: Uncommon", "rarity: Rare", 1);
     assert_ne!(fewer, text);
     assert!(load(&fewer).is_ok());
+}
+
+const PINNED: &str = include_str!("saves/v5_pinned.ron");
+const TWO: &str = include_str!("saves/v5_two.ron");
+const LEVEL_TWO: &str = include_str!("saves/v5_level2.ron");
+const UNARMED: &str = include_str!("saves/v5_unarmed.ron");
+
+#[test]
+fn a_version_5_save_keeps_its_technique_on_the_same_button() {
+    use SkillId::*;
+    let w = load(PINNED).unwrap();
+    assert_eq!(
+        w.player.loadout.slots,
+        [Some(Tremor), Some(MilPontos), None]
+    );
+    assert!(w.player.knows(PassoCortante));
+    assert!(w.player.mastered(SwordId::QuebraMuro));
+    assert_eq!((w.steps, w.deaths), (98765, 4));
+    assert_eq!(w.player.gear().len(), 3);
+    assert!(matches!(
+        load(&PINNED.replace("Some(Tremor)", "Some(MilPontos)")),
+        Err(SaveError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn both_equipped_weapons_teach_their_skill() {
+    use SkillId::*;
+    let w = load(TWO).unwrap();
+    assert_eq!(
+        w.player.loadout.slots,
+        [Some(PassoCortante), Some(MilPontos), None]
+    );
+    for id in w.player.equipped.into_iter().flatten() {
+        assert!(!w.player.mastered(id));
+        assert!(w.player.knows(SkillId::taught_by(id)));
+    }
+    assert!(w.player.knows(Roda) && w.player.knows(Risco));
+    assert!(!w.owes_build());
+    assert_eq!(w.owed_mods(), 1);
+    let second_only = TWO.replace("Some(VentoRaso)", "None");
+    let w = load(&second_only).unwrap();
+    assert_eq!(w.player.loadout.slots, [Some(MilPontos), None, None]);
+}
+
+#[test]
+fn the_second_waits_when_the_slot_is_closed() {
+    use SkillId::*;
+    let mut w = load(LEVEL_TWO).unwrap();
+    assert_eq!(w.player.loadout.slots, [Some(PassoCortante), None, None]);
+    assert!(w.player.knows(MilPontos));
+    assert!(w.owes_build());
+    assert!(w.start_build(Risco, ModId::Leque));
+    let mut w = load(&to_text(&w)).unwrap();
+    assert_eq!(w.player.loadout.slots[0], Some(PassoCortante));
+    assert!(!w.owes_build());
+    w.player.gain_xp(2000);
+    assert!(w.player.put_skill(1, Some(MilPontos)));
+}
+
+#[test]
+fn old_characters_are_owed_a_build_and_boss_modifiers() {
+    let mut w = load(UNARMED).unwrap();
+    assert_eq!(w.player.loadout.slots, [None; 3]);
+    assert!(w.owes_build());
+    assert!(w.start_build(SkillId::Roda, ModId::Pavio));
+    assert_eq!(w.owed_mods(), 0);
+    let mut w = load(PINNED).unwrap();
+    assert_eq!(w.flags.embers, [false; 3]);
+    assert_eq!(w.owed_mods(), 3);
+    assert!(w.choose_mod(ModId::Brasa));
+    let w = load(&to_text(&w)).unwrap();
+    assert_eq!(w.owed_mods(), 2);
+    assert_eq!(w.player.loadout.slots[0], Some(SkillId::Tremor));
+}
+
+#[test]
+fn the_loadout_survives_closing_the_game() {
+    let mut w = load(PINNED).unwrap();
+    w.flags.embers[1] = true;
+    assert!(w.player.put_skill(0, Some(SkillId::Risco)));
+    for (slot, id) in [(0, ModId::Leque), (0, ModId::Brasa), (1, ModId::Peconha)] {
+        assert!(w.choose_mod(id));
+        assert!(w.fit(slot, id));
+    }
+    let text = to_text(&w);
+    assert_eq!(version_of(&text), Some(6));
+    assert!(!text.contains("pinned:"));
+    let again = load(&text).unwrap();
+    assert_eq!(again.player.loadout, w.player.loadout);
+    assert_eq!(again.owed_mods(), 1);
+    assert_eq!(again.flags, w.flags);
+    assert_eq!(again.player.gear(), w.player.gear());
+    assert!(matches!(
+        load(&text.replace("loadout:", "missing:")),
+        Err(SaveError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn impossible_loadouts_are_refused() {
+    use ModId::*;
+    use SkillId::*;
+    let mut w = game(ClassId::Ronin, 1);
+    assert!(w.start_build(Risco, Leque));
+    w.player.gain_xp(2050);
+    w.flags.embers[0] = true;
+    assert!(w.player.put_skill(1, Some(Roda)));
+    assert!(w.choose_mod(Brasa));
+    assert!(w.fit(1, Brasa));
+    let good = w.player.loadout.clone();
+    assert!(load(&to_text(&w)).is_ok());
+    let mut refuse = |change: fn(&mut laminas_core::loadout::Loadout)| {
+        w.player.loadout = good.clone();
+        change(&mut w.player.loadout);
+        assert!(
+            matches!(load(&to_text(&w)), Err(SaveError::Unreadable(_))),
+            "{:?}",
+            w.player.loadout
+        );
+    };
+    refuse(|b| b.slots[1] = Some(Tremor));
+    refuse(|b| b.slots.swap(0, 1));
+    refuse(|b| {
+        b.fits[0].form = None;
+        b.fits[0].effect = Some(Brasa);
+    });
+    refuse(|b| {
+        b.slots.swap(1, 2);
+        b.fits.swap(1, 2);
+    });
+    refuse(|b| b.mods.push(Sangria));
+    refuse(|b| {
+        b.mods[0] = Brasa;
+        b.fits[0].form = None;
+    });
+    refuse(|b| b.taught.push(Risco));
+    refuse(|b| b.taught.push(Roda));
+    refuse(|b| b.taught.push(Desafio));
+    refuse(|b| b.taught.push(Tremor));
+
+    let mut pending = load(LEVEL_TWO).unwrap();
+    pending.player.loadout.mods.push(Brasa);
+    assert!(matches!(
+        load(&to_text(&pending)),
+        Err(SaveError::Unreadable(_))
+    ));
+}
+
+#[test]
+fn migration_preserves_every_other_saved_field() {
+    for old in [UNARMED, LEVEL_TWO, TWO, PINNED] {
+        let new = to_text(&load(old).unwrap());
+        let unchanged = |text: &str, field: &str| {
+            let (before, rest) = text.split_once(field).unwrap();
+            let (_, after) = rest.split_once("chests:").unwrap();
+            format!("{before}{after}")
+        };
+        assert_eq!(
+            unchanged(&old.replace("version: 5", "version: 6"), "pinned:"),
+            unchanged(&new, "loadout:")
+        );
+    }
 }
