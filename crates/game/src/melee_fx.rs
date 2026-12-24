@@ -19,7 +19,6 @@ use crate::sprites::{Look, Sheet, Sprites};
 
 /// Quadros de `shots.png`, `fx.png` e `souls.png` usados aqui.
 const DAGGER_SPIN: u32 = 4;
-const PUNCH: u32 = 21;
 const BURST: u32 = 22;
 const GLINT: u32 = 9;
 const HONED_MARK: u32 = 21;
@@ -27,8 +26,6 @@ const PACE_MARK: u32 = 27;
 const HEAT_MARK: u32 = 29;
 /// Quanto do quadro da arma some quando uma das adagas está no ar: a de baixo.
 const LONE_DAGGER: f32 = 6.0;
-/// O punho fica à frente do meio do quadro dele.
-const KNUCKLES: f32 = 4.0;
 /// Passos que um corte das adagas fica na tela.
 const CUT_LIFE: u32 = 6;
 
@@ -130,7 +127,6 @@ pub enum Mark {
     Ring { radius: f32, wide: f32 },
     /// O golpe de cima: sobe atrás da cabeça e cai à frente.
     Slam { radius: f32, wide: f32 },
-    Fist { at: Vec2, angle: f32, scale: f32 },
     Burst { at: Vec2, step: u32, scale: f32 },
 }
 
@@ -309,29 +305,17 @@ fn plan(
         }
         (SwordKind::Pole, _) => push(arc(reach, f - half + 0.15, f + half - 0.15, 7.5)),
         (SwordKind::Fists, Move::Light(n)) => {
-            // Um punho de cada vez; o terceiro vai no meio, maior. O soco é a própria faixa na mão.
+            // O braço já é o rastro (`wraps`): aqui só o estalo na ponta e até onde o soco chega.
             let (off, size) = match n {
-                1 => (-5.0, 0.45),
-                2 => (5.0, 0.45),
+                1 => (-2.0, 0.45),
+                2 => (2.0, 0.45),
                 _ => (0.0, 0.65),
             };
-            let tip = polar(f, reach - 1.0) + side * off;
-            push(Mark::Line {
-                from: tip - polar(f, 12.0),
-                to: tip - polar(f, 3.0),
-                wide: 2.5,
-            });
-            push(burst(tip, size));
+            push(burst(polar(f, reach - 1.0) + side * off, size));
             push(sweep(1.0, reach, 2.0));
         }
         (SwordKind::Fists, Move::Branch(Branch::Flurry)) => {
-            // Na sequência os punhos se multiplicam, um de cada lado.
-            let off = [-7.0, 7.0, -3.0, 3.0][k.min(3)];
-            push(Mark::Fist {
-                at: polar(f, reach - 4.0) + side * off,
-                angle: f,
-                scale: 0.65,
-            });
+            let off = [-5.0, 5.0, -2.0, 2.0][k.min(3)];
             push(burst(polar(f, reach - 1.0) + side * off, 0.5));
             push(sweep(if k % 2 == 0 { 1.0 } else { -1.0 }, reach, 2.0));
         }
@@ -435,13 +419,6 @@ fn shot(sprites: &Sprites, frame: u32, at: Vec2, look: Look) {
 }
 
 fn paint(sprites: &Sprites, center: Vec2, facing: f32, mark: Mark, ink: &Ink, tinted: Color) {
-    let look = |turn: f32, scale: f32| Look {
-        turn,
-        scale,
-        flip_y: turn.cos() < -0.01,
-        tint: faded(tinted, ink.alpha),
-        ..Look::default()
-    };
     match mark {
         Mark::Arc {
             radius,
@@ -460,10 +437,6 @@ fn paint(sprites: &Sprites, center: Vec2, facing: f32, mark: Mark, ink: &Ink, ti
                 })
                 .collect();
             ink.ribbon(&points, wide);
-        }
-        Mark::Fist { at, angle, scale } => {
-            let at = center + at - polar(angle, KNUCKLES * scale);
-            shot(sprites, PUNCH, at, look(angle, scale));
         }
         Mark::Burst { at, step, scale } => {
             let look = Look {
@@ -554,12 +527,11 @@ pub fn charging(sprites: &Sprites, player: &Player, hand: Vec2, clock: u32) {
     }
 }
 
-/// Como a arma fica na mão nos golpes destas três: para onde aponta e onde fica o meio do desenho.
+/// Como a arma fica na mão nos golpes das adagas e do bastão: para onde aponta e onde fica o meio do desenho.
 pub fn held(player: &Player, hand: Vec2) -> Option<(f32, Vec2)> {
     let kind = match player.sword()? {
         SwordId::DuasIrmas => SwordKind::Daggers,
         SwordId::CaminhoLongo => SwordKind::Pole,
-        SwordId::MaosVazias => SwordKind::Fists,
         _ => return None,
     };
     // Na esquiva quem manda é a pose dela.
@@ -582,30 +554,6 @@ pub fn held(player: &Player, hand: Vec2) -> Option<(f32, Vec2)> {
         (a.phase() != Phase::Windup).then_some((k, done))
     });
     match kind {
-        SwordKind::Fists => {
-            // Os punhos apontam sempre para a frente: vão e voltam, sem girar.
-            let (slide, off) = match (&player.action, attack) {
-                (Action::Charge { t, .. }, _) => {
-                    let part = player.draw().unwrap_or(0.0);
-                    let shake = if part >= 1.0 { (t % 4 / 2) as f32 } else { 0.0 };
-                    (-4.0 - 6.0 * part - shake, 0.0)
-                }
-                (_, Some(a)) => match (a.phase(), cutting) {
-                    (Phase::Windup, _) => (-7.0, 0.0),
-                    (Phase::Active, Some((k, _))) => {
-                        let turn = match a.mv {
-                            Move::Light(n) => u32::from(n),
-                            _ => k as u32,
-                        };
-                        (7.0, if turn % 2 == 0 { 2.5 } else { -2.5 })
-                    }
-                    _ => (-1.0, 0.0),
-                },
-                _ => (-4.0, 0.0),
-            };
-            let aside = polar(f + FRAC_PI_2, off);
-            Some((f, hand + polar(f, 12.0 + slide) + aside))
-        }
         SwordKind::Daggers => {
             let a = attack?;
             match (a.mv, cutting) {

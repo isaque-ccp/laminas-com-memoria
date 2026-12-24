@@ -33,6 +33,7 @@ mod session;
 mod skillbook;
 mod spoils;
 mod sprites;
+mod wraps;
 mod storage;
 mod texts;
 

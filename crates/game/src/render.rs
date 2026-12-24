@@ -36,6 +36,7 @@ use crate::glow::{self, Glow};
 use crate::ground::Ground;
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
 use crate::melee_fx;
+use crate::wraps;
 use crate::menus;
 use crate::scenery::{
     BOWL, BRAZIER, FIRE, Lamp, PALE, Region, SHRINE, SIGN, Scenery, Thing, gate, portal_light,
@@ -65,7 +66,7 @@ const CRIT_TRAIL: u32 = 5;
 
 /// Onde fica a mão da espada em cada vista (frente, lado, costas) e pose (solta, preparo, corte,
 /// guarda), em pixels do desenho.
-const HANDS: [[(f32, f32); 4]; 3] = [
+pub const HANDS: [[(f32, f32); 4]; 3] = [
     [(21.0, 45.0), (41.0, 39.0), (32.0, 46.0), (35.0, 42.0)],
     [(33.0, 46.0), (27.0, 37.0), (44.0, 41.0), (41.0, 40.0)],
     [(43.0, 45.0), (23.0, 39.0), (32.0, 36.0), (28.0, 39.0)],
@@ -1309,13 +1310,27 @@ impl Canvas {
             dodges::wake(player, *t, *dir, &self.sprites);
             self.ghosts(player, *t, row + col, look, y);
         }
-        let sword = player.sword().zip(sword_angle(player));
+        // As faixas não são uma arma na mão: ficam nas duas mãos do corpo.
+        let bare = player.sword() == Some(SwordId::MaosVazias);
+        let wraps = |back| {
+            if player.alive() {
+                wraps::draw(player, (view, col, flip_x), vec2(x, y), back);
+            }
+        };
+        let sword = player.sword().filter(|_| !bare).zip(sword_angle(player));
+        wraps(true);
         if let (Some((id, angle)), 2) = (sword, view) {
             self.sword(player, id, angle);
         }
         self.sprite(Sheet::Player, row + col, x, y, look);
         if let (Some((id, angle)), 0 | 1) = (sword, view) {
             self.sword(player, id, angle);
+        }
+        wraps(false);
+        if bare && player.focus > 0 {
+            let hand = hand(player);
+            let tip = hand + Vec2::from_angle(angle_of(player.facing)) * 7.0;
+            aura::edge(hand, tip, player.focus, session.clock, &self.sprites);
         }
         if let (Some((_, angle)), 1..) = (sword, player.focus) {
             let hand = hand(player);
