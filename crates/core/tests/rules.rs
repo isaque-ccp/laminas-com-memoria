@@ -6,12 +6,14 @@ use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::input::Input;
+use laminas_core::lands::Realm;
 use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::{Dir8, Vec2, ticks, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::rules::{MAX_KI, Rule, Strike};
 use laminas_core::skill::SkillId;
+use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 const NEAR: Vec2 = vec2(16.0, 0.0);
@@ -502,5 +504,45 @@ fn rules_reset_on_rest_and_death() {
         let events = run(&mut w, NONE, 400);
         assert!(events.contains(&Event::Respawned));
         assert_eq!(w.player.rule, Rule::default(), "{class:?} caindo");
+    }
+}
+
+/// Uma peça comum da arma, nascida neste lugar, na mão.
+fn born(w: &mut World, sword: SwordId, origin: Option<Realm>) {
+    let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
+    gear.affixes.clear();
+    gear.origin = origin;
+    let id = gear.id;
+    w.collect_gear(gear, &mut Vec::new());
+    assert!(w.player.equip_gear(0, id));
+}
+
+#[test]
+fn a_charge_keeps_the_realm_of_the_weapon_that_filled_it() {
+    let swamp = (SwordId::MaosVazias, Some(Realm::Venom));
+    let plain = (SwordId::QuebraMuro, None);
+    // Enche com uma, usa a skill com a outra.
+    let skill = |class, filled: (SwordId, Option<Realm>), held: (SwordId, Option<Realm>)| {
+        let mut w = hero(class);
+        w.player.level = 20;
+        born(&mut w, filled.0, filled.1);
+        if class == ClassId::Monk {
+            fill_ki(&mut w);
+            w.player.charges = 0;
+        } else {
+            while w.player.charges == 0 {
+                front(&mut w, LIGHT);
+            }
+        }
+        born(&mut w, held.0, held.1);
+        front(&mut w, SKILL)
+    };
+    for class in [ClassId::Assassin, ClassId::Monk] {
+        for (filled, held) in [(swamp, plain), (plain, swamp)] {
+            let own = skill(class, filled, filled) as f32;
+            let swapped = skill(class, filled, held) as f32;
+            let gap = (swapped / own - 1.0).abs();
+            assert!(gap < 0.1, "{class:?} {filled:?} {held:?}: {own} e {swapped}");
+        }
     }
 }

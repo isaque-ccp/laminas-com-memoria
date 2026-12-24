@@ -361,7 +361,8 @@ impl Session {
         });
         let place = self.world.place;
         let input = latch.take();
-        let before_charges = self.world.player.charges;
+        let before = &self.world.player;
+        let empty = before.charges == 0 && !before.rule_ready();
         let ready_to_try = self.world.player.alive() && self.world.player.sword().is_some();
         // A onda já desapareceu quando chega o evento da explosão.
         let orbs: Vec<_> = self.world.waves.iter().filter_map(class_fx::blast_source).collect();
@@ -384,7 +385,7 @@ impl Session {
                     self.skill_hint = Some((slot, format!("Abre no nível {level}"), 0));
                 } else if player.loadout.slots[slot].is_none() {
                     self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
-                } else if before_charges == 0 && !linking {
+                } else if empty && !linking {
                     self.skill_hint = Some((slot, "Sem carga".into(), 0));
                 }
             }

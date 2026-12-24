@@ -347,7 +347,11 @@ impl World {
                     wave.left = 0.0;
                 }
             } else {
-                let wall = self.map.solid_at(next);
+                // O que voa alto passa por cima da água funda, como os disparos das armas.
+                let wall = match wave.kind {
+                    WaveKind::Kunai | WaveKind::Arrow | WaveKind::Orb => self.map.stops_shots(next),
+                    _ => self.map.solid_at(next),
+                };
                 if !wall {
                     wave.pos = next;
                 }
@@ -714,7 +718,7 @@ impl World {
         let power = attack.cast.power * SMASH_SHARE;
         let mut smashed = Vec::new();
         for enemy in &mut self.enemies {
-            let held = attack.hit.contains(&enemy.id) && !enemy.elite();
+            let held = attack.hit.contains(&enemy.id) && !enemy.elite() && !enemy.frozen();
             if !held {
                 continue;
             }

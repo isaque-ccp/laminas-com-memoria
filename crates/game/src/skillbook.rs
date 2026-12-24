@@ -115,13 +115,21 @@ pub fn source(world: &World, data: &GameData, skill: SkillId) -> String {
     match skill.class() {
         Some(class) if class == world.player.class => "Chega no nível 4.".into(),
         Some(class) => {
-            let who = &data.class(class).name;
             let when = if world.flags.bragar {
                 ""
             } else {
                 ", depois de vencer Bragar"
             };
-            format!("Skill de {who}: aprenda na Forja{when}, por {LESSON_COST} fragmentos.")
+            match SwordId::ALL.into_iter().find(|&s| SkillId::taught_by(s) == skill) {
+                Some(sword) => {
+                    let sword = &data.sword(sword).name;
+                    format!("Domine {sword} (nível 5) ou aprenda na Forja{when}, por {LESSON_COST} fragmentos.")
+                }
+                None => {
+                    let who = &data.class(class).name;
+                    format!("Skill de {who}: aprenda na Forja{when}, por {LESSON_COST} fragmentos.")
+                }
+            }
         }
         None => {
             let swords: Vec<&str> = SwordId::ALL
@@ -1596,6 +1604,8 @@ mod tests {
         );
         assert_eq!(from(w, SkillId::Roda), "Chega no nível 4.");
         assert!(from(w, SkillId::Badalada).contains("depois de vencer Bragar"));
+        let kunai = from(w, SkillId::Kunai);
+        assert!(kunai.contains("Duas Irmãs") && kunai.contains("Forja"), "{kunai}");
         let tide = from(w, SkillId::MareRubra);
         assert!(
             tide.contains("Última Gota") && tide.contains("Haste Carmesim"),

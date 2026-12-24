@@ -564,3 +564,18 @@ fn the_edge_still_sharpens_only_the_first_stab_of_other_moves() {
     assert!(sharp[0] > plain[0]);
     assert_eq!(sharp[1..], plain[1..]);
 }
+
+#[test]
+fn a_dagger_stopped_by_a_shield_does_not_cut_through_it_coming_back() {
+    let mut w = hall(DAGGERS);
+    let n = dummy_of(&mut w, laminas_core::data::EnemyKind::Warden, vec2(50.0, 0.0));
+    let mut events = throw(&mut w);
+    for _ in 0..90 {
+        w.enemies[n].guarding = true;
+        w.enemies[n].dir = vec2(-1.0, 0.0);
+        events.extend(w.step(&NONE));
+    }
+    assert!(events.iter().any(|e| matches!(e, Event::EnemyBlocked { .. })));
+    assert!(hits(&events).is_empty(), "{:?}", hits(&events));
+    assert!(!w.player.dagger_out());
+}

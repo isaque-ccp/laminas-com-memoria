@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::{ClassId, EnemyKind, GameData, SwordId};
+use crate::data::{ClassId, EnemyKind, GameData, SwordDef, SwordId};
 use crate::gear::{Gear, GearId};
 use crate::lands::{Place, Realm};
 use crate::loot::{Rarity, Reward, promote, roll};
@@ -99,6 +99,15 @@ impl Player {
     /// Quanto a peça que vale multiplica o dano desta arma.
     pub fn edge(&self, id: SwordId) -> f32 {
         self.gear_of(id).map_or(1.0, Gear::strength)
+    }
+
+    /// O dano base da arma já com o reino da peça em uso: é o que uma carga ou o Ki guarda dela.
+    pub(crate) fn base_of(&self, sword: &SwordDef) -> f32 {
+        sword.base * self.birth_of(sword.id)
+    }
+
+    pub(crate) fn birth_of(&self, id: SwordId) -> f32 {
+        self.gear_of(id).map_or(1.0, Gear::birth)
     }
 
     /// O baú guarda a peça agora e só preenche a mão ao concluir a escolha.

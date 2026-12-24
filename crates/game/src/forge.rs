@@ -1,8 +1,9 @@
 //! O que a Forja percorre: cada espada e depois as peças de vestir.
 
 use std::cmp::Reverse;
+use std::collections::HashMap;
 
-use laminas_core::data::ClassId;
+use laminas_core::data::{ClassId, SwordId};
 use laminas_core::gear::{Gear, Slot};
 use laminas_core::loadout::LESSON_COST;
 use laminas_core::player::Player;
@@ -105,6 +106,29 @@ pub fn pieces(p: &Player) -> Vec<Piece> {
         all.extend(mine.into_iter().map(|g| g.id));
     }
     all
+}
+
+/// Põe as peças da mesma arma do viajante da mais forte à mais fraca, contando o reino em que
+/// nasceram, sem tirar as outras do lugar.
+pub fn strongest_first(p: &Player, list: &mut [Piece]) {
+    let mine: HashMap<Piece, (SwordId, f32)> = p
+        .gear()
+        .iter()
+        .filter_map(|g| Some((g.id, (g.sword().filter(|id| id.traveler())?, g.strength()))))
+        .collect();
+    let mut spots: HashMap<SwordId, Vec<usize>> = HashMap::new();
+    for (i, piece) in list.iter().enumerate() {
+        if let Some((sword, _)) = mine.get(piece) {
+            spots.entry(*sword).or_default().push(i);
+        }
+    }
+    for spots in spots.into_values() {
+        let mut same: Vec<Piece> = spots.iter().map(|&i| list[i]).collect();
+        same.sort_by(|a, b| mine[b].1.total_cmp(&mine[a].1));
+        for (i, piece) in spots.into_iter().zip(same) {
+            list[i] = piece;
+        }
+    }
 }
 
 /// Onde pôr o cursor depois que a lista mudou: na mesma peça, na seguinte ou na anterior.

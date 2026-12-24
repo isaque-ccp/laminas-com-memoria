@@ -191,7 +191,11 @@ impl Player {
     pub fn barrier(&self) -> bool {
         matches!(self.action, Action::Guard { .. })
             && self.sword() == Some(SwordId::VelaDeOsso)
-            && self.stamina >= BLOCK_COST
+    }
+
+    /// Com pouco fôlego, a barreira ainda segura um golpe, e gasta o que sobrou.
+    pub(crate) fn last_breath(&mut self) -> bool {
+        self.barrier() && std::mem::take(&mut self.stamina) > 0.0
     }
 
     pub(crate) fn candles_full(&self) -> bool {
@@ -544,7 +548,7 @@ impl World {
             return false;
         };
         let sword = self.data.sword(blow.sword);
-        let (base, light_s) = (sword.base, sword.light_s);
+        let (base, light_s) = (blow.damage.base, sword.light_s);
         let mut blow = blow.sharpened(&self.player).braced(&self.player);
         blow.shot = true;
         let enemy = &mut self.enemies[n];

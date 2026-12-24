@@ -106,7 +106,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
     Blow {
         sword: sword.id,
         damage: DamageInput {
-            base: sword.base,
+            base: player.base_of(sword),
             mv: attack.power(),
             level: player.level,
             strength: player.strength,
@@ -114,7 +114,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             class_mult: class_mult
                 * attack.cast.boost
                 * (1.0 + bonus.damage + edge)
-                * player.edge(sword.id)
+                * (player.edge(sword.id) / player.birth_of(sword.id))
                 * attack.swap_power
                 * player.relic_power(),
             posture_broken: false,
@@ -203,7 +203,7 @@ pub(crate) fn strike(
     }
     enemy.alert();
     let held = blow.light || blow.shot || (def.shielded && !blow.skill);
-    if held && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
+    if held && enemy.guarding && !enemy.frozen() && enemy.dir.dot(blow.dir) <= 0.0 {
         events.push(Event::EnemyBlocked { pos: enemy.pos });
         // Um escudo de ferro segura até o pesado, mas não a força dele.
         if !blow.light && enemy.shake(def, blow.posture) {
@@ -324,7 +324,7 @@ pub(crate) fn receive(
                 coil: None,
             };
             land(player, enemy, def, (touch, &blow), events);
-            player.landed_hit(Some(sword.base));
+            player.landed_hit(Some(blow.damage.base));
             player.remember(sword.id, Move::Counter, true);
         }
         _ if player.unstoppable() => player.endure(def.damage, events),

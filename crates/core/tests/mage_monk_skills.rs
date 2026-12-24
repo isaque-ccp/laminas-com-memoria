@@ -51,7 +51,7 @@ fn fireball_expires_in_empty_space_and_fan_explodes_three_times() {
 }
 
 #[test]
-fn walls_block_the_four_skills_and_water_stops_skill_waves() {
+fn walls_block_the_four_skills_and_only_the_gust_stops_at_water() {
     for skill in [BolaDeFogo, PalmaDeVento, PrisaoDeGelo, CemPunhos] {
         let mut w = barrier(skill, '#');
         dummy(&mut w, vec2(30.0, 0.0));
@@ -61,11 +61,8 @@ fn walls_block_the_four_skills_and_water_stops_skill_waves() {
     for tile in ['#', '~'] {
         let mut w = barrier(BolaDeFogo, tile);
         let events = tap(&mut w, SKILL, 80);
-        assert!(
-            events
-                .iter()
-                .any(|e| matches!(e,Event::Blast{pos,..} if pos.x<160.0))
-        );
+        let short = |e: &Event| matches!(e, Event::Blast { pos, .. } if pos.x < 160.0);
+        assert_eq!(events.iter().any(short), tile == '#', "{tile}");
         let mut w = barrier(PalmaDeVento, tile);
         dummy(&mut w, vec2(52.0, 0.0));
         assert!(hits(&tap(&mut w, SKILL, 80)).is_empty());
@@ -232,4 +229,25 @@ fn every_skill_applies_all_three_effects() {
             assert!(w.enemies[0].suffers(effect), "{skill:?} {effect:?}");
         }
     }
+}
+
+#[test]
+fn ice_neither_guards_nor_counts_as_a_wall() {
+    let mut w = with_skill(PrisaoDeGelo);
+    dummy(&mut w, vec2(20.0, 0.0));
+    tap(&mut w, SKILL, 34);
+    assert!(w.enemies[0].frozen());
+    // Como quem congelou com a guarda alta.
+    w.enemies[0].guarding = true;
+    w.enemies[0].dir = vec2(-1.0, 0.0);
+    assert!(!hits(&tap(&mut w, LIGHT, 20)).is_empty());
+
+    let mut w = with_skill(PrisaoDeGelo);
+    dummy(&mut w, vec2(30.0, 0.0));
+    tap(&mut w, SKILL, 34);
+    equip_skill(&mut w, Investida);
+    w.player.charges = 1;
+    let events = tap(&mut w, SKILL, 40);
+    assert_eq!(hits(&events).len(), 1);
+    assert!(!events.iter().any(|e| matches!(e, Event::Smashed { .. })));
 }

@@ -15,6 +15,8 @@ use crate::sprites::Sprites;
 
 /// O cosseno da metade do cone em que um inimigo está "à frente".
 const AHEAD: f32 = 0.7;
+/// Mais longe que isto o alvo já saiu da tela.
+const SIGHT: f32 = 220.0;
 
 /// Assassino: quanto resta do golpe preparado, de 0 a 1.
 pub fn opening(player: &Player) -> Option<f32> {
@@ -30,9 +32,9 @@ pub fn hawk(world: &World) -> Option<f32> {
     let near = world
         .enemies
         .iter()
-        .filter(|e| e.hp > 0.0)
+        .filter(|e| e.hp > 0.0 && !e.airborne() && world.map.clear(player.pos, e.pos))
         .map(|e| e.pos - player.pos)
-        .filter(|&gap| ahead(gap))
+        .filter(|&gap| ahead(gap) && gap.length() < SIGHT)
         .map(Vec2::length)
         .min_by(f32::total_cmp)?;
     // Quanto do bônus vale a esta distância, contra o maior possível.
@@ -175,6 +177,8 @@ mod tests {
         w.enemies.clear();
         w.player.facing = Dir8::Right;
         assert_eq!(hawk(&w), None, "sem inimigo não há o que medir");
+        // Perto da borda, para o alvo mais distante caber na sala.
+        w.player.pos.x = 90.0;
         let at = |w: &mut World, gap| {
             w.enemies.clear();
             w.spawn(laminas_core::data::EnemyKind::Skeleton, w.player.pos + gap);
@@ -184,6 +188,19 @@ mod tests {
         assert_eq!(at(&mut w, vec2(80.0, 0.0)), Some(0.5));
         assert_eq!(at(&mut w, vec2(200.0, 0.0)), Some(1.0));
         assert_eq!(at(&mut w, vec2(-80.0, 0.0)), None, "atrás não conta");
+    }
+
+    #[test]
+    fn the_hawk_eye_ignores_who_cannot_be_seen() {
+        let mut w = arena(ClassId::Archer);
+        w.enemies.clear();
+        w.player.facing = Dir8::Right;
+        let at = w.player.pos + vec2(100.0, 0.0);
+        w.spawn(laminas_core::data::EnemyKind::Viper, at);
+        w.enemies[0].submerged = true;
+        assert_eq!(hawk(&w), None);
+        w.enemies[0].submerged = false;
+        assert!(hawk(&w).is_some());
     }
 
     #[test]

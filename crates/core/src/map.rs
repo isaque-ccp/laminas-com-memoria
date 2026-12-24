@@ -278,6 +278,13 @@ pub struct Map {
     pub(crate) place: Place,
 }
 
+/// Os blocos por onde passa a linha entre dois pontos.
+fn line(from: Vec2, to: Vec2) -> impl Iterator<Item = (i32, i32)> {
+    let gap = to - from;
+    let pieces = (gap.length() / (TILE / 2.0)).ceil().max(1.0);
+    (0..=pieces as u32).map(move |n| tile_of(from + gap * (n as f32 / pieces)))
+}
+
 impl Map {
     /// Sala vazia cercada por um bloco de parede.
     pub fn room(w: usize, h: usize) -> Self {
@@ -541,12 +548,12 @@ impl Map {
 
     /// Se nada tampa a visão entre dois pontos.
     pub fn clear(&self, from: Vec2, to: Vec2) -> bool {
-        let gap = to - from;
-        let pieces = (gap.length() / (TILE / 2.0)).ceil().max(1.0);
-        (0..=pieces as u32).all(|n| {
-            let (x, y) = tile_of(from + gap * (n as f32 / pieces));
-            !self.tile(x, y).opaque()
-        })
+        line(from, to).all(|(x, y)| !self.tile(x, y).opaque())
+    }
+
+    /// Se nada barra quem vai em linha reta de um ponto ao outro, nem grade, nem água funda.
+    pub(crate) fn passable(&self, from: Vec2, to: Vec2) -> bool {
+        line(from, to).all(|(x, y)| !self.solid(x, y))
     }
 
     pub(crate) fn blocked(&self, pos: Vec2, half: Vec2) -> bool {

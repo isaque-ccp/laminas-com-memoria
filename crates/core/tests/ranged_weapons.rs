@@ -1118,3 +1118,19 @@ fn a_drawn_heavy_still_lights_the_fuse() {
         );
     }
 }
+
+#[test]
+fn the_barrier_holds_until_the_last_breath_and_never_stands_empty() {
+    let mut w = staff();
+    w.step(&GUARD);
+    w.player.stamina = 10.0;
+    w.step(&GUARD);
+    striking_skeleton(&mut w, 1.0, 1);
+    let events = run(&mut w, GUARD, 3);
+    assert!(events.contains(&Event::Blocked), "{events:?}");
+    for _ in 0..240 {
+        w.step(&GUARD);
+        let up = matches!(w.player.action, Action::Guard { .. });
+        assert_eq!(up, w.player.barrier());
+    }
+}

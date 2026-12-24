@@ -20,7 +20,7 @@ impl World {
                 let angle = ((n + 1) / 2) as f32 * std::f32::consts::PI / 16.0;
                 let side = behind.turned(if n % 2 == 0 { angle } else { -angle });
                 let at = enemy.pos + side * gap;
-                if self.map.clear(from, at)
+                if self.map.passable(from, at)
                     && !self.map.blocked(at, PLAYER_HALF)
                     && self.map.clear(at, enemy.pos)
                 {

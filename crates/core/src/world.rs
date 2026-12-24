@@ -1141,7 +1141,7 @@ impl World {
             // Arco e cajado enchem a carga uma vez por ataque, também no chute e na onda.
             let fills = !sword.kind.shoots() || (n == 0 && attack.hit.is_empty());
             self.player
-                .landed_hit((!blow.skill && fills).then_some(sword.base));
+                .landed_hit((!blow.skill && fills).then_some(blow.damage.base));
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }

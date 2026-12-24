@@ -162,7 +162,9 @@ impl List {
         }
         found.sort_unstable();
         let len=found.len();
-        Self{len,pieces:found.into_iter().map(|(..,id)|id).collect()}
+        let mut pieces:Vec<_>=found.into_iter().map(|(..,id)|id).collect();
+        crate::forge::strongest_first(p,&mut pieces);
+        Self{len,pieces}
     }
 
     pub fn get(&self,index:usize)->Option<Piece> {self.pieces.get(index).copied()}

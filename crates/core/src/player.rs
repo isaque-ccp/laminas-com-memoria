@@ -531,9 +531,11 @@ pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> Gu
     };
     let in_time = t <= ticks(sword.guard_s);
     match sword.kind {
-        kind if kind.holds_guard() && player.spend(BLOCK_COST) => GuardResult::Blocked {
-            taken: incoming * (1.0 - sword.block),
-        },
+        kind if kind.holds_guard() && (player.spend(BLOCK_COST) || player.last_breath()) => {
+            GuardResult::Blocked {
+                taken: incoming * (1.0 - sword.block),
+            }
+        }
         // O arco não apara: a defesa dele é a pancada, que não segura dano.
         SwordKind::Rapier | SwordKind::Daggers | SwordKind::Fists if in_time => GuardResult::Parried,
         SwordKind::Katana if in_time => GuardResult::Countered,
@@ -1038,7 +1040,7 @@ impl Player {
             self.charges -= 1;
             std::mem::take(&mut self.charge_power[usize::from(self.charges)])
         });
-        if power > 0.0 { power / sword.base } else { 1.0 }
+        if power > 0.0 { power / self.base_of(sword) } else { 1.0 }
     }
 
     /// Emenda outro passo cortante, para onde o jogador aponta ou para o inimigo mais próximo.

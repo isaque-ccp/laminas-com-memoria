@@ -194,13 +194,13 @@ fn shadow_opens_the_assassins_next_strike_against_a_sideways_foe() {
 }
 
 #[test]
-fn skill_arrows_stop_at_deep_water_and_expire_without_targets() {
+fn skill_arrows_fly_over_deep_water_and_expire() {
     for skill in [Kunai, TiroRecuado] {
         let mut w = with_skill(skill);
         w.map = Map::parse(&["#.........~........#"; 11].join("\n")).unwrap();
         w.player.pos.x = 140.0;
         dummy(&mut w, vec2(60.0, 0.0));
-        assert!(hits(&tap(&mut w, SKILL, 60)).is_empty());
+        assert_eq!(hits(&tap(&mut w, SKILL, 60)).len(), 1);
         assert!(w.waves.is_empty());
         let mut w = with_modifier(skill, Retorno);
         assert!(hits(&tap(&mut w, SKILL, 80)).is_empty());
@@ -225,5 +225,17 @@ fn returning_arrows_reach_the_hand_after_the_second_hit() {
         assert!(w.waves[0].dir.x < 0.0);
         assert!(hits(&run(&mut w, NONE, 30)).is_empty());
         assert!(w.waves.is_empty());
+    }
+}
+
+#[test]
+fn shadow_does_not_cross_gates_or_deep_water() {
+    for tile in ['(', '~'] {
+        let mut w = with_skill(PassoSombrio);
+        w.map = Map::parse(&vec![format!("..........{tile}........."); 11].join("\n")).unwrap();
+        w.player.pos.x = 140.0;
+        dummy(&mut w, vec2(56.0, 0.0));
+        tap(&mut w, SKILL, 60);
+        assert!(w.player.pos.x < 160.0, "{tile}");
     }
 }

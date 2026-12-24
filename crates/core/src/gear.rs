@@ -294,8 +294,12 @@ impl Gear {
     /// Quanto a peça multiplica o dano da arma, contando o reino em que nasceu e o grau. É o que
     /// decide qual de duas peças da mesma arma é a melhor.
     pub fn strength(&self) -> f32 {
-        let origin = self.origin.map_or(1.0, |realm| ORIGINS[realm as usize]);
-        origin * EDGE[self.rarity as usize]
+        self.birth() * EDGE[self.rarity as usize]
+    }
+
+    /// Quanto o reino em que a peça nasceu multiplica o dano.
+    pub(crate) fn birth(&self) -> f32 {
+        self.origin.map_or(1.0, |realm| ORIGINS[realm as usize])
     }
 
     /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma. `worn` é o dano do que

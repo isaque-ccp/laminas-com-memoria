@@ -138,7 +138,9 @@ pub fn entries(p: &Player, spot: Spot) -> Vec<Entry> {
             g.id,
         )
     });
-    let mut all: Vec<Entry> = mine.into_iter().map(|g| Entry::Piece(g.id)).collect();
+    let mut mine: Vec<GearId> = mine.into_iter().map(|g| g.id).collect();
+    crate::forge::strongest_first(p, &mut mine);
+    let mut all: Vec<Entry> = mine.into_iter().map(Entry::Piece).collect();
     if spot == Spot::Wear(Slot::Amulet) {
         let missing = CharmKind::ALL
             .into_iter()
@@ -863,6 +865,28 @@ mod tests {
         let id = gear.id;
         world.collect_gear(gear, &mut Vec::new());
         id
+    }
+
+    #[test]
+    fn the_strongest_piece_of_a_traveler_weapon_comes_first() {
+        use laminas_core::lands::Realm;
+        let mut w = world();
+        let mut born = |origin, rarity| {
+            let mut gear = w.roll_gear(Item::Weapon(SwordId::FimDeTarde), rarity);
+            gear.origin = origin;
+            let id = gear.id;
+            w.collect_gear(gear, &mut Vec::new());
+            id
+        };
+        let weak = born(None, Rarity::Epic);
+        let strong = born(Some(Realm::Venom), Rarity::Common);
+        let first: Vec<_> = entries(&w.player, Spot::Hand(0))
+            .into_iter()
+            .filter(|e| [Entry::Piece(weak), Entry::Piece(strong)].contains(e))
+            .collect();
+        assert_eq!(first, [Entry::Piece(strong), Entry::Piece(weak)]);
+        let bag = crate::backpack::Backpack::of_weapon(SwordId::FimDeTarde).list(&w.player);
+        assert_eq!((bag.get(0), bag.get(1)), (Some(strong), Some(weak)));
     }
 
     fn helm(family: Family) -> Item {

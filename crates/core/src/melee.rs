@@ -309,31 +309,38 @@ impl World {
             let reaches = |p: Vec2, size: f32| (p - at).length() <= DAGGER_RADIUS + size;
             enemy.touched(size, at, reaches).map(|touch| (n, touch))
         });
-        if let Some((n, touch)) = touched {
-            self.dagger_hit(wave, (n, touch), events);
-        }
+        let landed = touched.is_some_and(|hit| self.dagger_hit(wave, hit, events));
         if !wave.returning && (touched.is_some() || wave.left <= 0.0) {
             wave.returning = true;
-            wave.hit.clear();
+            // Barrada por um escudo, ela só volta: não corta por trás dele.
+            if landed {
+                wave.hit.clear();
+            }
             wave.blow.damage.mv *= BACK_POWER / THROW_POWER;
             wave.left = 1.0;
             wave.rest = 1;
             // O arremesso já contou para as cargas.
-            wave.bites = u8::from(touched.is_some());
+            wave.bites = u8::from(landed);
         }
         true
     }
 
-    fn dagger_hit(&mut self, wave: &mut Wave, (n, touch): (usize, Touch), events: &mut Vec<Event>) {
+    /// Devolve se ela feriu.
+    fn dagger_hit(
+        &mut self,
+        wave: &mut Wave,
+        (n, touch): (usize, Touch),
+        events: &mut Vec<Event>,
+    ) -> bool {
         let sword = self.data.sword(wave.blow.sword);
-        let (base, light_s) = (sword.base, sword.light_s);
+        let (base, light_s) = (wave.blow.damage.base, sword.light_s);
         let realm = self.player.realm_of(wave.blow.sword);
         let blow = wave.blow.sharpened(&self.player).braced(&self.player);
         let enemy = &mut self.enemies[n];
         wave.hit.push(enemy.id);
         let def = self.data.foe(enemy);
         let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events) else {
-            return;
+            return false;
         };
         brand((realm, blow.sword), enemy, &blow, light_s);
         let venom = self.player.bonus.venom;
@@ -350,6 +357,7 @@ impl World {
         let counted = wave.bites > 0;
         self.player.landed_hit((!counted).then_some(base));
         self.pull_thread(&[hit], blow.sword, events);
+        true
     }
 
     /// O golpe final das armas do viajante de perto, além do efeito do reino.
