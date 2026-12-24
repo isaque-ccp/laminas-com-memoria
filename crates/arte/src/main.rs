@@ -1,6 +1,7 @@
 //! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
 mod bog;
+mod busts;
 mod castles;
 mod crimson;
 mod farewell;
@@ -8,6 +9,7 @@ mod figure;
 mod foes;
 mod font;
 mod gleam;
+mod heroes;
 mod ink;
 mod land;
 mod logo;
@@ -103,7 +105,7 @@ mod tests {
             .into_iter()
             .find(|(n, _)| *n == "player")
             .unwrap();
-        assert_eq!((sheet.w, sheet.h), (CELL * 16, CELL * 9));
+        assert_eq!((sheet.w, sheet.h), (CELL * 16, CELL * 21));
         for top in (0..sheet.h).step_by(CELL) {
             for left in (0..sheet.w).step_by(CELL) {
                 let filled = |y: usize| {
