@@ -1,6 +1,6 @@
 # 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a técnica dele e pode usá-la com qualquer lâmina.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a técnica dele e pode usá-la com qualquer lâmina.
 
 ## Abrir
 
@@ -43,7 +43,8 @@ Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra
 | Esquiva | Espaço | A |
 | Defesa | Shift | LB |
 | Trocar arma | Q | RT |
-| Interagir | E | B |
+| Interagir, pegar uma peça | E | B |
+| Reciclar uma peça do chão | Segurar E | Segurar B |
 | Inventário | Tab | Select |
 | Mapa | M | LT |
 | Pausa | Esc | Start |
@@ -119,7 +120,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
-- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) forja três iguais, e M (LT) fixa a técnica de uma arma dominada. Tab passa para os amuletos.
+- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso, e M (LT) fixa a técnica de uma arma dominada. Tab passa para os amuletos.
 
 ## Músicas
 
@@ -147,36 +148,71 @@ Cada reino tem quatro armas, e elas ficam mais fortes de um reino para o outro. 
 
 As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe da **lança** alcança longe e atravessa a fila, e o terceiro varre em volta.
 
-| Raridade | Cor | Dano da arma | Fragmentos ao reciclar | Custo extra para chegar a este grau por fusão |
-|---|---|---:|---:|---:|
-| Comum | Branco | Base | 1 | — |
-| Incomum | Verde | +5% | 3 | 0 |
-| Rara | Azul | +12% | 10 | 0 |
-| Épica | Roxo | +20% | 30 | 0 |
-| Lendária | Laranja | +30% | 100 | 15 |
-| Mítica | Vermelho | +42% | 350 | 75 |
-| Celestial | Dourado | +55% | 1.000 | 150 |
+| Raridade | Cor | Dano da arma | Status | Tier máximo | Fragmentos ao reciclar |
+|---|---|---:|---:|---:|---:|
+| Comum | Branco | Base | 1 | I | 1 |
+| Incomum | Verde | +3% | 2 | II | 3 |
+| Rara | Azul | +6% | 2 | III | 10 |
+| Épica | Roxo | +10% | 3 | III | 30 |
+| Lendária | Laranja | +15% | 3 | IV | 100 |
+| Mítica | Vermelho | +20% | 4 e um efeito | V | 350 |
+| Celestial | Dourado | +25% | 4 e um efeito, com pelo menos um V | V | 1.000 |
 
 - Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Fora dos reinos, só caem cópias de armas da vila e das missões já conquistadas.
-- Cada um dos seis guardas de castelo deixa uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
+- Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
 - Cada chefe concede uma arma pelo menos rara, um amuleto e até dois equipamentos extras. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
-- O baú abre depois da queda do chefe. Ele dá mais 1 a 3 peças do reino e 12 a 25 fragmentos. A vitória já guarda tudo antes da animação. Aperte E para continuar.
-- Três cópias iguais do mesmo grau viram uma do grau seguinte com X no inventário. A tela mostra o custo adicional das fusões mais altas. O domínio permanece com a arma.
+- O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, mais 1 a 3 peças do reino, os extras e 12 a 25 fragmentos. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada.
+- O domínio e a técnica são da arma, e não da cópia: reciclar uma cópia não os apaga.
+
+### Status das espadas
+
+Cada espada que cai é única: os status são sorteados na hora, e duas iguais podem sair bem diferentes. Só valem os da espada que está na mão.
+
+| Status | O que faz | I | II | III | IV | V |
+|---|---|---|---|---|---|---|
+| Fio | Mais dano | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% |
+| Precisão | Chance de crítico, que dobra o dano | 1% | 2% | 3–4% | 5–6% | 7–9% |
+| Peso | Mais dano na postura | 4–6% | 7–10% | 11–15% | 16–21% | 22–28% |
+| Ritmo | O fôlego volta mais rápido | 3–5% | 6–9% | 10–14% | 15–20% | 21–28% |
+| Guarda | Menos dano recebido | 1% | 2% | 3–4% | 5–6% | 7–8% |
+| Sede | Vida por inimigo derrotado | 1 | 2 | 3 | 4–5 | 6–7 |
+| Leveza | A esquiva gasta menos fôlego | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% |
+
+Míticas e celestiais trazem também um destes efeitos:
+
+| Efeito | O que faz |
+|---|---|
+| Corte Fantasma | A esquiva perfeita solta um corte em volta, com 80% do dano de um golpe leve |
+| Eco | O quinto golpe leve que acerta se repete com metade do dano |
+| Ruína | Quebrar a postura de um inimigo fere os outros em volta como um golpe leve |
+| Colheita | Derrotar um inimigo dá 10% a mais de dano por 4 segundos |
+| Último Fio | Com menos de 30% da vida, 10% a mais de dano |
+| Bastião | Aparar ou bloquear dá 40% a mais de dano no próximo acerto, por 4 segundos |
+
+### Pegar, deixar ou reciclar
+
+- Armas e amuletos ficam no chão. Chegue perto para ver a ficha, que compara a peça com a que você usa. **Um toque em E** pega. **Segurar E** por meio segundo recicla ali mesmo. Só as gotas de vida vêm sozinhas.
+- Uma arma que você nunca teve não pode ser reciclada do chão.
+- Da épica para cima, a peça tem uma aura no chão e um som próprio, mais forte a cada grau.
+- O que você deixar fica naquele mundo até fechar o jogo. As peças dos guardas de castelo, do Duelista e da Jardineira de Espinhos ficam salvas no chão.
 
 ## Forja das Memórias e Fortuna
 
 Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jogo. No controle, use Select, Select e LT. Escolha a peça com ← e → e a ação com ↑ e ↓. Confirme com E ou Enter. Os sete contadores seguem a ordem de cores da tabela.
 
-- **X** (Y no controle) protege ou libera todas as cópias da peça selecionada. A reciclagem preserva os favoritos e uma cópia do melhor grau de cada tipo, inclusive dos equipamentos em uso. Confira a prévia e selecione **Reciclar** para confirmar. O jogo salva a operação imediatamente.
-- Use fragmentos para melhorar a melhor peça em um grau ou criar uma cópia comum de uma arma já descoberta. A melhoria custa o dobro do valor de reciclagem do próximo grau. Uma cópia custa 5 fragmentos.
+- **← e →** passam por cada espada e, depois, pelos tipos de amuleto. **X** (Y no controle) protege ou libera a peça escolhida.
+- **Reciclar sobras** leva só espadas comuns, incomuns e raras, além das sobras dos amuletos. A peça na mão, as protegidas e a última cópia de cada arma sempre ficam. Épicas ou melhores, só à mão, na mochila.
+- **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A espada mantém os status e ganha o que faltar: um status novo, o efeito ao virar mítica e um tier V ao virar celestial.
+- **Criar cópia** custa 5 fragmentos e dá uma comum, com status sorteado, de uma arma já descoberta.
+- **Mochila** (Tab): E em uma peça abre as ações: pôr em uma das mãos, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
 
-O jogo lê os saves anteriores. Cópias comuns, raras e lendárias mantêm o grau e a quantidade. As armas de antes das raridades continuam raras. O próximo salvamento grava a versão 3, que requer o jogo atualizado. Em um save de antes dos mundos, você acorda na vila com nível, armas, amuletos e chefes vencidos; só o mapa explorado recomeça.
+O jogo lê os saves anteriores. Cada cópia antiga vira uma peça do mesmo grau, com status sorteados. De cada arma ficam as 20 melhores, e o resto vira fragmentos. As armas de antes das raridades continuam raras. O próximo salvamento grava a versão 4, que requer o jogo atualizado, e guarda ao lado uma cópia do arquivo antigo, como `save.versao-3.ron`. Em um save de antes dos mundos, você acorda na vila com nível, armas, amuletos e chefes vencidos; só o mapa explorado recomeça.
 
 ## Amuletos
 
-Inimigos deixam amuletos e gotas de vida ao cair. Chegue perto para pegar. Cada inimigo tem o seu preferido:
+Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto; as gotas vêm sozinhas. Cada inimigo tem o seu preferido:
 
 | Amuleto | O que faz | Comum | Incomum | Raro | Épico | Lendário | Mítico | Celestial | Quem costuma deixar |
 |---|---|---|---|---|---|---|---|---|---|
@@ -200,8 +236,8 @@ Cada reino tem três amuletos, e os do mesmo reino formam um conjunto:
 
 - Metade dos amuletos de um inimigo é do tipo preferido dele. A outra metade é do reino onde ele caiu: cace no reino do conjunto que você quer.
 - Aperte Tab duas vezes para ver os seus. Cabem três em uso, de tipos diferentes, e vale sempre o melhor de cada tipo.
-- Três iguais viram um da raridade seguinte: escolha o amuleto e aperte X (Y no controle).
-- As gotas curam 10% da vida e somem depois de 25 segundos. Os amuletos ficam no chão até você sair do jogo.
+- Para subir o grau de um amuleto, use **Melhorar peça** na Forja.
+- As gotas curam 10% da vida e somem depois de 25 segundos. Os amuletos esperam no chão até você pegar ou sair do jogo.
 
 ## Treinar contra um chefe
 
@@ -227,7 +263,7 @@ O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, v
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armas e chances).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, chances, status e efeitos).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.

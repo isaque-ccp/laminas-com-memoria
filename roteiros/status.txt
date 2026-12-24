@@ -1,0 +1,119 @@
+# O loot com status: a ficha no chão, as auras dos sete graus, o baú do chefe, a mochila, as armas e a Forja.
+40
+menu confirma
+menu confirma
+menu confirma
+30
+lugar 30 34
+10
+1 usa
+menu confirma
+menu direita
+menu confirma
+menu confirma
+menu confirma
+30
+lugar 30 40
+5
+peca 4
+40
+20 baixo
+30
+foto ficha-03-nunca-teve
+lugar 36 40
+tudo
+espada 4
+100
+lugar 30 40
+240
+peca 4
+40
+20 baixo
+30
+foto ficha-01-mesma-arma
+10 segura
+foto ficha-06-barra-reciclar
+2
+lugar 40 40
+240
+peca 5
+40
+27 direita
+20 baixo
+30
+foto ficha-02-arma-diferente
+lugar 26 38
+espada 6
+240
+peca 6
+40
+50 direita
+27 baixo
+100
+foto ficha-05-mitica
+lugar 34 36
+240
+amuletos
+cai
+40
+8 direita
+34 baixo
+100
+foto ficha-04-amuleto
+# As auras, da comum à celestial.
+vai floresta
+lugar 164 59
+300
+peca 1
+peca 2
+peca 3
+peca 4
+peca 5
+peca 6
+peca 7
+200
+foto auras-01-sete-graus
+lugar 169 56
+30
+foto auras-02-de-longe
+# O baú do chefe, com sete peças.
+bau
+60
+foto bau-01-sete-pecas
+menu direita
+foto bau-02-amuleto
+menu direita
+menu direita
+menu apaga
+menu direita
+menu apaga
+menu esquerda
+foto bau-03-recusadas
+menu confirma
+30
+# A mochila, as armas e a Forja.
+mochila
+300
+menu inventario
+foto mochila-01
+menu confirma
+foto mochila-02-acoes
+menu volta
+menu mapa
+foto armas-01-memoria
+menu filtro
+foto armas-02-status
+menu apaga
+foto armas-03-copias
+menu volta
+menu inventario
+menu mapa
+foto forja-01
+menu direita
+menu direita
+menu baixo
+menu baixo
+menu confirma
+foto forja-02-melhorada
+menu cima
+foto forja-03-fortuna
