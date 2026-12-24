@@ -102,15 +102,14 @@ impl World {
         }
     }
 
-    /// Uma arma que o jogador nunca teve não pode ser reciclada do chão.
+    /// A primeira cópia de uma arma ou de um amuleto não pode ser reciclada do chão.
     pub fn can_scrap(&self, drop: &Drop) -> bool {
         match &drop.prize {
             Prize::Orb => false,
-            Prize::Charm(_) => true,
-            Prize::Blade(gear) => match gear.item {
+            Prize::Gear(gear) => match gear.item {
                 Item::Weapon(id) => self.player.owned.contains(&id),
-                Item::Amulet(_) => true,
-                Item::Wear(..) => false,
+                Item::Amulet(_) => self.player.gear().iter().any(|g| g.item == gear.item),
+                Item::Wear(..) => true,
             },
         }
     }
@@ -164,8 +163,7 @@ impl World {
 
     fn pick_up(&mut self, id: u32, events: &mut Vec<Event>) {
         match self.take_drop(id).map(|drop| drop.prize) {
-            Some(Prize::Charm(charm)) => self.collect(charm, events),
-            Some(Prize::Blade(gear)) => self.collect_gear(gear, events),
+            Some(Prize::Gear(gear)) => self.collect_gear(gear, events),
             Some(Prize::Orb) | None => {}
         }
     }

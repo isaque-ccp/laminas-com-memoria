@@ -1,12 +1,15 @@
 //! O baú do chefe: as peças já são do jogador, e aqui ele escolhe o que vira fragmentos.
 
+#[cfg(test)]
 use laminas_core::blades::Blade;
+#[cfg(test)]
+use laminas_core::loot::Charm;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::gear::Gear;
-use laminas_core::loot::{Charm, CharmKind, Rarity, Reward, Treasure};
+use laminas_core::loot::{CharmKind, Rarity, Reward, Treasure};
 use laminas_core::player::Player;
-use laminas_core::workshop::{Item, Piece};
-use laminas_core::world::{Event, World};
+use laminas_core::workshop::Item;
+use laminas_core::world::World;
 use macroquad::prelude::*;
 
 use crate::app::App;
@@ -62,6 +65,9 @@ impl Choice {
                 }
                 return Some(Sfx::Block);
             }
+            MenuAction::Back => {
+                world.refuse(t, &[]);
+            }
             MenuAction::Confirm => {
                 let result = world.refuse(t, &self.refused);
                 return (result.copies > 0).then_some(Sfx::Shatter);
@@ -80,17 +86,14 @@ impl Choice {
 
 /// A peça como está agora. Se ela já saiu da mochila, só o que o baú lembra.
 fn gear_of(player: &Player, reward: &Reward) -> Gear {
-    let found = match reward.piece {
-        Piece::Gear(id) => player.gear_by(id).cloned(),
-        Piece::Charm { .. } => None,
-    };
+    let found = player.gear_by(reward.piece).cloned();
     found.unwrap_or_else(|| Gear::plain(0, reward.item, reward.rarity))
 }
 
 /// Com o que comparar: a arma que estava na mão ou o melhor amuleto do tipo, sem contar as peças
 /// deste baú, que já estão na mochila.
 fn against(player: &Player, gear: &Gear, t: &Treasure) -> Option<Gear> {
-    let given = |id| t.rewards.iter().any(|r| r.piece == Piece::Gear(id));
+    let given = |id| t.rewards.iter().any(|r| r.piece == id);
     match gear.item {
         Item::Wear(..) => None,
         Item::Weapon(_) => {
@@ -99,26 +102,19 @@ fn against(player: &Player, gear: &Gear, t: &Treasure) -> Option<Gear> {
             let mut all = spoils::rival(player, gear).into_iter().chain(held);
             all.find(|other| !given(other.id))
         }
-        Item::Amulet(_) => {
-            let mut stock = player.stock(gear.item);
-            for reward in t.rewards.iter().filter(|r| r.item == gear.item) {
-                let new = &mut stock[reward.rarity as usize];
-                *new = new.saturating_sub(1);
-            }
-            let mut best = Rarity::ALL.into_iter().rev();
-            let rarity = best.find(|&r| stock[r as usize] > 0)?;
-            Some(Gear::plain(0, gear.item, rarity))
-        }
+        Item::Amulet(_) => player
+            .gear()
+            .iter()
+            .filter(|g| g.item == gear.item && !given(g.id))
+            .max_by_key(|g| g.rarity)
+            .cloned(),
     }
 }
 
 /// O que a ficha diz sobre guardar ou reciclar.
 fn verdict(world: &World, t: &Treasure, choice: &Choice, at: usize) -> String {
     let reward = &t.rewards[at];
-    let gone = match reward.piece {
-        Piece::Gear(id) => world.player.gear_by(id).is_none(),
-        Piece::Charm { kind, rarity, .. } => world.player.bag.count(kind, rarity) == 0,
-    };
+    let gone = world.player.gear_by(reward.piece).is_none();
     let text = if gone {
         "Já não está na mochila".into()
     } else if reward.first {
@@ -162,51 +158,11 @@ pub fn sample(world: &mut World) -> Treasure {
         (Item::Weapon(Aticador), Celestial),
         (Item::Amulet(Ember), Epic),
     ];
-    let rewards = pieces.map(|(item, rarity)| {
-        let (piece, first) = match item {
-            Item::Wear(..) => (Piece::Gear(u32::MAX), false),
-            Item::Weapon(id) => {
-                let first = !world.player.owned.contains(&id);
-                let mut events = Vec::new();
-                world.collect_blade(Blade { id, rarity }, &mut events);
-                let number = events.iter().find_map(|e| match e {
-                    Event::Armed { gear, .. } => Some(*gear),
-                    _ => None,
-                });
-                (Piece::Gear(number.expect("a arma foi guardada")), first)
-            }
-            Item::Amulet(kind) => {
-                let first = world.player.bag.best(kind).is_none();
-                world.collect(Charm { kind, rarity }, &mut Vec::new());
-                let index = world.player.bag.count(kind, rarity) - 1;
-                let piece = Piece::Charm {
-                    kind,
-                    rarity,
-                    index,
-                };
-                (piece, first)
-            }
-        };
-        Reward {
-            piece,
-            item,
-            rarity,
-            lucky: rarity == Celestial,
-            first,
-        }
-    });
+    let rewards = pieces.map(|(item, rarity)| world.grant(item, rarity, rarity == Celestial));
     Treasure {
         boss: EnemyKind::Bragar,
         rewards: rewards.into(),
         fragments: 22,
-    }
-}
-
-fn icon(sprites: &Sprites, item: Item, x: f32, y: f32) {
-    match item {
-        Item::Wear(..) => {}
-        Item::Weapon(id) => hud::sword_icon(sprites, id as u32, x, y, 0.62),
-        Item::Amulet(kind) => hud::charm_icon(sprites, kind, (x, y), 1.2, WHITE),
     }
 }
 
@@ -320,7 +276,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
         draw_circle(px, py, 10.0, DARK);
         draw_circle(px, py, 9.0, Color { a: 0.2, ..color });
         draw_circle_lines(px, py, 10.0, 1.0, color);
-        icon(sprites, reward.item, px, py);
+        hud::item_icon(sprites, reward.item, (px, py), 1.0);
         if !ready {
             continue;
         }
@@ -352,7 +308,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             gear: &gear,
             against: old.as_ref(),
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
-            new: reward.first && gear.sword().is_some(),
+            new: reward.first,
             footer: &[&footer],
             progress: None,
         };

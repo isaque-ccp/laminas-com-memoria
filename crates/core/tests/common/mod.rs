@@ -119,7 +119,14 @@ pub fn run(w: &mut World, input: Input, steps: u32) -> Vec<Event> {
 /// As armas que caíram nestes acontecimentos.
 pub fn armed(events: &[Event]) -> Vec<Blade> {
     let blades = events.iter().filter_map(|e| match e {
-        Event::Armed { blade, .. } => Some(*blade),
+        Event::Taken {
+            item: Item::Weapon(id),
+            rarity,
+            ..
+        } => Some(Blade {
+            id: *id,
+            rarity: *rarity,
+        }),
         _ => None,
     });
     blades.collect()
@@ -140,20 +147,12 @@ pub fn prize(events: &[Event]) -> Vec<Blade> {
     weapons.collect()
 }
 
-/// Jogos salvos por versões antigas do jogo, no formato em que foram gravados.
-pub const OLD_V3: &str = include_str!("../saves/v3.ron");
-pub const OLD_V2: &str = include_str!("../saves/v2.ron");
-/// Da versão 1, com os três graus originais.
-pub const OLD_THREE_GRADES: &str = include_str!("../saves/v1_tres_graus.ron");
-/// De antes das raridades: Bragar e Akane vencidos, sem a conta de vitórias.
-pub const OLD_NO_GRADES: &str = include_str!("../saves/v1_sem_graus.ron");
-
 /// Guarda uma peça e a deixa em uso no primeiro espaço.
 pub fn wield(w: &mut World, id: SwordId, rarity: Rarity) {
     let mut events = Vec::new();
     w.collect_blade(Blade { id, rarity }, &mut events);
     let gear = events.iter().find_map(|e| match e {
-        Event::Armed { gear, .. } => Some(*gear),
+        Event::Taken { gear, .. } => Some(*gear),
         _ => None,
     });
     assert!(w.player.equip_gear(0, gear.unwrap()));

@@ -7,6 +7,7 @@ use std::cell::Cell;
 use std::collections::VecDeque;
 
 use common::*;
+use laminas_core::workshop::Item;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::enemy::{Enemy, EnemyState, EntityId};
@@ -79,10 +80,13 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
 fn plunder(w: &World) -> Option<Input> {
     let wanted = |drop: &&Drop| match &drop.prize {
         Prize::Orb => false,
-        Prize::Charm(c) => w.player.bag.best(c.kind).is_none_or(|best| c.rarity > best),
-        Prize::Blade(gear) => gear.sword().is_some_and(|id| {
-            !w.player.owned.contains(&id) || gear.rarity > w.player.rarity(id)
-        }),
+        Prize::Gear(gear) => match gear.item {
+            Item::Weapon(id) => !w.player.owned.contains(&id) || gear.rarity > w.player.rarity(id),
+            _ => gear
+                .item
+                .slot()
+                .is_some_and(|s| w.player.worn(s).is_none_or(|g| gear.rarity > g.rarity)),
+        },
     };
     let from = w.player.pos;
     let pieces = w.drops.iter().filter(wanted);
@@ -387,13 +391,32 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
                     arm(&mut w);
                     format!("{id:?}")
                 }
-                Event::Armed { blade, gear, .. } => {
+                Event::Taken {
+                    item: Item::Weapon(id),
+                    rarity,
+                    gear,
+                    ..
+                } => {
                     // A peça nova não troca a da mão sozinha.
-                    if blade.rarity > w.player.rarity(blade.id) {
+                    if rarity > w.player.rarity(id) {
                         assert!(w.player.equip_gear(0, gear));
                     }
                     arm(&mut w);
-                    format!("{:?} {:?}", blade.id, blade.rarity)
+                    format!("{:?} {:?}", id, rarity)
+                }
+                Event::Taken {
+                    gear, item, rarity, ..
+                } => {
+                    if let Some(slot) = item.slot()
+                        && w.player.worn(slot).is_none_or(|g| rarity > g.rarity)
+                    {
+                        assert!(w.wear(gear));
+                    }
+                    format!("{item:?} {rarity:?}")
+                }
+                Event::Treasure(t) => {
+                    w.refuse(&t, &[]);
+                    "baú".into()
                 }
                 Event::LevelUp(n) => format!("nível {n}"),
                 Event::Died => {

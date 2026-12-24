@@ -14,7 +14,7 @@ use crate::gear::Effect;
 use crate::ground::Picking;
 use crate::input::Input;
 use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
-use crate::loot::{Charm, Drop, Rarity};
+use crate::loot::{Drop, Rarity};
 use crate::map::{Map, Marker, TILE, Tile, tile_of};
 use crate::math::{Rng, Vec2, ticks, vec2};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
@@ -267,15 +267,14 @@ pub enum Event {
         fragments: u32,
         pos: Vec2,
     },
-    /// Pegou um amuleto.
-    Looted(Charm),
     Promoted(crate::loot::Rarity),
     Treasure(crate::loot::Treasure),
-    /// Recebeu uma arma que caiu. `new` diz se é a primeira desse tipo.
-    Armed {
-        blade: Blade,
-        new: bool,
+    /// Primeira cópia de uma arma ou de um tipo de amuleto marca `new`.
+    Taken {
         gear: crate::gear::GearId,
+        item: crate::workshop::Item,
+        rarity: Rarity,
+        new: bool,
     },
     /// Passou por uma porta e está em outro lugar.
     Entered(Place),
@@ -326,20 +325,13 @@ pub struct Flags {
     pub stone: bool,
     pub duelist: bool,
     pub bragar: bool,
-    /// Não existe nos jogos salvos antes do Jardim.
-    #[serde(default)]
     pub akane: bool,
-    /// Não existe nos jogos salvos antes da serpente.
-    #[serde(default)]
     pub murasaki: bool,
     /// Os santuários onde já rezou.
-    #[serde(default)]
     pub shrines: [bool; Marker::SHRINES],
     /// Os guardas de castelo que já caíram.
-    #[serde(default)]
     pub vassals: [bool; EnemyKind::VASSALS.len()],
     /// Os moradores com quem já falou. Cada um conta de duas missões.
-    #[serde(default)]
     pub told: [bool; 2],
 }
 
@@ -397,10 +389,6 @@ pub struct World {
     pub deaths: u32,
     /// As vitórias contra cada chefe, na ordem dos reinos.
     pub tallies: [Tally; Realm::ALL.len()],
-    /// Se o jogo salvo é de quando a espada do chefe vinha com certeza.
-    pub(crate) owed: bool,
-    /// Cópias que viraram fragmentos ao abrir um jogo salvo antigo.
-    pub melted: u32,
     pub arena_locked: bool,
     /// Existe durante a luta contra um chefe.
     pub boss: Option<Boss>,
@@ -411,8 +399,8 @@ pub struct World {
     rng: Rng,
     /// Sorteios do que cai, separados dos golpes dos chefes.
     pub(crate) luck: Rng,
-    /// As recompensas do último baú que já viraram fragmentos, para não renderem duas vezes.
-    pub(crate) refused: Vec<crate::workshop::Piece>,
+    /// Peças do último baú concluído, para não repetir a escolha.
+    pub(crate) closed_rewards: Vec<crate::workshop::Piece>,
     /// Passos desde que o jogador caiu.
     fallen: u32,
     /// Onde o jogador saiu de uma porta. Ela só o leva de volta depois que ele solta a direção,
@@ -468,15 +456,13 @@ impl World {
             steps: 0,
             deaths: 0,
             tallies: Default::default(),
-            owed: false,
-            melted: 0,
             arena_locked: false,
             boss: None,
             trial: None,
             dens: Default::default(),
             rng: Rng::new(seed),
             luck: Rng::new(!seed),
-            refused: Vec::new(),
+            closed_rewards: Vec::new(),
             fallen: 0,
             passing: None,
             next_id: 0,
@@ -768,25 +754,6 @@ impl World {
         events.push(Event::SwordFound(id));
     }
 
-    /// Entrega a espada de um chefe a quem o venceu quando ela vinha com certeza. Chamada ao abrir
-    /// um jogo salvo.
-    pub fn claim_rewards(&mut self) -> Vec<Event> {
-        let mut events = Vec::new();
-        if !std::mem::take(&mut self.owed) {
-            return events;
-        }
-        let owed = [
-            (self.flags.akane, SwordId::UltimaGota),
-            (self.flags.murasaki, SwordId::Presa),
-        ];
-        for (beaten, id) in owed {
-            if beaten && !self.player.owned.contains(&id) {
-                self.find_sword(id, &mut events);
-            }
-        }
-        events
-    }
-
     pub fn spawn(&mut self, kind: EnemyKind, pos: Vec2) -> EntityId {
         let id = self.next_id;
         self.next_id += 1;
@@ -1006,8 +973,7 @@ impl World {
                 let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, dir).amount();
                 enemy.cut_open(roses, pulse, sword.id);
             }
-            // Três amuletos do Veneno: o pesado deixa o inimigo pingando.
-            if self.player.bonus.venom && blow.heavy && !enemy.bleeding() {
+            if attack.outfit.is_some_and(|b| b.venom) && blow.heavy && !enemy.bleeding() {
                 let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, dir).amount();
                 enemy.poison(pulse, sword.id);
             }

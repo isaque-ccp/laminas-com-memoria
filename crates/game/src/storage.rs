@@ -51,7 +51,7 @@ pub fn store(dir: &Path, slot: usize, text: &str) -> io::Result<()> {
     replace(dir, &file(slot), text)
 }
 
-/// Antes de gravar por cima de um save de versão anterior, guarda o original ao lado. Sem a cópia,
+/// Antes de gravar por cima de um save de outra versão, guarda o original ao lado. Sem a cópia,
 /// nada é gravado.
 fn keep_old(dir: &Path, slot: usize) -> io::Result<()> {
     let bytes = match fs::read(dir.join(file(slot))) {
@@ -63,7 +63,7 @@ fn keep_old(dir: &Path, slot: usize) -> io::Result<()> {
         return Ok(());
     };
     match version_of(&old) {
-        Some(version) if version < SAVE_VERSION => {
+        Some(version) if version != SAVE_VERSION => {
             let base = format!("{}.versao-{version}", stem(slot));
             let kept = copy_names(&base)
                 .take_while(|name| dir.join(name).exists())
@@ -240,10 +240,37 @@ mod tests {
     }
 
     #[test]
+    fn other_versions_are_refused_and_kept() {
+        let dir = Folder::new("outras-versoes");
+        let (data, lands, text) = game();
+        for version in [0, 1, 2, 3, 4, 6, 99] {
+            let old = format!("(version: {version})");
+            assert!(
+                matches!(from_text(&old,data.clone(),lands.clone()),Err(laminas_core::save::SaveError::Version(v)) if v==version)
+            );
+            store(&dir.0, 0, &old).unwrap();
+            let LoadOutcome::Damaged {
+                backup: Some(path),
+                why,
+            } = load(&dir.0, 0, &data, &lands)
+            else {
+                panic!()
+            };
+            assert!(why.contains(&format!("versão {version}")));
+            assert_eq!(fs::read_to_string(path).unwrap(), old);
+            store(&dir.0, 0, &text).unwrap();
+            assert_eq!(
+                fs::read_to_string(dir.0.join(format!("save.versao-{version}.ron"))).unwrap(),
+                old
+            );
+        }
+    }
+
+    #[test]
     fn an_old_save_is_copied_before_it_is_replaced() {
         let dir = Folder::new("versao");
         let (_, _, new) = game();
-        let old = include_str!("../../core/tests/saves/v3.ron");
+        let old = "(version: 3)";
         fs::create_dir_all(&dir.0).unwrap();
         fs::write(dir.0.join("save.ron"), old).unwrap();
         store(&dir.0, 0, &new).unwrap();
@@ -253,7 +280,7 @@ mod tests {
         // Sobre a versão de agora não há o que guardar.
         store(&dir.0, 0, &new).unwrap();
         assert!(!dir.0.join("save.versao-3-2.ron").exists());
-        assert!(!dir.0.join("save.versao-4.ron").exists());
+        assert!(!dir.0.join("save.versao-5.ron").exists());
 
         // Um original que já está guardado não é copiado de novo.
         fs::write(dir.0.join("save.ron"), old).unwrap();

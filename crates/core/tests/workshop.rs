@@ -3,12 +3,12 @@ mod common;
 use common::*;
 use laminas_core::blades::{Blade, EDGE};
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
-use laminas_core::gear::GearId;
+use laminas_core::gear::{GearId, Slot};
 use laminas_core::lands::Place;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{Charm, CharmKind, Rarity, Reward, Treasure};
 use laminas_core::save::{from_text, to_text};
-use laminas_core::workshop::{Item, Piece, Salvage, Upgrade, promotion_chance};
+use laminas_core::workshop::{Item, Salvage, promotion_chance};
 use laminas_core::world::{Event, World};
 
 const SWORD: SwordId = SwordId::VentoRaso;
@@ -21,7 +21,7 @@ fn piece(w: &mut World, id: SwordId, rarity: Rarity) -> GearId {
     events
         .iter()
         .find_map(|e| match e {
-            Event::Armed { gear, .. } => Some(*gear),
+            Event::Taken { gear, .. } => Some(*gear),
             _ => None,
         })
         .unwrap()
@@ -33,14 +33,6 @@ fn three_swords() -> World {
     piece(&mut w, SwordId::Agulha, Rarity::Common);
     piece(&mut w, SwordId::QuebraMuro, Rarity::Common);
     w
-}
-
-fn charm_piece(rarity: Rarity, index: u32) -> Piece {
-    Piece::Charm {
-        kind: HEART,
-        rarity,
-        index,
-    }
 }
 
 #[test]
@@ -81,7 +73,7 @@ fn a_weapon_remembers_its_last_piece() {
     assert_eq!(w.player.gear_of(SWORD).unwrap().id, rare);
     // Sem ela na mão dá para reciclar a lembrada, e aí vale a de maior grau.
     assert!(w.player.equip(0, SwordId::QuebraMuro));
-    assert!(w.player.recycle_pieces(&[Piece::Gear(rare)]).is_some());
+    assert!(w.player.recycle_pieces(&[rare]).is_some());
     assert_eq!(w.player.gear_of(SWORD).unwrap().id, epic);
 }
 
@@ -90,10 +82,10 @@ fn the_last_copy_the_favorites_and_the_hands_stay() {
     let mut w = three_swords();
     let spare = SwordId::QuebraMuro;
     assert!(!w.player.equipped.contains(&Some(spare)));
-    let only = Piece::Gear(w.player.gear_of(spare).unwrap().id);
+    let only = w.player.gear_of(spare).unwrap().id;
     assert!(w.player.protected(only), "única cópia");
     assert!(w.player.preview_pieces(&[only]).is_none());
-    let second = Piece::Gear(piece(&mut w, spare, Rarity::Common));
+    let second = piece(&mut w, spare, Rarity::Common);
     assert!(!w.player.protected(only) && !w.player.protected(second));
     assert!(w.player.preview_pieces(&[only, second]).is_none(), "todas");
     assert!(w.player.preview_pieces(&[second, second]).is_none());
@@ -104,7 +96,7 @@ fn the_last_copy_the_favorites_and_the_hands_stay() {
     assert!(w.player.preview_pieces(&[second]).is_none());
     w.player.toggle_favorite(second);
 
-    let hand = Piece::Gear(w.player.gear_of(SWORD).unwrap().id);
+    let hand = w.player.gear_of(SWORD).unwrap().id;
     piece(&mut w, SWORD, Rarity::Common);
     assert!(w.player.protected(hand), "na mão");
     assert!(w.player.preview_pieces(&[hand]).is_none());
@@ -117,7 +109,7 @@ fn the_last_copy_the_favorites_and_the_hands_stay() {
 #[test]
 fn a_full_wallet_still_recycles_and_stays_full() {
     let mut w = three_swords();
-    let spare = Piece::Gear(piece(&mut w, SwordId::QuebraMuro, Rarity::Rare));
+    let spare = piece(&mut w, SwordId::QuebraMuro, Rarity::Rare);
     w.player.workshop.fragments = u32::MAX;
     assert!(w.player.preview_pieces(&[spare]).is_some());
     assert!(w.player.recycle_pieces(&[spare]).is_some());
@@ -134,17 +126,17 @@ fn all_copies_of_an_amulet_never_go_together() {
     };
     w.collect(heart, &mut vec![]);
     w.collect(heart, &mut vec![]);
-    let all = [
-        charm_piece(Rarity::Common, 0),
-        charm_piece(Rarity::Common, 1),
-    ];
+    w.take_off(Slot::Amulet);
+    let all: Vec<_> = w
+        .player
+        .gear()
+        .iter()
+        .filter(|g| g.item == Item::Amulet(HEART))
+        .map(|g| g.id)
+        .collect();
     assert!(w.player.preview_pieces(&all).is_none());
     assert!(w.player.preview_pieces(&all[1..]).is_some());
-    assert!(
-        w.player
-            .preview_pieces(&[charm_piece(Rarity::Common, 2)])
-            .is_none()
-    );
+    assert!(w.player.preview_pieces(&[999]).is_none());
 }
 
 #[test]
@@ -154,7 +146,7 @@ fn leftovers_stop_at_rare() {
     let uncommon = piece(&mut w, SWORD, Rarity::Uncommon);
     let rare = piece(&mut w, SWORD, Rarity::Rare);
     let kept = piece(&mut w, SWORD, Rarity::Common);
-    w.player.toggle_favorite(Piece::Gear(kept));
+    w.player.toggle_favorite(kept);
     piece(&mut w, SWORD, Rarity::Epic);
     piece(&mut w, SWORD, Rarity::Celestial);
     // Fora das mãos, só com peças fracas: fica a de maior grau.
@@ -170,23 +162,23 @@ fn leftovers_stop_at_rare() {
     let left = w.player.leftovers();
     assert_eq!(left.len(), 3, "{left:?}");
     for id in [uncommon, rare, weak] {
-        assert!(left.contains(&Piece::Gear(id)), "{id}");
+        assert!(left.contains(&id), "{id}");
     }
-    assert!(!left.contains(&Piece::Gear(hand)) && !left.contains(&Piece::Gear(low)));
-    // Os amuletos seguem a regra de antes: fica uma do melhor grau, seja qual for.
+    assert!(!left.contains(&hand) && !left.contains(&low));
+    // Os dois amuletos épicos ficam.
     let expected = Salvage {
-        copies: 4,
-        fragments: 3 + 10 + 1 + 30,
+        copies: 3,
+        fragments: 3 + 10 + 1,
     };
     assert_eq!(w.player.salvage_preview(), expected);
     let before = w.player.gear().len();
     assert_eq!(w.player.recycle(), expected);
     assert_eq!(w.player.gear().len(), before - 3);
-    assert!(left.iter().all(|p| match p {
-        Piece::Gear(id) => w.player.gear_by(*id).is_none(),
-        Piece::Charm { .. } => true,
-    }));
-    assert_eq!(w.player.bag.count(HEART, Rarity::Epic), 1);
+    assert!(left.iter().all(|id| w.player.gear_by(*id).is_none()));
+    assert_eq!(
+        w.player.stock(Item::Amulet(HEART))[Rarity::Epic as usize],
+        2
+    );
     assert_eq!(w.player.recycle(), Salvage::default());
 }
 
@@ -204,19 +196,25 @@ fn salvage_keeps_favorites_mastery_and_bonuses() {
             &mut vec![],
         );
     }
-    let heart = charm_piece(Rarity::Celestial, 0);
+    let heart = w
+        .player
+        .gear()
+        .iter()
+        .find(|g| g.item == Item::Amulet(HEART) && g.rarity == Rarity::Rare)
+        .unwrap()
+        .id;
     let p = &mut w.player;
     let before = (p.memory(SWORD), p.equipped, p.max_hp, p.bonus);
     p.toggle_favorite(heart);
-    // As três peças fracas que não estão na mão; o amuleto favorito fica inteiro.
+    // As três armas fracas e o amuleto incomum. O comum está vestido e o raro é favorito.
     let expected = Salvage {
-        copies: 3,
-        fragments: 1 + 3 + 10,
+        copies: 4,
+        fragments: 1 + 3 + 10 + 3,
     };
     assert_eq!(p.salvage_preview(), expected);
     assert_eq!(p.recycle(), expected);
     assert_eq!(p.recycle(), Salvage::default());
-    assert_eq!(p.stock(Item::Amulet(HEART)), [1; 7]);
+    assert_eq!(p.stock(Item::Amulet(HEART)), [1, 0, 1, 1, 1, 1, 1]);
     assert_eq!(p.stock(Item::Weapon(SWORD)), [1, 0, 0, 1, 1, 1, 1]);
     assert_eq!(before, (p.memory(SWORD), p.equipped, p.max_hp, p.bonus));
     p.workshop.fragments = 100;
@@ -226,16 +224,19 @@ fn salvage_keeps_favorites_mastery_and_bonuses() {
     assert_eq!(restored.player.workshop.fortune, 25);
     assert_eq!(restored.player.workshop.fragments, 75);
     restored.player.toggle_favorite(heart);
-    assert_eq!(restored.player.recycle().copies, 6);
-    assert_eq!(restored.player.bag.best(HEART), Some(Rarity::Celestial));
-    assert!(restored.player.bag.wears(HEART));
+    assert_eq!(restored.player.recycle().copies, 1);
+    assert_eq!(restored.player.stock(Item::Amulet(HEART))[6], 1);
+    assert_eq!(
+        restored.player.worn(Slot::Amulet).unwrap().item,
+        Item::Amulet(HEART)
+    );
 }
 
 #[test]
 fn upgrading_a_piece_charges_once() {
     let mut w = three_swords();
     let id = w.player.gear_of(SWORD).unwrap().id;
-    let target = Upgrade::Gear(id);
+    let target = id;
     let old = w.player.gear_by(id).unwrap().clone();
     assert_eq!(w.player.upgrade_price(target), Some((Rarity::Uncommon, 6)));
     w.player.workshop.fragments = 5;
@@ -254,15 +255,15 @@ fn upgrading_a_piece_charges_once() {
     while w.upgrade(target) {}
     assert_eq!(w.player.gear_by(id).unwrap().rarity, Rarity::Celestial);
     assert_eq!(w.player.upgrade_price(target), None);
-    assert!(!w.upgrade(Upgrade::Gear(999)));
+    assert!(!w.upgrade(999));
 
-    let heart = Upgrade::Charm(HEART);
-    assert!(!w.upgrade(heart), "não tem o amuleto");
+    assert!(w.player.current(Item::Amulet(HEART)).is_none());
     let common = Charm {
         kind: HEART,
         rarity: Rarity::Common,
     };
     w.collect(common, &mut vec![]);
+    let heart = w.player.worn(Slot::Amulet).unwrap().id;
     let hp = w.player.max_hp;
     w.player.workshop.fragments = 6;
     assert!(w.upgrade(heart));
@@ -302,8 +303,21 @@ fn fortune_caps_at_forty_percent_and_coin_is_optional() {
         &mut vec![],
     );
     assert_eq!(w.fortune(), 100);
-    assert_eq!(w.player.bonus.luck, 0.4);
-    assert!(w.wear_charm(kind));
+    let coin = w.player.worn(Slot::Amulet).unwrap();
+    assert_eq!(
+        w.player.bonus.luck,
+        0.4 + coin.value(laminas_core::gear::AffixKind::Luck) as f32 / 100.
+    );
+    let id = coin.id;
+    w.collect(
+        Charm {
+            kind,
+            rarity: Rarity::Celestial,
+        },
+        &mut vec![],
+    );
+    assert_eq!(w.fortune(), 100);
+    assert!(w.take_off(Slot::Amulet));
     assert_eq!(w.fortune(), 0);
     w.player.workshop.fragments = 100_000;
     for _ in 0..40 {
@@ -312,7 +326,7 @@ fn fortune_caps_at_forty_percent_and_coin_is_optional() {
     assert!(!w.buy_fortune());
     assert_eq!(w.fortune(), 1000);
     w.player.workshop.fortune = 900;
-    assert!(w.wear_charm(kind));
+    assert!(w.wear(id));
     let balance = w.player.workshop.fragments;
     assert!(!w.buy_fortune());
     assert_eq!(w.player.workshop.fragments, balance);
@@ -352,7 +366,7 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
         assert_eq!(chest.boss, boss);
         assert!((3..=7).contains(&chest.rewards.len()));
         assert!((12..=25).contains(&chest.fragments));
-        let mut restored = from_text(&to_text(&w), data(), all_lands()).unwrap();
+        let restored = from_text(&to_text(&w), data(), all_lands()).unwrap();
         assert_eq!(restored.player.workshop.fragments, chest.fragments);
         for reward in &chest.rewards {
             let (item, r) = (reward.item, reward.rarity);
@@ -371,7 +385,6 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
                 Item::Amulet(_) => {}
             }
         }
-        assert!(restored.claim_rewards().is_empty());
         assert_eq!(restored.player.workshop.fragments, chest.fragments);
     }
 }
@@ -408,10 +421,7 @@ fn every_boss_prize_is_in_the_chest_and_already_saved() {
             let loose = |e: &Event| {
                 matches!(
                     e,
-                    Event::Armed { .. }
-                        | Event::Looted(_)
-                        | Event::Dropped { .. }
-                        | Event::Promoted(_)
+                    Event::Taken { .. } | Event::Dropped { .. } | Event::Promoted(_)
                 )
             };
             assert!(!events.iter().any(loose), "{boss:?}: {events:?}");
@@ -422,20 +432,11 @@ fn every_boss_prize_is_in_the_chest_and_already_saved() {
             let restored = from_text(&to_text(&w), data(), all_lands()).unwrap();
             assert_eq!(restored.player.workshop.fragments, chest.fragments);
             for reward in &chest.rewards {
-                match reward.piece {
-                    Piece::Gear(id) => {
-                        let gear = restored.player.gear_by(id).expect("a peça foi salva");
-                        assert_eq!((gear.item, gear.rarity), (reward.item, reward.rarity));
-                    }
-                    Piece::Charm {
-                        kind,
-                        rarity,
-                        index,
-                    } => {
-                        assert_eq!((Item::Amulet(kind), rarity), (reward.item, reward.rarity));
-                        assert!(index < restored.player.bag.count(kind, rarity));
-                    }
-                }
+                let gear = restored
+                    .player
+                    .gear_by(reward.piece)
+                    .expect("a peça foi salva");
+                assert_eq!((gear.item, gear.rarity), (reward.item, reward.rarity));
             }
         }
     }
@@ -462,20 +463,8 @@ fn refusing_pays_the_value_of_each_piece_once() {
         w.enemies[0].hp = 0.0;
         let chest = chest_of(&w.step(&NONE));
         assert!(chest.rewards.iter().all(|r| !r.first), "{chest:?}");
-        // Só a melhor cópia de um amuleto fica protegida; o resto volta a ser fragmento.
         let all: Vec<usize> = (0..chest.rewards.len()).collect();
-        let kept = |r: &Reward| match r.piece {
-            Piece::Charm { kind, rarity, .. } => {
-                w.player.bag.best(kind) == Some(rarity) && w.player.bag.count(kind, rarity) == 1
-            }
-            Piece::Gear(id) => w.player.in_hand(id),
-        };
-        let worth: u32 = chest
-            .rewards
-            .iter()
-            .filter(|r| !kept(r) && r.rarity < Rarity::Celestial)
-            .map(|r| r.rarity.value())
-            .sum();
+        let worth: u32 = chest.rewards.iter().map(|r| r.rarity.value()).sum();
         let before = w.player.workshop.fragments;
         let had = w.player.gear().len();
         let mut twice = all.clone();
@@ -483,7 +472,7 @@ fn refusing_pays_the_value_of_each_piece_once() {
         twice.push(99);
         let result = w.refuse(&chest, &twice);
         assert!(result.copies > 0);
-        assert!(result.fragments >= worth, "{result:?} < {worth}");
+        assert_eq!(result.fragments, worth);
         assert_eq!(w.player.workshop.fragments, before + result.fragments);
         assert!(w.player.gear().len() < had);
         assert_eq!(w.refuse(&chest, &all), Salvage::default());
@@ -503,8 +492,8 @@ fn two_amulets_of_the_same_kind_and_grade_are_two_rewards() {
             &mut Vec::new(),
         );
     }
-    let reward = |index| Reward {
-        piece: charm_piece(Rarity::Epic, index),
+    let reward = |index: usize| Reward {
+        piece: w.player.gear()[index].id,
         item: Item::Amulet(HEART),
         rarity: Rarity::Epic,
         lucky: false,
@@ -516,10 +505,13 @@ fn two_amulets_of_the_same_kind_and_grade_are_two_rewards() {
         fragments: 0,
     };
     let (hp, max) = (w.player.hp, w.player.max_hp);
-    assert_eq!(w.refuse(&chest, &[0]).fragments, 30);
+    assert_eq!(w.refuse(&chest, &[0, 1]).fragments, 60);
     assert_eq!(w.refuse(&chest, &[0]), Salvage::default());
-    assert_eq!(w.refuse(&chest, &[1]).fragments, 30);
-    assert_eq!(w.player.bag.count(HEART, Rarity::Epic), 1);
+    assert_eq!(w.refuse(&chest, &[1]).fragments, 0);
+    assert_eq!(
+        w.player.stock(Item::Amulet(HEART))[Rarity::Epic as usize],
+        1
+    );
     assert_eq!((w.player.hp, w.player.max_hp), (hp, max));
 }
 
@@ -530,9 +522,9 @@ fn refusing_never_takes_a_protected_piece_and_the_wallet_stops_at_the_top() {
     let favorite = piece(&mut w, SWORD, Rarity::Rare);
     let spare = piece(&mut w, SWORD, Rarity::Rare);
     let only = piece(&mut w, SwordId::Agulha, Rarity::Rare);
-    w.player.toggle_favorite(Piece::Gear(favorite));
+    w.player.toggle_favorite(favorite);
     let reward = |id, sword| Reward {
-        piece: Piece::Gear(id),
+        piece: id,
         item: Item::Weapon(sword),
         rarity: Rarity::Rare,
         lucky: false,

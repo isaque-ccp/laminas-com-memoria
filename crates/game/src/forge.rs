@@ -1,10 +1,10 @@
-//! O que a Forja percorre: cada espada, e depois cada tipo de amuleto.
+//! O que a Forja percorre: cada espada e depois as peças de vestir.
 
 use std::cmp::Reverse;
 
 use laminas_core::gear::Gear;
 use laminas_core::player::Player;
-use laminas_core::workshop::{Item, Piece, Upgrade, promotion_chance};
+use laminas_core::workshop::{Piece, promotion_chance};
 use macroquad::math::Rect;
 
 /// A metade esquerda, onde a ficha da espada é desenhada.
@@ -17,7 +17,7 @@ pub const SHEET: Rect = Rect {
 pub const HINT: &str = "← → peça   ↑ ↓ ação   X favorito   E confirmar   Esc sair";
 /// O que diz cada linha da Forja, menos a da Fortuna, que tem números.
 pub const NOTES: [&str; 4] = [
-    "Armas até raras. Protegidas sempre ficam.",
+    "Peças até raras. Protegidas sempre ficam.",
     "Melhora a peça escolhida e mantém o domínio.",
     "Só cria armas que você já encontrou.",
     "Ouça o que o ferreiro tem a dizer.",
@@ -38,24 +38,25 @@ pub fn note(row: usize, fortune: u32) -> String {
     }
 }
 
-/// As espadas, arma por arma e da melhor à pior, e depois um amuleto de cada tipo.
-pub fn pieces(p: &Player) -> Vec<Upgrade> {
+/// As espadas, arma por arma e da melhor à pior, e depois as peças de vestir.
+pub fn pieces(p: &Player) -> Vec<Piece> {
     let mut all = Vec::new();
     for &sword in &p.owned {
         let mut mine: Vec<&Gear> = p.gear().iter().filter(|g| g.sword() == Some(sword)).collect();
         mine.sort_by_key(|g| (Reverse(g.rarity), g.id));
-        all.extend(mine.into_iter().map(|g| Upgrade::Gear(g.id)));
+        all.extend(mine.into_iter().map(|g| g.id));
     }
-    for item in p.collection() {
-        if let Item::Amulet(kind) = item {
-            all.push(Upgrade::Charm(kind));
-        }
-    }
+    all.extend(
+        p.gear()
+            .iter()
+            .filter(|g| g.item.slot().is_some())
+            .map(|g| g.id),
+    );
     all
 }
 
 /// Onde pôr o cursor depois que a lista mudou: na mesma peça, na seguinte ou na anterior.
-pub fn follow(old: &[Upgrade], index: usize, new: &[Upgrade]) -> usize {
+pub fn follow(old: &[Piece], index: usize, new: &[Piece]) -> usize {
     let index = index.min(old.len());
     let (before, after) = old.split_at(index);
     after
@@ -69,10 +70,12 @@ pub fn follow(old: &[Upgrade], index: usize, new: &[Upgrade]) -> usize {
 pub fn footer(p: &Player, gear: &Gear, index: usize, len: usize) -> String {
     let held = p.in_hand(gear.id);
     let used = gear.sword().and_then(|s| p.gear_of(s)).is_some_and(|g| g.id == gear.id);
-    let state = if p.favorite(Piece::Gear(gear.id)) {
+    let state = if p.favorite(gear.id) {
         "Favorita"
     } else if held {
         "Na mão"
+    } else if p.wears(gear.id) {
+        "Em uso"
     } else if used {
         "Última usada"
     } else {
@@ -87,7 +90,6 @@ mod tests {
     use laminas_core::data::{ClassId, SwordId};
     use laminas_core::gear::{Effect, Gear};
     use laminas_core::loot::Rarity;
-    use laminas_core::workshop::Upgrade;
     use laminas_core::world::World;
 
     use super::*;
@@ -95,7 +97,7 @@ mod tests {
 
     #[test]
     fn the_nearest_piece_is_the_next_one_or_the_one_before() {
-        let [a, b, c, d] = [1, 2, 3, 4].map(Upgrade::Gear);
+        let [a, b, c, d] = [1, 2, 3, 4];
         assert_eq!(follow(&[a, b, c, d], 1, &[a, b, d]), 1);
         assert_eq!(follow(&[a, b, c, d], 2, &[a, b, d]), 2);
         assert_eq!(follow(&[a, b, c, d], 3, &[a, b]), 1);

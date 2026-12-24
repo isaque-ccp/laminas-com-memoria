@@ -33,12 +33,13 @@ const AMULET: Charm = Charm {
 /// Deixa uma arma no chão, a `offset` do jogador, e espera ela assentar.
 fn weapon(w: &mut World, id: SwordId, rarity: Rarity, offset: Vec2) {
     let gear = w.roll_gear(Item::Weapon(id), rarity);
-    w.let_fall(Prize::Blade(gear), w.player.pos + offset);
+    w.let_fall(Prize::Gear(gear), w.player.pos + offset);
     run(w, NONE, 30);
 }
 
 fn amulet(w: &mut World, offset: Vec2) {
-    w.let_fall(Prize::Charm(AMULET), w.player.pos + offset);
+    let gear = w.roll_gear(Item::Amulet(AMULET.kind), AMULET.rarity);
+    w.let_fall(Prize::Gear(gear), w.player.pos + offset);
     run(w, NONE, 30);
 }
 
@@ -74,7 +75,7 @@ fn walking_over_a_piece_leaves_it_there() {
     assert_eq!(w.drops.len(), 2);
     assert!(w.drops.iter().all(|d| d.pos == w.player.pos), "nada voa");
     assert!(w.player.gear().is_empty() && armed(&events).is_empty());
-    assert_eq!(w.player.bag.best(CharmKind::Fang), None);
+    assert_eq!(w.player.current(Item::Amulet(CharmKind::Fang)), None);
 
     w.player.hp = 50.0;
     w.let_fall(Prize::Orb, w.player.pos + vec2(30.0, 0.0));
@@ -85,7 +86,8 @@ fn walking_over_a_piece_leaves_it_there() {
 #[test]
 fn a_piece_that_just_fell_cannot_be_touched() {
     let mut w = arena(SwordId::VentoRaso);
-    w.let_fall(Prize::Charm(AMULET), w.player.pos);
+    let gear = w.roll_gear(Item::Amulet(AMULET.kind), AMULET.rarity);
+    w.let_fall(Prize::Gear(gear), w.player.pos);
     w.step(&INTERACT);
     assert_eq!((w.focus(), w.drops.len()), (None, 1));
 }
@@ -104,7 +106,7 @@ fn a_tap_takes_one_piece() {
     // Um toque que ainda não soltou só pega ao soltar.
     amulet(&mut w, Vec2::ZERO);
     assert!(w.step(&PRESS).is_empty());
-    assert!(w.step(&NONE).contains(&Event::Looted(AMULET)));
+    assert!(w.step(&NONE).iter().any(|e|matches!(e,Event::Taken{item:Item::Amulet(kind),rarity,..} if (*kind,*rarity)==(AMULET.kind,AMULET.rarity))));
     assert!(w.drops.is_empty() && w.picking.is_none());
 }
 
@@ -224,9 +226,9 @@ fn an_unknown_weapon_cannot_be_scrapped() {
     assert_eq!(armed(&w.step(&NONE)).len(), 1);
     assert!(w.player.owned.contains(&SwordId::QuebraMuro));
 
-    // Amuleto pode sempre, mesmo o primeiro do tipo.
+    // O primeiro amuleto do tipo também fica.
     amulet(&mut w, Vec2::ZERO);
-    assert!(w.can_scrap(&w.drops[0]));
+    assert!(!w.can_scrap(&w.drops[0]));
 }
 
 #[test]
@@ -247,7 +249,7 @@ fn the_nearest_thing_wins() {
     w.drops[0].pos = w.player.pos + vec2(0.0, 4.0);
     assert_eq!(w.focus(), Some(Focus::Drop(id)));
     let events = w.step(&INTERACT);
-    assert!(events.contains(&Event::Looted(AMULET)));
+    assert!(events.iter().any(|e|matches!(e,Event::Taken{item:Item::Amulet(kind),rarity,..} if (*kind,*rarity)==(AMULET.kind,AMULET.rarity))));
     assert!(!events.contains(&Event::Talk(0)));
 }
 
@@ -286,7 +288,13 @@ fn one_time_guards_leave_kept_pieces() {
             events.extend(w.step(&NONE));
         }
         assert!(armed(&events).is_empty(), "{kind:?}");
-        assert!(!events.iter().any(|e| matches!(e, Event::Looted(_))));
+        assert!(!events.iter().any(|e| matches!(
+            e,
+            Event::Taken {
+                item: Item::Amulet(_),
+                ..
+            }
+        )));
         let pieces = equipment(&w.drops);
         assert!(!pieces.is_empty(), "{kind:?}");
         assert!(pieces.iter().all(|d| d.kept), "{kind:?}");
@@ -296,7 +304,10 @@ fn one_time_guards_leave_kept_pieces() {
 
     let mut w = warden_fell();
     let left = laid(&w.drops);
-    assert!(left.iter().any(|p| matches!(p.1, Prize::Blade(_))));
+    assert!(
+        left.iter()
+            .any(|p| matches!(&p.1, Prize::Gear(g) if g.sword().is_some()))
+    );
     // De outro lugar, também se grava.
     w.travel(Place::Ruins, &mut Vec::new());
     let mut again = from_text(&to_text(&w), data(), all_lands()).unwrap();
@@ -360,7 +371,7 @@ fn an_impossible_piece_on_the_ground_is_refused() {
         swap("place: ", "place: Nenhures,"),
         // A peça do Vigia é rara ou melhor, com mais status do que uma comum tem.
         {
-            let at = ground.find("Blade(").unwrap();
+            let at = ground.find("item: Weapon(").unwrap();
             let (charm, blade) = ground.split_at(at);
             let start = blade.find("rarity: ").unwrap();
             let end = start + blade[start..].find('\n').unwrap();

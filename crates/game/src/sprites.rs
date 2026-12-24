@@ -91,8 +91,6 @@ pub enum Sheet {
     /// Amuletos e a gota de vida.
     Loot,
     /// Armadura e anéis: capacete, luva, cinto, bota e anel.
-    // Ainda não desenhada em tela até as tarefas de loot no chão e menu de equipamento.
-    #[allow(dead_code)]
     Wear,
     /// Os bônus dos chefes.
     Boons,

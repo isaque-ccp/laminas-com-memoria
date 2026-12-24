@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use laminas_core::workshop::Item;
 use laminas_core::data::{CHAMPION_SIZE, ClassId, EnemyKind, SwordId};
 use laminas_core::dens::Den;
 use laminas_core::lands::{Place, Realm};
@@ -97,13 +98,19 @@ fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
     let events = w.step(&INTERACT);
     let mut blade = armed(&events).first().map(|b| b.id);
     let mut charm = events.iter().find_map(|e| match e {
-        Event::Looted(charm) => Some(charm.kind),
+        Event::Taken {
+            item: Item::Amulet(kind),
+            ..
+        } => Some(*kind),
         _ => None,
     });
     for drop in &w.drops {
         match &drop.prize {
-            Prize::Blade(gear) => blade = gear.sword(),
-            Prize::Charm(c) => charm = Some(c.kind),
+            Prize::Gear(gear) => match gear.item {
+                Item::Weapon(id) => blade = Some(id),
+                Item::Amulet(k) => charm = Some(k),
+                Item::Wear(..) => {}
+            },
             Prize::Orb => {}
         }
     }

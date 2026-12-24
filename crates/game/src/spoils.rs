@@ -153,7 +153,7 @@ fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[
         Rarity::Epic=>-TAU,Rarity::Legendary=>TAU,Rarity::Mythic=>-1.5*TAU,Rarity::Celestial=>2.0*TAU
     };
     let (sheet,id,corner,angle,scale)=match item{
-        Item::Wear(..)=>return,
+        Item::Wear(slot,family)=>(Sheet::Wear,hud::wear_frame(slot,family),(x-8.0,y-8.0),turn,1.25),
         Item::Weapon(id)=>(Sheet::Swords,id as u32,(x-20.0,y-8.0),turn-PI*0.25,0.78),
         Item::Amulet(k)=>(Sheet::Loot,k as u32,(x-8.0,y-8.0),turn,1.25),
     };
@@ -165,11 +165,7 @@ fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[
 }
 
 fn label(session:&Session,item:Item,rarity:Rarity)->(&str,&'static str){
-    match item {
-        Item::Wear(..)=>("Equipamento",hud::rarity_name(rarity)),
-        Item::Weapon(id)=>(&session.world.data.sword(id).name,hud::blade_rarity(rarity)),
-        Item::Amulet(k)=>(&session.world.data.loot.charm(k).name,hud::rarity_name(rarity)),
-    }
+    (name_of(item,&session.world.data),hud::grade_name(item,rarity))
 }
 
 pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
@@ -215,7 +211,7 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         draw_rectangle(x,y,2.0,31.0,c);
         draw_rectangle(x,y+30.0,w*(1.0-r.age as f32/142.0),1.0,c);
         match r.item{
-            Item::Wear(..)=>{}
+            Item::Wear(..)=>hud::item_icon(sprites,r.item,(x+16.0,y+15.0),1.18),
             Item::Weapon(id)=>hud::sword_icon(sprites,id as u32,x+16.0,y+15.0,0.86),
             Item::Amulet(k)=>hud::charm_icon(sprites,k,(x+16.0,y+15.0),1.42,WHITE),
         }
@@ -270,9 +266,9 @@ fn line(tone: Tone, text: impl Into<String>) -> Line {
     }
 }
 
-fn name_of(item: Item, data: &GameData) -> &str {
+pub fn name_of(item: Item, data: &GameData) -> &str {
     match item {
-        Item::Wear(..) => "Equipamento",
+        Item::Wear(slot, family) => &data.loot.wear.names[slot as usize][family as usize],
         Item::Weapon(id) => &data.sword(id).name,
         Item::Amulet(kind) => &data.loot.charm(kind).name,
     }
@@ -280,11 +276,7 @@ fn name_of(item: Item, data: &GameData) -> &str {
 
 /// O que a ficha diz de uma peça, comparada com `against`.
 pub fn lines(gear: &Gear, against: Option<&Gear>, data: &GameData) -> Vec<Line> {
-    let grade = match gear.item {
-        Item::Wear(..) => hud::rarity_name(gear.rarity),
-        Item::Weapon(_) => hud::blade_rarity(gear.rarity),
-        Item::Amulet(_) => hud::rarity_name(gear.rarity),
-    };
+    let grade = hud::grade_name(gear.item, gear.rarity);
     let mut all = vec![
         line(Tone::Name, name_of(gear.item, data)),
         line(Tone::Grade, grade),
@@ -385,16 +377,20 @@ pub fn rival(player: &Player, gear: &Gear) -> Option<Gear> {
             let sword = if held { Some(id) } else { player.sword() };
             sword.and_then(|sword| player.gear_of(sword)).cloned()
         }
-        Item::Amulet(kind) => {
-            let best = player.bag.best(kind);
-            best.map(|rarity| Gear::plain(0, gear.item, rarity))
-        }
+        Item::Amulet(_) => player
+            .current(gear.item)
+            .and_then(|id| player.gear_by(id))
+            .cloned(),
     }
 }
 
-/// Se a peça é de uma arma que o jogador nunca teve. Nos amuletos, quem avisa é `lines`.
+/// Se é a primeira arma ou o primeiro amuleto deste tipo.
 pub fn never_owned(player: &Player, gear: &Gear) -> bool {
-    gear.sword().is_some_and(|id| !player.owned.contains(&id))
+    match gear.item {
+        Item::Weapon(id) => !player.owned.contains(&id),
+        Item::Amulet(_) => player.current(gear.item).is_none(),
+        Item::Wear(..) => false,
+    }
 }
 
 /// Uma ficha a desenhar. O rodapé e a barra são de quem chama.
@@ -448,6 +444,7 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
     };
     let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, data)
         .into_iter()
+        .filter(|l| l.tone != Tone::New || card.new)
         .partition(|l| l.tone == Tone::Detail);
     let rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
     let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
@@ -508,7 +505,7 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
         // Sem a linha do grau, o aviso vai para a do nome.
         let graded = rows.iter().any(|row| row.tone == Tone::Grade);
         let badge = if graded { Tone::Grade } else { Tone::Name };
-        if row.tone == badge && card.new {
+        if row.tone == badge && card.new && card.gear.sword().is_some() {
             right("Nova!", y, GOLD);
         }
         y += STEP;
@@ -555,8 +552,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
     let found = in_focus(world).and_then(|id| world.drops.iter().find(|d| d.id == id));
     let drop = found?;
     let gear = match &drop.prize {
-        Prize::Blade(gear) => gear.clone(),
-        Prize::Charm(c) => Gear::plain(0, Item::Amulet(c.kind), c.rarity),
+        Prize::Gear(gear) => gear.clone(),
         Prize::Orb => return None,
     };
     let can_scrap = world.can_scrap(drop);

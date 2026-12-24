@@ -6,23 +6,17 @@ use serde::{Deserialize, Serialize};
 use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
-use crate::gear::{Gear, GearId, MAX_AFFIX_VALUE};
+use crate::gear::{AffixKind, Effect, Gear, GearId, MAX_AFFIX_VALUE, Slot};
 use crate::lands::{Lands, Place, Realm};
-use crate::loot::{Charm, CharmKind, LootDef, Prize, Rarity, WORN};
+use crate::loot::{LootDef, Prize, Rarity};
 use crate::map::TILE;
-use crate::math::{Rng, vec2};
+use crate::math::vec2;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::technique::TechniqueId;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-/// A partir da 3, cada bioma é um mundo com mapa próprio. A partir da 4, cada arma guardada é uma
-/// peça com status.
-pub const SAVE_VERSION: u32 = 4;
-const WORLDS_SPLIT: u32 = 3;
-const PIECES: u32 = 4;
-/// De um save antigo, quantas cópias de cada arma viram peças.
-const KEPT_COPIES: u32 = 20;
+pub const SAVE_VERSION: u32 = 5;
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -41,7 +35,10 @@ impl fmt::Display for SaveError {
         match self {
             SaveError::Unreadable(why) => write!(f, "não consegui ler: {why}"),
             SaveError::Version(v) => {
-                write!(f, "é da versão {v}, e este jogo lê de 1 a {SAVE_VERSION}")
+                write!(
+                    f,
+                    "é da versão {v}, e este jogo lê apenas a versão {SAVE_VERSION}"
+                )
             }
             SaveError::UnknownContent(what) => write!(f, "cita algo que não existe: {what}"),
         }
@@ -63,39 +60,6 @@ struct SavedSword {
     id: SwordId,
     level: u32,
     xp: u32,
-    /// Só nos saves de antes das peças: quantas tinha, por raridade. Quem vem de antes das
-    /// raridades não tem a lista, e a arma vale uma rara.
-    #[serde(default, skip_serializing)]
-    #[serde(deserialize_with = "read_old_copies")]
-    copies: Option<[u32; 7]>,
-}
-
-// Os saves originais tinham apenas comum, raro e lendário.
-fn read_counts<'de, D: serde::Deserializer<'de>>(de: D) -> Result<[u32; 7], D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Counts {
-        Current([u32; 7]),
-        Original([u32; 3]),
-    }
-    Ok(match Counts::deserialize(de)? {
-        Counts::Current(counts) => counts,
-        Counts::Original([common, rare, legendary]) => [common, 0, rare, 0, legendary, 0, 0],
-    })
-}
-
-fn read_old_copies<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<[u32; 7]>, D::Error> {
-    read_counts(de).map(Some)
-}
-
-const ONE_RARE: [u32; 7] = [0, 0, 1, 0, 0, 0, 0];
-
-/// Quantos amuletos de um tipo, por raridade.
-#[derive(Serialize, Deserialize)]
-struct SavedCharm {
-    kind: CharmKind,
-    #[serde(deserialize_with = "read_counts")]
-    counts: [u32; 7],
 }
 
 /// Uma peça que ficou no chão de um lugar.
@@ -103,13 +67,7 @@ struct SavedCharm {
 struct SavedDrop {
     place: Place,
     pos: (f32, f32),
-    prize: SavedPrize,
-}
-
-#[derive(Serialize, Deserialize)]
-enum SavedPrize {
-    Charm { kind: CharmKind, rarity: Rarity },
-    Blade(Gear),
+    prize: Gear,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -128,37 +86,19 @@ struct SaveFile {
     flags: Flags,
     last_campfire: u8,
     /// O castelo cuja porta do chefe é o checkpoint.
-    #[serde(default)]
     doorstep: Option<Place>,
     steps: u64,
     deaths: u32,
-    /// Não existem nos jogos salvos antes do loot.
-    #[serde(default)]
-    charms: Vec<SavedCharm>,
-    #[serde(default)]
-    worn: [Option<CharmKind>; WORN],
-    /// Os bônus escolhidos dos chefes.
-    #[serde(default)]
+    worn: [Option<GearId>; 6],
     boons: Vec<Boon>,
-    /// As vitórias contra os chefes. Não existem nos jogos salvos de quando a espada deles vinha com
-    /// certeza.
-    #[serde(default)]
-    tallies: Option<[Tally; Realm::ALL.len()]>,
-    /// O que já foi visto do mapa. Não existe nos jogos salvos antes dele.
-    #[serde(default)]
+    tallies: [Tally; Realm::ALL.len()],
     seen: Vec<String>,
     /// O que já foi visto dos outros lugares.
-    #[serde(default)]
     beyond: Vec<(Place, Vec<String>)>,
-    #[serde(default)]
     workshop: Workshop,
-    #[serde(default)]
     gear: Vec<Gear>,
-    #[serde(default)]
     in_use: Vec<(SwordId, GearId)>,
-    #[serde(default)]
     next_gear: GearId,
-    #[serde(default)]
     ground: Vec<SavedDrop>,
 }
 
@@ -179,12 +119,7 @@ pub fn to_text(world: &World) -> String {
             .iter()
             .map(|&id| {
                 let SwordProgress { level, xp } = p.memory(id);
-                SavedSword {
-                    id,
-                    level,
-                    xp,
-                    copies: None,
-                }
+                SavedSword { id, level, xp }
             })
             .collect(),
         equipped: p.equipped,
@@ -194,17 +129,9 @@ pub fn to_text(world: &World) -> String {
         doorstep: world.doorstep,
         steps: world.steps,
         deaths: world.deaths,
-        charms: CharmKind::ALL
-            .into_iter()
-            .map(|kind| SavedCharm {
-                kind,
-                counts: p.bag.counts[kind as usize],
-            })
-            .filter(|saved| saved.counts != [0; 7])
-            .collect(),
-        worn: p.bag.worn,
+        worn: p.worn,
         boons: p.boons.clone(),
-        tallies: Some(world.tallies),
+        tallies: world.tallies,
         seen: rows(Place::Village).unwrap_or_default(),
         workshop: p.workshop.clone(),
         beyond: Place::ALL[1..]
@@ -222,11 +149,7 @@ pub fn to_text(world: &World) -> String {
             .filter_map(|(place, drop)| {
                 let prize = match &drop.prize {
                     Prize::Orb => return None,
-                    Prize::Charm(Charm { kind, rarity }) => SavedPrize::Charm {
-                        kind: *kind,
-                        rarity: *rarity,
-                    },
-                    Prize::Blade(gear) => SavedPrize::Blade(gear.clone()),
+                    Prize::Gear(gear) => gear.clone(),
                 };
                 Some(SavedDrop {
                     place,
@@ -243,42 +166,23 @@ pub fn to_text(world: &World) -> String {
 /// Recria a partida, com o jogador na última fogueira.
 pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
-    if !(1..=SAVE_VERSION).contains(&version) {
+    if version != SAVE_VERSION {
         return Err(SaveError::Version(version));
     }
-    let mut file: SaveFile = read(text)?;
-    if version < WORLDS_SPLIT {
-        // Os mapas de fora dos castelos são outros. Quem vem de antes deles acorda na vila.
-        file.seen.clear();
-        file.beyond.retain(|(place, _)| place.castle());
-        file.last_campfire = 0;
-        file.doorstep = None;
-    }
+    let file: SaveFile = read(text)?;
     let lands = lands.into();
-    check(&file, &lands).map_err(|why| SaveError::Unreadable(why.into()))?;
-    let mut melted = 0;
-    if version < PIECES {
-        melted = forge_pieces(&mut file, &data.loot);
-        file.ground.clear();
-    } else {
-        check_gear(&file)
-            .and_then(|()| check_ground(&file, &lands))
-            .map_err(|why| SaveError::Unreadable(why.into()))?;
-    }
+    check(&file, &lands)
+        .and_then(|()| check_gear(&file, &data.loot))
+        .and_then(|()| check_ground(&file, &lands))
+        .map_err(|why| SaveError::Unreadable(why.into()))?;
 
     let mut world = World::new_game(data, lands, file.class, file.steps);
     world.flags = file.flags;
     world.last_campfire = file.last_campfire;
     world.doorstep = file.doorstep;
-    world.melted = melted;
     world.steps = file.steps;
     world.deaths = file.deaths;
-    world.owed = file.tallies.is_none();
-    let once = [file.flags.bragar, file.flags.akane, file.flags.murasaki].map(|beaten| Tally {
-        wins: u32::from(beaten),
-        dry: 0,
-    });
-    world.tallies = file.tallies.unwrap_or(once);
+    world.tallies = file.tallies;
 
     let p = &mut world.player;
     p.workshop = file.workshop;
@@ -304,10 +208,7 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     p.equipped = file.equipped;
     p.active = usize::from(p.equipped[0].is_none() && p.equipped[1].is_some());
     p.pinned = file.pinned;
-    for saved in &file.charms {
-        p.bag.counts[saved.kind as usize] = saved.counts;
-    }
-    p.bag.worn = file.worn;
+    p.worn = file.worn;
     p.boons = file.boons;
     p.dress(&world.data);
     world.seen.restore(&file.seen);
@@ -317,10 +218,7 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
         }
     }
     for saved in file.ground {
-        let prize = match saved.prize {
-            SavedPrize::Charm { kind, rarity } => Prize::Charm(Charm { kind, rarity }),
-            SavedPrize::Blade(gear) => Prize::Blade(gear),
-        };
+        let prize = Prize::Gear(saved.prize);
         world.lay_back(saved.place, vec2(saved.pos.0, saved.pos.1), prize);
     }
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
@@ -330,74 +228,35 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     Ok(world)
 }
 
-/// Transforma os contadores de um save antigo em peças, sempre as mesmas para o mesmo arquivo.
-/// Devolve quantas cópias passaram do limite e viraram fragmentos.
-fn forge_pieces(file: &mut SaveFile, loot: &LootDef) -> u32 {
-    file.gear.clear();
-    file.in_use.clear();
-    let mut next = 0;
-    let (mut melted, mut fragments) = (0u32, 0u32);
-    for sword in &file.swords {
-        let item = Item::Weapon(sword.id);
-        let mut counts = sword.copies.unwrap_or(ONE_RARE);
-        if counts == [0; 7] {
-            counts[Rarity::Common as usize] = 1;
-        }
-        let seed = file
-            .steps
-            .wrapping_mul(31)
-            .wrapping_add(file.class as u64)
-            .wrapping_mul(31)
-            .wrapping_add(sword.id as u64);
-        let mut rng = Rng::new(seed);
-        let favorite = file.workshop.favorites.contains(&item);
-        let mut room = KEPT_COPIES;
-        let first = next;
-        for rarity in Rarity::ALL.into_iter().rev() {
-            let count = counts[rarity as usize];
-            let kept = count.min(room);
-            room -= kept;
-            for _ in 0..kept {
-                let mut gear = Gear::roll(next, item, rarity, loot, &mut rng);
-                gear.favorite = favorite;
-                file.gear.push(gear);
-                next += 1;
-            }
-            let rest = count - kept;
-            melted = melted.saturating_add(rest);
-            fragments = fragments.saturating_add(rest.saturating_mul(rarity.value()));
-        }
-        // A primeira é a de maior grau.
-        file.in_use.push((sword.id, first));
-    }
-    file.next_gear = next;
-    file.workshop.fragments = file.workshop.fragments.saturating_add(fragments);
-    let amulet = |item: &Item| matches!(item, Item::Amulet(_));
-    file.workshop.favorites.retain(amulet);
-    melted
-}
-
 /// Recusa peças que o jogo nunca gravaria. Os limites são os do grau, e não os da tabela atual, para
-/// mudar as faixas depois não invalidar peças antigas.
-fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
+/// mudar as faixas depois não invalidar peças antigas. A exceção são os espaços de cada status: tirar um
+/// espaço de `slots` em loot.ron torna ilegíveis os saves que já têm uma peça assim.
+fn check_gear(file: &SaveFile, loot: &LootDef) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
     rule(file.next_gear <= LAST_GEAR, "próximo número impossível")?;
     // Os números não se repetem nem entre a mochila e o chão.
     let mut numbers = HashSet::new();
-    let dropped = file.ground.iter().filter_map(|drop| match &drop.prize {
-        SavedPrize::Blade(gear) => Some(gear),
-        SavedPrize::Charm { .. } => None,
-    });
+    let dropped = file.ground.iter().map(|drop| &drop.prize);
     for gear in file.gear.iter().chain(dropped) {
         rule(numbers.insert(gear.id), "número de peça repetido")?;
         rule(gear.id < file.next_gear, "próximo número já usado")?;
-        check_piece(gear)?;
+        check_piece(gear, loot)?;
     }
     for gear in &file.gear {
         let known = gear
             .sword()
-            .is_some_and(|id| file.swords.iter().any(|s| s.id == id));
+            .is_none_or(|id| file.swords.iter().any(|s| s.id == id));
         rule(known, "peça de arma que o jogador não tem")?;
+    }
+    for (slot, id) in Slot::ALL.into_iter().zip(file.worn) {
+        if let Some(id) = id {
+            rule(
+                file.gear
+                    .iter()
+                    .any(|g| g.id == id && g.item.slot() == Some(slot)),
+                "peça vestida ausente ou no espaço errado",
+            )?;
+        }
     }
     let mut used = HashSet::new();
     for &(sword, id) in &file.in_use {
@@ -412,13 +271,27 @@ fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
 }
 
 /// O que vale para qualquer peça, na mochila ou no chão.
-fn check_piece(gear: &Gear) -> Result<(), &'static str> {
+fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
     rule(
         gear.affixes.len() <= gear.rarity.affixes(),
         "status demais para o grau",
     )?;
+    rule(
+        !matches!(gear.item, Item::Wear(Slot::Amulet, _)),
+        "amuleto sem tipo",
+    )?;
+    rule(
+        gear.effect
+            .is_none_or(|effect| Effect::of(gear.item).contains(&effect)),
+        "efeito de outra peça",
+    )?;
     for (i, affix) in gear.affixes.iter().enumerate() {
+        let fits = match gear.item.slot() {
+            None => AffixKind::SWORD.contains(&affix.kind),
+            Some(slot) => loot.wear.affixes[affix.kind as usize].slots.contains(&slot),
+        };
+        rule(fits, "status de outro espaço")?;
         let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
         rule(!again, "status repetido")?;
         rule(
@@ -436,7 +309,7 @@ fn check_piece(gear: &Gear) -> Result<(), &'static str> {
     )
 }
 
-/// Recusa peças no chão fora do mapa, ou que não são armas nem amuletos.
+/// Recusa peças no chão fora do mapa.
 fn check_ground(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
     for drop in &file.ground {
         let inside = lands.map(drop.place).is_some_and(|map| {
@@ -446,9 +319,6 @@ fn check_ground(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
         });
         if !inside {
             return Err("peça no chão fora do mapa");
-        }
-        if matches!(&drop.prize, SavedPrize::Blade(gear) if gear.sword().is_none()) {
-            return Err("peça de arma que não é arma");
         }
     }
     Ok(())
@@ -507,17 +377,6 @@ fn check(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
         }),
         "técnica fixada sem ter sido aprendida",
     )?;
-    for (i, charm) in file.charms.iter().enumerate() {
-        let again = file.charms[..i].iter().any(|c| c.kind == charm.kind);
-        rule(!again, "amuleto repetido")?;
-    }
-    for (i, kind) in file.worn.iter().enumerate() {
-        let Some(kind) = kind else { continue };
-        let twice = file.worn[..i].contains(&Some(*kind));
-        let mut charms = file.charms.iter();
-        let owned = charms.any(|c| c.kind == *kind && c.counts != [0; 7]);
-        rule(owned && !twice, "amuleto em uso que o jogador não tem")?;
-    }
     for boss in [
         (EnemyKind::Bragar, file.flags.bragar),
         (EnemyKind::Akane, file.flags.akane),

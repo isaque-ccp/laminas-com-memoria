@@ -6,7 +6,7 @@ use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
-use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
+use laminas_core::loot::{CharmKind, Prize, Rarity};
 use laminas_core::map::{Marker, TILE};
 use laminas_core::math::{Vec2, vec2};
 use laminas_core::save::{from_text, to_text};
@@ -136,47 +136,15 @@ fn each_place_remembers_what_was_seen() {
 #[test]
 fn what_was_left_on_the_ground_waits_for_the_player() {
     let mut w = traveler();
-    let charm = Charm {
-        kind: CharmKind::Fang,
-        rarity: Rarity::Rare,
-    };
-    w.let_fall(Prize::Charm(charm), w.player.pos + vec2(200.0, 0.0));
+    let gear = w.roll_gear(
+        laminas_core::workshop::Item::Amulet(CharmKind::Fang),
+        Rarity::Rare,
+    );
+    w.let_fall(Prize::Gear(gear), w.player.pos + vec2(200.0, 0.0));
     go(&mut w, Place::Swamp);
     assert!(w.drops.is_empty());
     go(&mut w, Place::Village);
     assert_eq!(w.drops.len(), 1);
-}
-
-#[test]
-fn an_old_save_without_the_new_places_still_opens() {
-    let text = to_text(&traveler());
-    let cut = text.find("    beyond:").unwrap();
-    let old = format!("{})", &text[..cut]);
-    let w = from_text(&old, data(), all_lands()).unwrap();
-    assert_eq!(w.place, Place::Village);
-    assert!(w.map.portal_open(Place::Swamp));
-}
-
-#[test]
-fn a_save_from_before_the_worlds_wakes_up_in_the_village_with_everything_it_won() {
-    let mut w = traveler();
-    w.player.gain_xp(4000);
-    go(&mut w, Place::Forest);
-    use_marker(&mut w, Marker::Campfire(4));
-    go(&mut w, Place::Village);
-    let version = format!("version: {}", laminas_core::save::SAVE_VERSION);
-    let old = to_text(&w).replace(&version, "version: 2");
-    assert!(old.contains("last_campfire: 4"));
-    let mut back = from_text(&old, data(), all_lands()).unwrap();
-    assert_eq!((back.place, back.last_campfire), (Place::Village, 0));
-    assert_eq!(back.player.level, w.player.level);
-    assert_eq!(back.player.owned, w.player.owned);
-    assert_eq!(back.flags, w.flags);
-    assert!(back.map.portal_open(Place::Crimson) && back.map.portal_open(Place::Swamp));
-    // O mapa mudou: o que já tinha sido visto começa de novo.
-    assert!(Place::WORLDS.into_iter().all(|place| !back.visited(place)));
-    go(&mut back, Place::Forest);
-    assert!(back.visited(Place::Forest));
 }
 
 #[test]

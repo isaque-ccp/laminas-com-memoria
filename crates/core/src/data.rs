@@ -519,6 +519,7 @@ fn check_rolls(file: &str, loot: &LootDef) -> Result<(), String> {
             .effects
             .iter()
             .any(|e| e.name.trim().is_empty() || e.text.trim().is_empty())
+        || loot.wear.affixes.iter().any(|a| a.name.trim().is_empty())
         || loot.affixes.iter().any(|a| a.name.trim().is_empty())
         || loot.charms.iter().any(|c| c.name.trim().is_empty())
     {

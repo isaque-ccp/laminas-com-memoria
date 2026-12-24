@@ -222,18 +222,9 @@ impl Session {
         self.world.owed_boon().filter(|_| calm)
     }
 
-    /// Continua uma partida salva, entregando o que ela tiver a receber.
+    /// Continua uma partida salva.
     pub fn resume(world: World, texts: &Texts) -> Self {
         let mut session = Session::new(world);
-        for event in session.world.claim_rewards() {
-            let sword = session.world.player.sword();
-            session.sounds.extend(sound_for(&event, sword));
-            session.react(event, texts);
-        }
-        let melted = session.world.melted;
-        if melted > 0 {
-            session.toast(format!("{melted} cópias antigas viraram fragmentos"));
-        }
         // Quem já tem espada e ainda não saiu da vila acorda sabendo por onde se sai.
         let world = &session.world;
         if !world.player.owned.is_empty() && !Place::WORLDS.into_iter().any(|to| world.visited(to))
@@ -332,8 +323,7 @@ impl Session {
                     event,
                     Event::SwordFound(_)
                         | Event::Dropped { .. }
-                        | Event::Armed { .. }
-                        | Event::Looted(_)
+                        | Event::Taken { .. }
                         | Event::Treasure(_)
                         | Event::Promoted(_)
                         | Event::LevelUp(_)
@@ -710,8 +700,9 @@ impl Session {
                 self.save_due = true;
                 self.toast(format!("Reciclada: +{fragments} fragmentos"));
             }
-            Event::Looted(charm) => self.picked(Item::Amulet(charm.kind),charm.rarity,false),
-            Event::Armed{blade,new,..}=> self.picked(Item::Weapon(blade.id),blade.rarity,new),
+            Event::Taken {
+                item, rarity, new, ..
+            } => self.picked(item, rarity, new),
             Event::BossDefeated => {
                 // A tela de vitória é só da primeira vez.
                 if self.world.tallies[0].wins <= 1 {
@@ -856,13 +847,13 @@ mod tests {
 
     #[test]
     fn pieces_that_fall_together_ring_once() {
-        use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
+        use laminas_core::loot::{CharmKind, Prize, Rarity};
         let (mut s, texts) = session();
         let at = s.world.player.pos + vec2(0.0, 60.0);
         let grades = [Rarity::Rare, Rarity::Legendary, Rarity::Common, Rarity::Epic];
         for rarity in grades {
-            let charm = Charm { kind: CharmKind::Heart, rarity };
-            s.world.let_fall(Prize::Charm(charm), at);
+            let gear = s.world.roll_gear(Item::Amulet(CharmKind::Heart), rarity);
+            s.world.let_fall(Prize::Gear(gear), at);
         }
         for _ in 0..60 {
             s.tick(&mut Latch::default(), &texts);

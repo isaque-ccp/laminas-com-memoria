@@ -287,7 +287,7 @@ async fn play_script(
                     }
                     // Uma favorita, para o cadeado aparecer.
                     if let Some(id) = world.player.gear().last().map(|g| g.id) {
-                        world.player.toggle_favorite(laminas_core::workshop::Piece::Gear(id));
+                        world.player.toggle_favorite(id);
                     }
                     world.player.workshop.fragments = 5_000;
                 }
@@ -301,13 +301,14 @@ async fn play_script(
                     for (n, kind) in CharmKind::ALL.into_iter().enumerate() {
                         let rarity = Rarity::ALL[n % Rarity::ALL.len()];
                         let x = n as f32 * 26.0 - 65.0;
-                        fall(world, Prize::Charm(Charm { kind, rarity }), x, 50.0);
+                        let gear = world.roll_gear(Item::Amulet(kind), rarity);
+                        fall(world, Prize::Gear(gear), x, 50.0);
                     }
                     for (n, id) in SwordId::ALL.into_iter().skip(8).enumerate() {
                         let rarity = Rarity::ALL[n % Rarity::ALL.len()];
                         let x = n as f32 * 26.0 - 104.0;
                         let gear = world.roll_gear(Item::Weapon(id), rarity);
-                        fall(world, Prize::Blade(gear), x, 26.0);
+                        fall(world, Prize::Gear(gear), x, 26.0);
                     }
                     fall(world, Prize::Orb, -50.0, -46.0);
                     fall(world, Prize::Orb, 48.0, -46.0);
@@ -391,7 +392,7 @@ async fn play_script(
                     let world = &mut session.world;
                     let gear = world.roll_gear(Item::Weapon(SwordId::ALL[n]), Rarity::ALL[n]);
                     let gap = laminas_core::math::vec2((n as f32 - 3.0) * 40.0, 48.0);
-                    world.let_fall(Prize::Blade(gear), world.player.pos + gap);
+                    world.let_fall(Prize::Gear(gear), world.player.pos + gap);
                 }
             }
             Cue::Foe { x, y, strikes } => {

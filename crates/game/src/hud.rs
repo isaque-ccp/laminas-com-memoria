@@ -2,10 +2,11 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
-use laminas_core::gear::Effect;
+use laminas_core::gear::{Effect, Family, Slot};
 use laminas_core::ground::Focus;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
+use laminas_core::workshop::Item;
 use laminas_core::map::Marker;
 use laminas_core::math::ticks;
 use laminas_core::player::{Action, Player};
@@ -103,6 +104,34 @@ pub fn rarity_name(rarity: Rarity) -> &'static str {
     }
 }
 
+/// O grau de uma peça, concordando com o nome dela: capuz épico, luvas épicas.
+pub fn grade_name(item: Item, rarity: Rarity) -> &'static str {
+    use CharmKind::{Heart, Thirst};
+    use Family::{Blood, Forge, Venom};
+    // Masculino, feminino e os dois plurais.
+    let form = match item {
+        Item::Weapon(_) => 1,
+        Item::Amulet(Heart | Thirst) => 0,
+        Item::Amulet(_) => 1,
+        Item::Wear(Slot::Glove, _) => 3,
+        Item::Wear(Slot::Boot, Blood) => 2,
+        Item::Wear(Slot::Boot, _) => 3,
+        Item::Wear(Slot::Belt, Forge | Venom) => 0,
+        Item::Wear(Slot::Belt, _) => 1,
+        Item::Wear(..) => 0,
+    };
+    let forms = match rarity {
+        Rarity::Common => ["comum", "comum", "comuns", "comuns"],
+        Rarity::Uncommon => ["incomum", "incomum", "incomuns", "incomuns"],
+        Rarity::Rare => ["raro", "rara", "raros", "raras"],
+        Rarity::Epic => ["épico", "épica", "épicos", "épicas"],
+        Rarity::Legendary => ["lendário", "lendária", "lendários", "lendárias"],
+        Rarity::Mythic => ["mítico", "mítica", "míticos", "míticas"],
+        Rarity::Celestial => ["celestial", "celestial", "celestiais", "celestiais"],
+    };
+    forms[form]
+}
+
 /// O mesmo, para uma arma.
 pub fn blade_rarity(rarity: Rarity) -> &'static str {
     match rarity {
@@ -136,6 +165,27 @@ pub fn charm_icon(sprites: &Sprites, kind: CharmKind, (x, y): (f32, f32), scale:
         ..Look::default()
     };
     sprites.draw(Sheet::Loot, kind as u32, (x - 8.0, y - 8.0), look);
+}
+
+/// O quadro de uma peça de armadura ou anel.
+pub fn wear_frame(slot: Slot, family: Family) -> u32 {
+    slot as u32 * 4 + family as u32
+}
+
+/// O ícone de qualquer peça no mesmo tamanho aparente. Em `scale` 1, cabe em uns 20 pixels.
+pub fn item_icon(sprites: &Sprites, item: Item, (x, y): (f32, f32), scale: f32) {
+    match item {
+        Item::Weapon(id) => sword_icon(sprites, id as u32, x, y, 0.62 * scale),
+        Item::Amulet(kind) => charm_icon(sprites, kind, (x, y), 1.2 * scale, WHITE),
+        Item::Wear(slot, family) => {
+            let look = Look {
+                scale: 1.2 * scale,
+                ..Look::default()
+            };
+            let frame = wear_frame(slot, family);
+            sprites.draw(Sheet::Wear, frame, (x - 8.0, y - 8.0), look);
+        }
+    }
 }
 
 pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {

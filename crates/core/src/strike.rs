@@ -89,6 +89,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         ClassId::Knight => attack.impact_bonus,
         ClassId::Ronin | ClassId::Berserker => player.class_mult(false),
     };
+    let bonus = attack.outfit.unwrap_or(player.bonus);
     let edge = player.affix_of(sword.id, AffixKind::Edge);
     let weight = player.affix_of(sword.id, AffixKind::Weight);
     Blow {
@@ -100,7 +101,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             strength: player.strength,
             sword_level: player.memory(sword.id).level,
             class_mult: class_mult
-                * (1.0 + player.bonus.damage + edge)
+                * (1.0 + bonus.damage + edge)
                 * player.edge(sword.id)
                 * player.relic_power(),
             posture_broken: false,
@@ -108,7 +109,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         },
         posture: match attack.posture(sword) {
             PostureHit::Points(points) => {
-                PostureHit::Points(points * (1.0 + player.bonus.weight + weight))
+                PostureHit::Points(points * (1.0 + bonus.weight + weight))
             }
             other => other,
         },

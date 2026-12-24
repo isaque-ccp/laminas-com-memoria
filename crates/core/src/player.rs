@@ -6,7 +6,7 @@ use crate::enemy::EntityId;
 use crate::finish;
 use crate::gear::{AffixKind, Gear, GearId};
 use crate::input::Input;
-use crate::loot::{Bag, Bonus};
+use crate::loot::Bonus;
 use crate::map::Map;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
@@ -146,6 +146,8 @@ pub struct AttackState {
     pub(crate) smashed: Vec<EntityId>,
     /// Bônus dos impactos do Cavaleiro gastos neste golpe.
     pub(crate) impact_bonus: f32,
+    /// Trocar de roupa durante a preparação não muda o golpe já iniciado.
+    pub(crate) outfit: Option<Bonus>,
     /// O número deste ataque, para o Bastião valer em um só.
     pub(crate) stamp: Option<u32>,
     /// Se o Eco já contou este golpe, e se o repete.
@@ -192,6 +194,7 @@ impl AttackState {
             chained: false,
             smashed: Vec::new(),
             impact_bonus: 1.0,
+            outfit: None,
             stamp: None,
             echoing: None,
             advance,
@@ -481,8 +484,8 @@ pub struct Player {
     pub(crate) next_gear: GearId,
     /// Os sorteios dos status, separados dos do mundo.
     pub(crate) dice: Rng,
-    pub bag: Bag,
-    /// O que os amuletos em uso somam.
+    pub(crate) worn: [Option<GearId>; 6],
+    /// O que as peças vestidas e os bônus dos chefes somam.
     pub bonus: Bonus,
     /// O que escolheu de cada chefe vencido.
     pub boons: Vec<Boon>,
@@ -541,7 +544,7 @@ impl Player {
             in_use: [None; SwordId::ALL.len()],
             next_gear: 0,
             dice: Rng::new(0),
-            bag: Bag::default(),
+            worn: [None; 6],
             bonus: Bonus::default(),
             boons: Vec::new(),
             since_hit: u32::MAX,
@@ -1103,10 +1106,10 @@ impl Player {
     /// não são ataques. Sem chance, ou já crítico, não sorteia, para não deslocar os sorteios das
     /// peças.
     fn keen(&mut self, mut attack: AttackState) -> AttackState {
+        attack.outfit = Some(self.bonus);
         if !attack.crit {
-            let gear = self.gear_of(attack.sword);
-            let chance = gear.map_or(0, |g| g.value(AffixKind::Keen)) as usize;
-            attack.crit = chance > 0 && self.dice.below(100) < chance;
+            let chance = self.bonus.keen + self.affix_of(attack.sword, AffixKind::Keen);
+            attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
         }
         attack
     }
@@ -1211,7 +1214,7 @@ impl Player {
         if self.stamina_wait > 0 {
             self.stamina_wait -= 1;
         } else {
-            let rate = STAMINA_PER_S * (1.0 + self.affix(AffixKind::Rhythm));
+            let rate = STAMINA_PER_S * (1.0 + self.bonus.rhythm + self.affix(AffixKind::Rhythm));
             self.stamina = (self.stamina + rate / TICK_RATE).min(self.max_stamina);
         }
     }

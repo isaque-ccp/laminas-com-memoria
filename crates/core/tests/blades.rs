@@ -33,8 +33,8 @@ fn harvest(w: &mut World, kind: EnemyKind, count: usize) -> Vec<Blade> {
         w.step(&NONE);
     }
     let blades = w.drops.iter().filter_map(|d| match &d.prize {
-        Prize::Blade(gear) => Some(Blade {
-            id: gear.sword().unwrap(),
+        Prize::Gear(gear) => Some(Blade {
+            id: gear.sword()?,
             rarity: gear.rarity,
         }),
         _ => None,
@@ -153,7 +153,7 @@ fn a_better_rarity_hits_harder() {
 }
 
 #[test]
-fn rarities_survive_the_save_and_old_swords_become_rare() {
+fn rarities_survive_the_save() {
     let mut w = game(ClassId::Knight, 1);
     give(&mut w, SwordId::Mandibula, Rarity::Legendary, 2);
     w.tallies[0].dry = 3;
@@ -166,8 +166,6 @@ fn rarities_survive_the_save_and_old_swords_become_rare() {
         }
     }
     assert_eq!(again.tallies, w.tallies);
-    let old = from_text(OLD_NO_GRADES, data(), all_lands()).unwrap();
-    assert_eq!(old.player.rarity(SwordId::VentoRaso), Rarity::Rare);
 }
 
 fn echoes(events: &[Event], kind: Echo) -> usize {

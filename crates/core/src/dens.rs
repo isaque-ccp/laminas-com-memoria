@@ -4,7 +4,7 @@
 use crate::blades::rarity_of;
 use crate::data::{EnemyKind, SwordId};
 use crate::enemy::Enemy;
-use crate::loot::{Charm, CharmKind, Prize};
+use crate::loot::{CharmKind, Prize};
 use crate::map::Marker;
 use crate::math::{Vec2, vec2};
 use crate::workshop::Item;
@@ -91,11 +91,12 @@ impl World {
             let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
             let rarity = self.lucky_grade(rarity, fortune, events);
             let gear = self.roll_gear(Item::Weapon(id), rarity);
-            self.let_fall(Prize::Blade(gear), at + vec2(-9.0, 15.0));
+            self.let_fall(Prize::Gear(gear), at + vec2(-9.0, 15.0));
         }
         let kind = charms[self.luck.below(charms.len())];
         let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
         let rarity = self.lucky_grade(rarity, fortune, events);
-        self.let_fall(Prize::Charm(Charm { kind, rarity }), at + vec2(9.0, 15.0));
+        let gear = self.roll_gear(Item::Amulet(kind), rarity);
+        self.let_fall(Prize::Gear(gear), at + vec2(9.0, 15.0));
     }
 }

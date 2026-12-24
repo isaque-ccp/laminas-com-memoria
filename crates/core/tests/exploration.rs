@@ -284,16 +284,3 @@ fn a_shrine_gives_one_point_and_only_once() {
     assert!(back.player.spend_point(Stat::Vigor));
     assert!(from_text(&to_text(&back), data(), all_lands()).is_ok());
 }
-
-#[test]
-fn a_save_from_before_the_shrines_still_opens() {
-    let w = game(ClassId::Ronin, 1);
-    let text = to_text(&w);
-    let start = text.find("shrines").expect("campo novo no jogo salvo");
-    let end = start + text[start..].find(')').unwrap() + 1;
-    let rest = text[end..].trim_start_matches(',');
-    let old = format!("{}{rest}", &text[..start]);
-    assert!(!old.contains("shrines"));
-    let back = from_text(&old, data(), all_lands()).unwrap();
-    assert_eq!(back.flags.shrines, [false; Marker::SHRINES]);
-}

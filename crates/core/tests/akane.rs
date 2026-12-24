@@ -8,7 +8,6 @@ use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
-use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::Marker;
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::player::Action;
@@ -289,19 +288,16 @@ fn after_the_first_victory_she_can_be_called_back() {
             .expect("um baú em cada vitória")
     };
     let charms = |w: &World| {
-        let all = CharmKind::ALL.iter();
-        let count = |k: &CharmKind| {
-            Rarity::ALL
-                .iter()
-                .map(|r| w.player.bag.count(*k, *r))
-                .sum::<u32>()
-        };
-        all.map(count).sum::<u32>()
+        w.player
+            .gear()
+            .iter()
+            .filter(|g| matches!(g.item, laminas_core::workshop::Item::Amulet(_)))
+            .count() as u32
     };
     assert_eq!(
         charms(&w),
         bonus(&first),
-        "o prêmio vai direto para a mão"
+        "o prêmio vai direto para a mochila"
     );
     w.player.pos = center(&w) + vec2(0.0, 12.0);
     assert!(w.step(&INTERACT).contains(&Event::Rematch));
@@ -368,18 +364,6 @@ fn beating_her_opens_the_exit_without_the_final_screen() {
     let w = from_text(&to_text(&w), data(), all_lands()).unwrap();
     assert!(w.flags.akane);
     assert!(!w.enemies.iter().any(|e| e.kind == EnemyKind::Akane));
-}
-
-#[test]
-fn a_save_from_before_the_garden_still_opens() {
-    let text = to_text(&game(ClassId::Ronin, 1));
-    let old: String = text
-        .lines()
-        .filter(|l| !l.contains("akane"))
-        .fold(String::new(), |all, line| all + line + "\n");
-    assert_ne!(old.lines().count(), text.lines().count());
-    let w = from_text(&old, data(), all_lands()).unwrap();
-    assert!(!w.flags.akane);
 }
 
 /// Quem chega até ela já venceu Bragar e juntou uma arma rara da Forja.

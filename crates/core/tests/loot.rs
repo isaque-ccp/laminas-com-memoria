@@ -4,11 +4,13 @@ mod common;
 
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
+use laminas_core::gear::{Family, Gear, Slot};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{Charm, CharmKind, ORB_STEPS, Prize, Rarity};
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
 use laminas_core::save::{from_text, to_text};
+use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 fn charm(kind: CharmKind, rarity: Rarity) -> Charm {
@@ -17,7 +19,8 @@ fn charm(kind: CharmKind, rarity: Rarity) -> Charm {
 
 fn give(w: &mut World, kind: CharmKind, rarity: Rarity, times: u32) {
     for _ in 0..times {
-        w.collect(charm(kind, rarity), &mut Vec::new());
+        let g = Gear::plain(0, Item::Amulet(kind), rarity);
+        w.collect_gear(g, &mut vec![]);
     }
 }
 
@@ -36,9 +39,9 @@ fn harvest(kind: EnemyKind, count: usize, lucky: bool) -> Vec<Prize> {
 }
 
 fn charms(prizes: &[Prize]) -> Vec<Charm> {
-    let found = prizes.iter().filter_map(|p| match p {
-        Prize::Charm(c) => Some(*c),
-        Prize::Orb | Prize::Blade(_) => None,
+    let found = prizes.iter().filter_map(|p| match p.equipment()? {
+        (Item::Amulet(kind), rarity) => Some(charm(kind, rarity)),
+        _ => None,
     });
     found.collect()
 }
@@ -73,16 +76,19 @@ fn enemies_drop_charms_and_orbs_at_the_written_chance() {
 #[test]
 fn a_charm_waits_on_the_ground_until_it_is_picked_up() {
     let mut w = arena(SwordId::VentoRaso);
-    let prize = Prize::Charm(charm(CharmKind::Fang, Rarity::Rare));
+    let prize = Prize::Gear(w.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Rare));
     w.let_fall(prize, w.player.pos + vec2(100.0, 0.0));
     run(&mut w, NONE, ORB_STEPS * 2);
     assert_eq!(w.drops.len(), 1);
     let events = pick_up(&mut w);
-    let expected = charm(CharmKind::Fang, Rarity::Rare);
-    assert!(events.contains(&Event::Looted(expected)) && w.drops.is_empty());
+    let g = w.player.worn(Slot::Amulet).unwrap();
     assert!(
-        w.player.bag.wears(CharmKind::Fang),
-        "o primeiro já vai no corpo"
+        events.contains(&Event::Taken {
+            gear: g.id,
+            item: Item::Amulet(CharmKind::Fang),
+            rarity: Rarity::Rare,
+            new: true
+        }) && w.drops.is_empty()
     );
 }
 
@@ -135,45 +141,42 @@ fn putting_on_and_taking_off_never_heals() {
     give(&mut w, CharmKind::Heart, Rarity::Rare, 1);
     give(&mut w, CharmKind::Wind, Rarity::Common, 1);
     assert_eq!((w.player.max_hp, w.player.hp), (126.0, 100.0));
-    assert_eq!(w.player.max_stamina, 110.0);
+    assert_eq!(w.player.max_stamina, 100.0);
     w.player.hp = 120.0;
-    assert!(w.wear_charm(CharmKind::Heart));
+    assert!(w.take_off(Slot::Amulet));
     assert_eq!((w.player.max_hp, w.player.hp), (100.0, 100.0));
-    assert!(w.wear_charm(CharmKind::Heart));
+    assert!(w.wear(w.player.current(Item::Amulet(CharmKind::Heart)).unwrap()));
     assert_eq!((w.player.max_hp, w.player.hp), (126.0, 100.0));
 }
 
 #[test]
-fn only_three_charms_fit_and_only_owned_ones() {
+fn only_one_charm_fits_and_only_owned_ones() {
     let mut w = arena(SwordId::VentoRaso);
-    assert!(!w.wear_charm(CharmKind::Luck), "não tem");
+    assert!(!w.wear(99));
     for kind in CharmKind::ALL {
         give(&mut w, kind, Rarity::Common, 1);
     }
-    assert_eq!(w.player.bag.worn().iter().flatten().count(), 3);
-    assert!(!w.wear_charm(CharmKind::Luck), "não cabe");
-    assert!(w.wear_charm(CharmKind::Fang));
-    assert!(w.wear_charm(CharmKind::Luck));
+    assert_eq!(
+        w.player.worn(Slot::Amulet).unwrap().item,
+        Item::Amulet(CharmKind::Fang)
+    );
+    assert!(w.wear(w.player.current(Item::Amulet(CharmKind::Luck)).unwrap()));
+    assert_eq!(
+        w.player.worn(Slot::Amulet).unwrap().item,
+        Item::Amulet(CharmKind::Luck)
+    );
 }
 
 #[test]
-fn charms_survive_the_save_and_old_saves_have_none() {
+fn charms_survive_the_save() {
     let mut w = game(ClassId::Knight, 1);
     give(&mut w, CharmKind::Heart, Rarity::Rare, 2);
     give(&mut w, CharmKind::Luck, Rarity::Common, 1);
     let text = to_text(&w);
     let again = from_text(&text, data(), all_lands()).unwrap();
-    assert_eq!(again.player.bag, w.player.bag);
+    assert_eq!(again.player.gear(), w.player.gear());
+    assert_eq!(again.player.worn(Slot::Amulet), w.player.worn(Slot::Amulet));
     assert_eq!((again.player.max_hp, again.player.hp), (151.0, 151.0));
-
-    let cut = text.find("    charms:").unwrap();
-    let old = format!("{})", &text[..cut]);
-    let old = from_text(&old, data(), all_lands()).unwrap();
-    assert_eq!(old.player.bag, Default::default());
-
-    let stolen = text.replace("Some(Luck)", "Some(Fang)");
-    assert_ne!(stolen, text);
-    assert!(from_text(&stolen, data(), all_lands()).is_err());
 }
 
 #[test]
@@ -181,72 +184,67 @@ fn what_is_on_the_ground_stays_after_resting() {
     let mut w = game(ClassId::Ronin, 1);
     go_to(&mut w, Marker::Stone);
     let far = w.map.first(Marker::Stone).unwrap();
-    w.let_fall(Prize::Charm(charm(CharmKind::Fang, Rarity::Common)), far);
+    let g = w.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Common);
+    w.let_fall(Prize::Gear(g), far);
     use_marker(&mut w, Marker::Campfire(2));
     assert_eq!(w.drops.len(), 1);
 }
 
-fn wearing(kinds: [CharmKind; 3]) -> World {
-    let mut w = arena(SwordId::VentoRaso);
-    for kind in kinds {
-        give(&mut w, kind, Rarity::Common, 1);
+fn wearing(sword: SwordId, realm: Realm, n: usize) -> World {
+    let mut w = arena(sword);
+    for (i, slot) in Slot::ALL.into_iter().take(n).enumerate() {
+        w.collect_gear(
+            Gear::plain(
+                i as u32,
+                Item::Wear(slot, Family::of(Some(realm))),
+                Rarity::Common,
+            ),
+            &mut vec![],
+        );
     }
     w
 }
 
 #[test]
-fn two_charms_of_a_realm_add_a_little_and_three_change_the_fight() {
-    use CharmKind::*;
-    let mixed = wearing([Shell, Fang, Heart]).player.bonus;
-    assert!(!(mixed.sparks || mixed.feast || mixed.venom));
-    let pair = wearing([Shell, Wind, Heart]).player.bonus;
-    assert!((pair.shield - mixed.shield - 0.04).abs() < 1e-6);
-    assert!(!pair.sparks);
-    assert!(wearing([Shell, Wind, Ember]).player.bonus.sparks);
-    assert!(wearing([Fang, Thirst, Tear]).player.bonus.feast);
-    assert!(wearing([Heart, Luck, Scale]).player.bonus.venom);
+fn two_pieces_of_a_realm_add_a_little_and_four_change_the_fight() {
     for realm in Realm::ALL {
         assert_eq!(CharmKind::of(realm).count(), 3);
     }
+    let bonus = |n| wearing(SwordId::Agulha, Realm::Forge, n).player.bonus;
+    assert_eq!(bonus(2).shield - bonus(1).shield, 0.04);
+    assert!(!bonus(3).sparks && bonus(4).sparks);
 }
 
 #[test]
-fn three_of_the_forge_answer_a_parry_with_sparks() {
-    use CharmKind::*;
-    let burnt = |kinds| {
-        // Só a rapieira apara sem depender do instante exato.
-        let mut w = arena(SwordId::Agulha);
-        for kind in kinds {
-            give(&mut w, kind, Rarity::Common, 1);
-        }
+fn four_of_the_forge_answer_a_parry_with_sparks() {
+    let burnt = |n| {
+        let mut w = wearing(SwordId::Agulha, Realm::Forge, n);
         w.spawn(EnemyKind::Slime, w.player.pos + vec2(0.0, 30.0));
         striking_skeleton(&mut w, 1.0, 1);
         let events = run(&mut w, GUARD, 2);
         assert!(events.iter().any(|e| matches!(e, Event::Parried)));
         w.enemies[0].hp < 30.0
     };
-    assert!(burnt([Shell, Wind, Ember]));
-    assert!(!burnt([Shell, Wind, Heart]));
+    assert!(burnt(4));
+    assert!(!burnt(3));
 }
 
 #[test]
-fn three_of_the_venom_poison_with_heavy_blows() {
-    use CharmKind::*;
+fn four_of_the_venom_poison_with_heavy_blows() {
     let lost = |kinds| {
-        let mut w = wearing(kinds);
+        let mut w = wearing(SwordId::VentoRaso, Realm::Venom, kinds);
         dummy(&mut w, vec2(15.0, 0.0));
         tap(&mut w, HEAVY, 200);
         100_000.0 - w.enemies[0].hp
     };
-    let (plain, full) = (lost([Heart, Luck, Shell]), lost([Heart, Luck, Scale]));
+    let (plain, full) = (lost(3), lost(4));
     assert!(plain > 0.0 && full > plain * 1.2, "{plain} e {full}");
 }
 
 #[test]
-fn three_of_the_blood_leave_many_more_drops_of_life() {
-    use CharmKind::*;
+fn four_of_the_blood_leave_many_more_drops_of_life() {
     let orbs = |kinds| {
-        let mut w = wearing(kinds);
+        let mut w = wearing(SwordId::VentoRaso, Realm::Blood, kinds);
         for _ in 0..300 {
             w.spawn(EnemyKind::Wolf, w.player.pos + vec2(100.0, 0.0));
             w.enemies.last_mut().unwrap().hp = 0.0;
@@ -254,6 +252,6 @@ fn three_of_the_blood_leave_many_more_drops_of_life() {
         }
         w.drops.iter().filter(|d| d.prize == Prize::Orb).count()
     };
-    let (plain, full) = (orbs([Fang, Thirst, Heart]), orbs([Fang, Thirst, Tear]));
+    let (plain, full) = (orbs(3), orbs(4));
     assert!(full > plain * 2, "{plain} e {full}");
 }

@@ -23,7 +23,7 @@ fn arm(w: &mut World, slot: usize, sword: SwordId, affix: Option<(AffixKind, u32
     let mut events = Vec::new();
     w.collect_gear(gear, &mut events);
     let id = events.iter().find_map(|e| match e {
-        Event::Armed { gear, .. } => Some(*gear),
+        Event::Taken { gear, .. } => Some(*gear),
         _ => None,
     });
     assert!(w.player.equip_gear(slot, id.unwrap()));

@@ -102,7 +102,7 @@ fn guards_give_a_good_charm_and_a_closed_seal_answers() {
     fell(&mut w, EnemyKind::Warden);
     let events = pick_up(&mut w);
     let charm =
-        |e: &Event| matches!(e, Event::Looted(c) if c.rarity >= laminas_core::loot::Rarity::Rare);
+        |e: &Event| matches!(e, Event::Taken {item:laminas_core::workshop::Item::Amulet(_),rarity,..} if *rarity >= laminas_core::loot::Rarity::Rare);
     assert!(events.iter().any(charm), "{events:?}");
 }
 

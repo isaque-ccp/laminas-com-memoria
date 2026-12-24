@@ -148,6 +148,7 @@ fn broken_wear_tables_are_refused() {
         ("(11, 14)", "(11, 101)"),
         ("(8, 12, 17, 23, 30, 38, 46)", "(8, 12, 17, 23, 30, 38)"),
         ("Gota Rubra", ""),
+        ("name: \"Sorte\"", "name: \"  \""),
     ] {
         let broken = LOOT.replace(from, to);
         assert_ne!(broken, LOOT, "{from}");
@@ -155,7 +156,7 @@ fn broken_wear_tables_are_refused() {
     }
     let missing = LOOT
         .lines()
-        .filter(|line| !line.contains("kind: Luck, tiers:"))
+        .filter(|line| !line.contains("kind: Luck, name: \"Sorte\""))
         .collect::<Vec<_>>()
         .join("\n");
     assert!(parse(&missing).is_err());

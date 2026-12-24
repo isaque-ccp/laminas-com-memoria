@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::{EnemyKind, SwordId};
 use crate::gear::{Gear, GearId};
 use crate::lands::Realm;
-use crate::loot::{Charm, Rarity, Reward, promote, roll};
+use crate::loot::{Rarity, Reward, promote, roll};
 use crate::math::Rng;
 use crate::player::Player;
 use crate::workshop::Item;
@@ -91,16 +91,25 @@ impl Player {
         EDGE[self.rarity(id) as usize]
     }
 
-    /// Guarda uma peça de arma, e equipa a arma se ela é nova e há espaço. Devolve se é a primeira
-    /// desse tipo. A peça em uso nunca é trocada por uma que chega.
-    fn receive_gear(&mut self, sword: SwordId, gear: Gear) -> bool {
+    /// O baú guarda a peça agora e só preenche a mão ao concluir a escolha.
+    pub(crate) fn receive_gear(&mut self, gear: Gear, equip: bool) -> bool {
+        let Some(sword) = gear.sword() else {
+            let new = matches!(gear.item, Item::Amulet(_))
+                && !self.gear.iter().any(|g| g.item == gear.item);
+            self.gear.push(gear);
+            return new;
+        };
         if self.best_gear(sword).is_none() {
             self.in_use[sword as usize] = Some(gear.id);
         }
         self.gear.push(gear);
         let new = !self.owned.contains(&sword);
         if new {
-            self.take_in_hand(sword);
+            if equip {
+                self.take_in_hand(sword);
+            } else {
+                self.owned.push(sword);
+            }
         }
         new
     }
@@ -135,34 +144,30 @@ impl World {
 
     /// Guarda uma peça que o jogador pegou.
     pub fn collect_gear(&mut self, mut gear: Gear, events: &mut Vec<Event>) {
-        match gear.item {
-            Item::Weapon(id) => {
-                if self.player.gear_by(gear.id).is_some() {
-                    gear.id = self.player.fresh_id();
-                }
-                let next = gear.id.saturating_add(1);
-                self.player.next_gear = self.player.next_gear.max(next);
-                let (rarity, number) = (gear.rarity, gear.id);
-                let new = self.player.receive_gear(id, gear);
-                events.push(Event::Armed {
-                    blade: Blade { id, rarity },
-                    new,
-                    gear: number,
-                });
-            }
-            Item::Wear(..) => {}
-            // Os amuletos ainda são contadores por grau.
-            Item::Amulet(kind) => {
-                let rarity = gear.rarity;
-                self.collect(Charm { kind, rarity }, events);
-            }
+        if self.player.gear_by(gear.id).is_some() {
+            gear.id = self.player.fresh_id();
         }
+        self.player.next_gear = self.player.next_gear.max(gear.id.saturating_add(1));
+        let (item, rarity, id) = (gear.item, gear.rarity, gear.id);
+        let new = self.player.receive_gear(gear, true);
+        if item
+            .slot()
+            .is_some_and(|slot| self.player.worn(slot).is_none())
+        {
+            self.wear(id);
+        }
+        events.push(Event::Taken {
+            gear: id,
+            item,
+            rarity,
+            new,
+        });
     }
 
     /// Sorteia a peça de uma arma e a guarda, sem anunciar. Devolve se é a primeira desse tipo.
     pub(crate) fn receive_blade(&mut self, blade: Blade) -> bool {
         let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
-        self.player.receive_gear(blade.id, gear)
+        self.player.receive_gear(gear, true)
     }
 
     /// Guarda uma arma que caiu.

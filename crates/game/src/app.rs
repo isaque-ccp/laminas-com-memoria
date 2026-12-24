@@ -1,11 +1,10 @@
 use std::path::PathBuf;
 
-use laminas_core::workshop::Upgrade;
 use laminas_core::blades::{Blade, exclusive_of};
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
 use laminas_core::lands::{Lands, Place, Realm};
-use laminas_core::loot::{CharmKind, Rarity, WORN};
+use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::{Marker, TILE};
 use laminas_core::math::vec2;
 use laminas_core::player::Player;
@@ -16,8 +15,8 @@ use laminas_core::world::World;
 
 use crate::audio::Sfx;
 use crate::controls::Latch;
-use laminas_core::gear::Gear;
-use laminas_core::workshop::{Item, Piece};
+use laminas_core::gear::{Gear,Slot};
+use laminas_core::workshop::Item;
 
 use crate::backpack::Backpack;
 use crate::forge;
@@ -216,7 +215,7 @@ impl App {
             let held = self.session.as_ref().and_then(|s| {
                 let p = &s.world.player;
                 let id = p.gear_of(p.sword()?)?.id;
-                forge::pieces(p).iter().position(|&t| t == Upgrade::Gear(id))
+                forge::pieces(p).iter().position(|&t| t == id)
             });
             self.work_item = held.unwrap_or(0);
             self.work_note.clear();
@@ -340,8 +339,8 @@ impl App {
         if self.screen == Screen::Charms {
             // Três reinos, um por linha, com três amuletos cada.
             let step = match action {
-                MenuAction::Up => rows - WORN,
-                MenuAction::Down => WORN,
+                MenuAction::Up => rows - 3,
+                MenuAction::Down => 3,
                 MenuAction::Left => rows - 1,
                 MenuAction::Right => 1,
                 _ => return self.choose(action),
@@ -640,17 +639,11 @@ impl App {
             self.work_item = (self.work_item + step) % len;
             return;
         }
-        // A Forja age na espada escolhida, e no melhor amuleto de cada tipo.
-        let piece = target.and_then(|t| match t {
-            Upgrade::Gear(id) => Some(Piece::Gear(id)),
-            Upgrade::Charm(kind) => w.player.current(Item::Amulet(kind)),
-        });
-        let sword = target.and_then(|t| match t {
-            Upgrade::Gear(id) => w.player.gear_by(id).and_then(Gear::sword),
-            Upgrade::Charm(_) => None,
-        });
+        let sword = target
+            .and_then(|id| w.player.gear_by(id))
+            .and_then(Gear::sword);
         let done = if action == MenuAction::Erase {
-            let Some(piece) = piece else { return };
+            let Some(piece) = target else { return };
             w.player.toggle_favorite(piece);
             "Proteção atualizada"
         } else {
@@ -742,7 +735,18 @@ impl App {
         };
         let kind = shelf(self.cursor);
         let sound = match action {
-            MenuAction::Confirm => session.world.wear_charm(kind).then_some(Sfx::Block),
+            MenuAction::Confirm => {
+                let world = &mut session.world;
+                let Some(id) = world.player.current(Item::Amulet(kind)) else {
+                    return;
+                };
+                let changed = if world.player.wears(id) {
+                    world.take_off(Slot::Amulet)
+                } else {
+                    world.wear(id)
+                };
+                changed.then_some(Sfx::Block)
+            }
             _ => None,
         };
         if sound.is_some() {
@@ -882,6 +886,15 @@ mod tests {
         }
         assert_eq!(app.screen, Screen::Playing);
         assert_eq!(saved(&dir), before);
+        let amulet = app
+            .session
+            .as_ref()
+            .unwrap()
+            .world
+            .player
+            .worn(Slot::Amulet)
+            .unwrap();
+        assert_eq!(amulet.rarity, Rarity::Epic);
     }
 
     #[test]
@@ -911,7 +924,7 @@ mod tests {
         world.drops.clear();
         let sword = world.player.sword().unwrap();
         let gear = world.roll_gear(Item::Weapon(sword), Rarity::Rare);
-        world.let_fall(Prize::Blade(gear), world.player.pos);
+        world.let_fall(Prize::Gear(gear), world.player.pos);
         let step = |app: &mut App, interact, interact_held| {
             let mut latch = Latch::default();
             latch.read(Input { interact, interact_held, ..Input::default() });
@@ -955,7 +968,7 @@ mod tests {
         }
         let amulet = laminas_core::loot::Charm {
             kind: CharmKind::Shell,
-            rarity: Rarity::Epic,
+            rarity: Rarity::Rare,
         };
         world.collect(amulet, &mut vec![]);
         world.collect(amulet, &mut vec![]);
@@ -988,8 +1001,12 @@ mod tests {
         let mut again = open(&dir);
         again.act(Confirm);
         let p = &again.session.as_ref().unwrap().world.player;
-        // Duas raras (10 cada) e um épico (30), menos a Fortuna (25).
-        assert_eq!(p.workshop.fragments, 25);
+        // Três raras (10 cada), menos a Fortuna (25).
+        assert_eq!(p.workshop.fragments, 5);
+        assert_eq!(
+            p.stock(Item::Amulet(CharmKind::Shell))[Rarity::Rare as usize],
+            1
+        );
         assert_eq!(p.workshop.fortune, 25);
         assert_eq!(p.copies(id, Rarity::Rare), 0);
         assert_eq!(p.sword(), Some(id));
@@ -1024,7 +1041,7 @@ mod tests {
         app.act(Confirm);
         let session = app.session.as_ref().unwrap();
         let used = session.world.player.gear_of(hand).unwrap().id;
-        assert_eq!(laminas_core::workshop::Piece::Gear(used), piece);
+        assert_eq!(used, piece);
         assert!(session.save_due);
         // X com a lista aberta continua levando à confirmação das marcadas.
         for a in [Right, Confirm, Down, Down, Confirm, Confirm, Erase] {
@@ -1080,7 +1097,7 @@ mod tests {
     #[test]
     fn the_forge_works_on_one_piece() {
         use MenuAction::*;
-        use laminas_core::workshop::{Item, Upgrade};
+        use laminas_core::workshop::Item;
         let dir = folder("forja-peca");
         let hand = SwordId::STARTERS[2];
         let blades = [(hand, Rarity::Epic), (hand, Rarity::Common)];
@@ -1099,7 +1116,7 @@ mod tests {
         };
         // A Forja abre na espada que está na mão.
         let held = app.session.as_ref().unwrap().world.player.gear_of(hand).unwrap().id;
-        assert_eq!(selected(&app), Upgrade::Gear(held));
+        assert_eq!(selected(&app), held);
         app.work_item = 0;
         // Cada espada por si, e depois os amuletos.
         let mut seen = vec![selected(&app)];
@@ -1107,17 +1124,23 @@ mod tests {
             app.act(Right);
             seen.push(selected(&app));
         }
-        assert_eq!(seen[3], Upgrade::Charm(CharmKind::Shell));
-        assert!(seen[..3].iter().all(|t| matches!(t, Upgrade::Gear(_))));
+        let p = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(
+            p.gear_by(seen[3]).unwrap().item,
+            Item::Amulet(CharmKind::Shell)
+        );
+        assert!(
+            seen[..3]
+                .iter()
+                .all(|&id| p.gear_by(id).unwrap().sword().is_some())
+        );
         app.act(Right);
         assert_eq!(selected(&app), seen[0]);
         // A comum vem depois da épica. Melhorar age nela, e a escolha continua sobre ela.
         app.act(Right);
         app.act(Right);
         let target = selected(&app);
-        let Upgrade::Gear(id) = target else {
-            panic!("{target:?}")
-        };
+        let id = target;
         let gear = |app: &App| app.session.as_ref().unwrap().world.player.gear_by(id).cloned();
         assert_eq!(gear(&app).unwrap().rarity, Rarity::Common);
         app.cursor = 2;
@@ -1146,7 +1169,7 @@ mod tests {
         let doomed = p.leftovers();
         let at = all
             .iter()
-            .position(|t| matches!(t, Upgrade::Gear(id) if doomed.contains(&laminas_core::workshop::Piece::Gear(*id))))
+            .position(|t| doomed.contains(t))
             .expect("há sobra");
         app.work_item = at;
         let gone = selected(&app);
@@ -1505,65 +1528,26 @@ mod tests {
         app.act(MenuAction::Inventory);
         assert_eq!(app.screen, Screen::Charms);
         assert_eq!(shelf(0), kind);
-        let bag = |app: &App| app.session.as_ref().unwrap().world.player.bag.clone();
-        assert!(bag(&app).wears(kind));
+        let worn = |app: &App| {
+            app.session
+                .as_ref()
+                .unwrap()
+                .world
+                .player
+                .worn(Slot::Amulet)
+                .cloned()
+        };
+        assert!(worn(&app).is_some_and(|g| g.item == Item::Amulet(kind)));
         app.act(MenuAction::Confirm);
-        assert!(!bag(&app).wears(kind));
+        assert!(worn(&app).is_none());
         app.act(MenuAction::Confirm);
         app.act(MenuAction::Back);
         app.tick(&mut Latch::default());
 
         let mut again = open(&dir);
         again.act(MenuAction::Confirm);
-        assert_eq!(bag(&again), bag(&app));
-        assert!(bag(&again).wears(kind));
-    }
-
-    #[test]
-    fn a_save_with_akane_already_beaten_receives_her_sword_once() {
-        let dir = folder("ultima-gota");
-        let mut app = open(&dir);
-        start(&mut app);
-        app.session.as_mut().unwrap().world.flags.akane = true;
-        assert!(app.save());
-        // Como ele era antes das raridades: sem a conta de vitórias.
-        let file = dir.0.join("save.ron");
-        let text = std::fs::read_to_string(&file).unwrap();
-        let (from, to) = (text.find("    tallies:"), text.find("    seen:"));
-        let old = format!("{}{}", &text[..from.unwrap()], &text[to.unwrap()..]);
-        std::fs::write(&file, old).unwrap();
-
-        let mut again = open(&dir);
-        again.act(MenuAction::Confirm);
-        let session = again.session.as_ref().unwrap();
-        assert!(session.world.player.owned.contains(&SwordId::UltimaGota));
-        assert_eq!(session.toasts[0].0, "Você encontrou Última Gota");
-        assert!(session.save_due);
-        assert!(again.save());
-
-        let mut third = open(&dir);
-        third.act(MenuAction::Confirm);
-        // A espada não vem de novo. Só fica o aviso do caminho que ninguém seguiu ainda.
-        let toasts = &third.session.as_ref().unwrap().toasts;
-        assert_eq!(toasts.len(), 1);
-        assert_eq!(toasts[0].0, third.texts.portals_here);
-    }
-
-    #[test]
-    fn an_old_save_full_of_copies_says_how_many_became_fragments() {
-        let dir = folder("derretidas");
-        std::fs::create_dir_all(&dir.0).unwrap();
-        let old = include_str!("../../core/tests/saves/v3.ron");
-        let old = old.replace("(4, 0, 0, 1, 0, 0, 0)", "(34, 0, 0, 1, 0, 0, 0)");
-        std::fs::write(dir.0.join("save.ron"), &old).unwrap();
-        let mut app = open(&dir);
-        app.act(MenuAction::Confirm);
-        let toasts = &app.session.as_ref().unwrap().toasts;
-        let said = |t: &str| toasts.iter().any(|toast| toast.0 == t);
-        assert!(said("15 cópias antigas viraram fragmentos"));
-        assert!(app.save());
-        let kept = std::fs::read_to_string(dir.0.join("save.versao-3.ron")).unwrap();
-        assert_eq!(kept, old);
+        assert_eq!(worn(&again), worn(&app));
+        assert!(worn(&again).is_some_and(|g| g.item == Item::Amulet(kind)));
     }
 
     #[test]

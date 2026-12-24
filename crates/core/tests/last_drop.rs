@@ -193,23 +193,7 @@ fn akane_leaves_one_weapon_of_the_blood() {
     assert_eq!(blades.len(), 1);
     assert!(events.contains(&Event::AkaneDefeated));
     assert!(!events.contains(&Event::BossDefeated), "sem tela final");
-    assert!(w.claim_rewards().is_empty(), "não vem outra");
-    let mut again = from_text(&to_text(&w), data(), all_lands()).unwrap();
-    assert!(again.claim_rewards().is_empty());
+    let again = from_text(&to_text(&w), data(), all_lands()).unwrap();
     assert_eq!(again.player.owned, w.player.owned);
     assert_eq!(again.tallies, w.tallies);
-}
-
-#[test]
-fn who_beat_akane_when_her_sword_was_certain_receives_it_on_opening() {
-    let hands = [Some(SwordId::VentoRaso), Some(SwordId::Agulha)];
-    let mut old = from_text(OLD_NO_GRADES, data(), all_lands()).unwrap();
-    assert!(!old.player.owned.contains(&SwordId::UltimaGota));
-    let events = old.claim_rewards();
-    assert_eq!(events, [Event::SwordFound(SwordId::UltimaGota)]);
-    assert!(old.player.owned.contains(&SwordId::UltimaGota));
-    assert_eq!(old.player.equipped, hands, "as mãos cheias não mudam");
-
-    let mut other = game(ClassId::Knight, 1);
-    assert!(other.claim_rewards().is_empty(), "só quem a venceu");
 }

@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 
 use laminas_core::data::SwordId;
 use laminas_core::gear::{Gear,GearId};
-use laminas_core::loot::{Rarity,WORN};
+use laminas_core::loot::Rarity;
 use laminas_core::player::Player;
 use laminas_core::workshop::{Item,Piece,Salvage};
 use laminas_core::world::World;
@@ -11,10 +11,7 @@ use macroquad::math::Rect;
 
 /// O que é esta peça e de que grau.
 pub fn look(p:&Player,piece:Piece)->Option<(Item,Rarity)> {
-    match piece {
-        Piece::Gear(id)=>p.gear_by(id).map(|g|(g.item,g.rarity)),
-        Piece::Charm{kind,rarity,..}=>Some((Item::Amulet(kind),rarity)),
-    }
+    p.gear_by(piece).map(|g|(g.item,g.rarity))
 }
 
 use crate::screens::MenuAction;
@@ -30,15 +27,15 @@ pub const HINT:&str="E ações    X reciclar seleção    Esc sair";
 pub const MENU_HINT:&str="↑ ↓ escolher    E confirmar    Esc fechar";
 
 const SAME_HAND:&str="Já está nesta mão";
-const NO_ROOM:&str="Tire um amuleto para usar este";
+const WORN:&str="A peça em uso fica protegida";
 const FAVORITE:&str="Favorito protegido: libere antes de marcar";
 const IN_HAND:&str="A peça na mão fica protegida";
 const ONLY_COPY:&str="A única cópia fica protegida";
-const BEST_COPY:&str="A melhor cópia fica protegida";
+const ONE_AMULET:&str="Um amuleto de cada tipo sempre fica";
 const ONE_STAYS:&str="Uma cópia de cada arma sempre fica";
 /// Os motivos de uma ação apagada, para conferir nos testes que todos cabem.
 #[cfg(test)]
-pub const REASONS:[&str;7]=[SAME_HAND,NO_ROOM,FAVORITE,IN_HAND,ONLY_COPY,BEST_COPY,ONE_STAYS];
+pub const REASONS:[&str;7]=[SAME_HAND,WORN,FAVORITE,IN_HAND,ONLY_COPY,ONE_AMULET,ONE_STAYS];
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum Act {Hand(usize),Wear,Mark,Protect}
@@ -69,40 +66,31 @@ pub struct Backpack {
 
 fn why_protected(p:&Player,piece:Piece)->&'static str {
     if p.favorite(piece) {return FAVORITE;}
-    match piece {
-        Piece::Gear(id) if p.in_hand(id)=>IN_HAND,
-        Piece::Gear(_)=>ONLY_COPY,
-        Piece::Charm{..}=>BEST_COPY,
-    }
+    if p.in_hand(piece) {IN_HAND} else if p.wears(piece) {WORN} else {ONLY_COPY}
 }
 
 /// Por que esta peça não pode ser marcada agora, se não pode.
 fn unmarkable(p:&Player,marked:&[Piece],piece:Piece)->Option<&'static str> {
     if marked.contains(&piece) {return None;}
     if p.protected(piece) {return Some(why_protected(p,piece));}
-    // Marcar todas as cópias de uma arma não dá: uma sempre fica.
+    // Marcar todas as cópias de uma arma ou amuleto não dá: uma sempre fica.
     let all:Vec<Piece>=marked.iter().copied().chain([piece]).collect();
-    p.preview_pieces(&all).is_none().then_some(ONE_STAYS)
+    let last=if matches!(look(p,piece),Some((Item::Amulet(_),_))) {ONE_AMULET}else{ONE_STAYS};
+    p.preview_pieces(&all).is_none().then_some(last)
 }
 
 /// O que dá para fazer com uma peça, na ordem em que aparece.
 pub fn choices(p:&Player,marked:&[Piece],piece:Piece)->Vec<Choice> {
     let choice=|act,label,blocked|Choice{act,label,blocked};
     let mut all=Vec::new();
-    match piece {
-        Piece::Gear(id)=>{
-            let sword=p.gear_by(id).and_then(Gear::sword);
-            let used=sword.and_then(|s|p.gear_of(s)).is_some_and(|g|g.id==id);
-            for (slot,label) in [(0,"Mão 1"),(1,"Mão 2")] {
-                let there=used&&p.equipped[slot]==sword;
-                all.push(choice(Act::Hand(slot),label,there.then_some(SAME_HAND)));
-            }
+    if let Some(sword)=p.gear_by(piece).and_then(Gear::sword) {
+        let used=p.gear_of(sword).is_some_and(|g|g.id==piece);
+        for (slot,label) in [(0,"Mão 1"),(1,"Mão 2")] {
+            let there=used&&p.equipped[slot]==Some(sword);
+            all.push(choice(Act::Hand(slot),label,there.then_some(SAME_HAND)));
         }
-        Piece::Charm{kind,..}=>{
-            let worn=p.bag.wears(kind);
-            let full=!worn&&p.bag.worn().iter().flatten().count()>=WORN;
-            all.push(choice(Act::Wear,if worn {"Tirar"}else{"Usar"},full.then_some(NO_ROOM)));
-        }
+    } else {
+        all.push(choice(Act::Wear,if p.wears(piece) {"Tirar"}else{"Usar"},None));
     }
     let mark=if marked.contains(&piece) {"Desmarcar"}else{"Marcar"};
     all.push(choice(Act::Mark,mark,unmarkable(p,marked,piece)));
@@ -115,26 +103,23 @@ pub fn choices(p:&Player,marked:&[Piece],piece:Piece)->Vec<Choice> {
 pub fn status(p:&Player,marked:&[Piece],piece:Piece)->String {
     let rarity=look(p,piece).map_or(Rarity::Common,|(_,r)|r);
     let place:String=match piece {
-        Piece::Gear(id) if p.in_hand(id)=>{
+        id if p.in_hand(id)=>{
             let sword=p.gear_by(id).and_then(Gear::sword);
             let hand=p.equipped.iter().position(|&s|s==sword).unwrap_or(0);
             format!("Na mão {}",hand+1)
         }
         _ if p.favorite(piece)=>"Protegida".into(),
         _ if marked.contains(&piece)=>"Marcada".into(),
-        Piece::Gear(_) if p.protected(piece)=>"Única cópia".into(),
-        Piece::Gear(id) if p.gear_by(id).and_then(Gear::sword).and_then(|s|p.gear_of(s)).is_some_and(|g|g.id==id)=>"Última usada".into(),
-        Piece::Charm{kind,..} if p.protected(piece)=>{
-            if p.bag.wears(kind) {"Em uso".into()} else {"Melhor cópia".into()}
-        }
+        _ if p.wears(piece)=>"Em uso".into(),
+        _ if p.protected(piece)=>"Única cópia".into(),
+        id if p.gear_by(id).and_then(Gear::sword).and_then(|s|p.gear_of(s)).is_some_and(|g|g.id==id)=>"Última usada".into(),
         _=>"Livre".into(),
     };
     format!("{place}  /  vale {} frag.",rarity.value())
 }
 
-/// Mantém só as faixas de índices. Mesmo um save com milhares de cópias custa uma página.
 pub struct List {
-    runs:Vec<(Piece,usize)>,
+    pieces:Vec<Piece>,
     pub len:usize,
 }
 
@@ -142,83 +127,45 @@ impl List {
     #[cfg(test)]
     pub fn new(p:&Player,filter:usize)->Self {Self::build(p,filter,None)}
 
-    /// Do melhor grau ao pior; no mesmo grau, favoritos e peças em uso primeiro. Uma passada só
-    /// pelas peças, porque um save antigo pode trazer milhares delas.
+    /// Do melhor grau ao pior; no mesmo grau, favoritos e peças em uso primeiro.
     fn build(p:&Player,filter:usize,weapon:Option<SwordId>)->Self {
-        let n=SwordId::ALL.len();
-        let mut order=vec![usize::MAX;n];
-        let mut used:Vec<Option<GearId>>=vec![None;n];
-        let mut copies=vec![0u32;n];
+        let mut used:[Option<GearId>;SwordId::ALL.len()]=[None;SwordId::ALL.len()];
+        let mut order=[usize::MAX;SwordId::ALL.len()];
         for (at,&sword) in p.owned.iter().enumerate() {
             order[sword as usize]=at;
             used[sword as usize]=p.gear_of(sword).map(|g|g.id);
         }
-        for sword in p.gear().iter().filter_map(Gear::sword) {copies[sword as usize]+=1;}
-
+        let mut copies=std::collections::HashMap::new();
+        if filter==3 {
+            for g in p.gear() {*copies.entry(g.item).or_insert(0usize)+=1;}
+        }
         let mut found=Vec::new();
-        if filter!=2 {
-            for gear in p.gear() {
-                let Some(sword)=gear.sword() else {continue};
-                let s=sword as usize;
-                if order[s]==usize::MAX || (filter==WEAPON_FILTER && weapon!=Some(sword)) {continue;}
-                let in_use=used[s]==Some(gear.id);
-                if filter==3 {
-                    // A mesma regra de `Player::protected`, sem varrer a mochila a cada peça.
-                    let held=in_use&&p.equipped.contains(&Some(sword));
-                    if copies[s]<=1||gear.favorite||held {continue;}
-                }
-                let special=gear.favorite||in_use;
-                let key=(Reverse(gear.rarity),!special,order[s],gear.id);
-                found.push((key,Piece::Gear(gear.id),1));
+        for g in p.gear() {
+            let sword=g.sword();
+            if (filter==1&&sword.is_none()) || (filter==2&&!matches!(g.item,Item::Amulet(_)))
+                || (filter==WEAPON_FILTER&&sword!=weapon) {continue;}
+            let current=sword.is_some_and(|s|used[s as usize]==Some(g.id));
+            let worn=p.wears(g.id);
+            let special=current||worn||g.favorite;
+            if filter==3 {
+                let held=current&&p.equipped.contains(&sword);
+                if held||worn||g.favorite||(!matches!(g.item,Item::Wear(..))&&copies[&g.item]==1) {continue;}
             }
+            let at=match g.item {
+                Item::Weapon(id)=>order[id as usize],
+                Item::Amulet(kind)=>p.owned.len()+kind as usize,
+                Item::Wear(..)=>usize::MAX,
+            };
+            found.push((Reverse(g.rarity),!special,at,g.id));
         }
-        if filter!=1 && filter!=WEAPON_FILTER {
-            for (at,item) in p.collection().into_iter().enumerate() {
-                let Item::Amulet(kind)=item else {continue};
-                for rarity in Rarity::ALL {
-                    let count=p.bag.count(kind,rarity);
-                    let len=if filter==3 {p.surplus(kind)[rarity as usize]} else {count};
-                    if len==0 {continue;}
-                    let special=p.workshop.favorites.contains(&item)
-                        ||(p.bag.wears(kind)&&p.bag.best(kind)==Some(rarity));
-                    let key=(Reverse(rarity),!special,at,0);
-                    found.push((key,Piece::Charm{kind,rarity,index:count-len},len as usize));
-                }
-            }
-        }
-        found.sort_unstable_by_key(|&(key,..)|key);
-        let mut list=Self{runs:Vec::with_capacity(found.len()),len:0};
-        for (_,piece,len) in found {
-            list.len+=len;
-            list.runs.push((piece,list.len));
-        }
-        list
+        found.sort_unstable();
+        let len=found.len();
+        Self{len,pieces:found.into_iter().map(|(..,id)|id).collect()}
     }
 
-    pub fn get(&self,index:usize)->Option<Piece> {
-        let i=self.runs.partition_point(|&(_,end)|end<=index);
-        let (mut piece,_)=*self.runs.get(i)?;
-        let start=if i==0 {0}else{self.runs[i-1].1};
-        if let Piece::Charm{index:first,..}=&mut piece {*first+=(index-start) as u32;}
-        Some(piece)
-    }
+    pub fn get(&self,index:usize)->Option<Piece> {self.pieces.get(index).copied()}
 
-    pub fn position(&self,piece:Piece)->Option<usize> {
-        let mut start=0;
-        for &(first,end) in &self.runs {
-            match (first,piece) {
-                (Piece::Gear(a),Piece::Gear(b)) if a==b=>return Some(start),
-                (Piece::Charm{kind,rarity,index},Piece::Charm{kind:k,rarity:r,index:i})
-                    if kind==k&&rarity==r&&i>=index&&((i-index) as usize)<end-start=>
-                {
-                    return Some(start+(i-index) as usize);
-                }
-                _=>{}
-            }
-            start=end;
-        }
-        None
-    }
+    pub fn position(&self,piece:Piece)->Option<usize> {self.pieces.iter().position(|&id|id==piece)}
 }
 
 impl Backpack {
@@ -260,8 +207,10 @@ impl Backpack {
     fn apply(&mut self,world:&mut World,piece:Piece,act:Act)->bool {
         self.note.clear();
         let changed=match act {
-            Act::Hand(slot)=>matches!(piece,Piece::Gear(id) if world.player.equip_gear(slot,id)),
-            Act::Wear=>matches!(piece,Piece::Charm{kind,..} if world.wear_charm(kind)),
+            Act::Hand(slot)=>world.player.equip_gear(slot,piece),
+            Act::Wear=>if world.player.wears(piece) {
+                look(&world.player,piece).and_then(|(item,_)|item.slot()).is_some_and(|slot|world.take_off(slot))
+            } else {world.wear(piece)},
             Act::Protect=>{
                 world.player.toggle_favorite(piece);
                 true
@@ -438,12 +387,13 @@ mod tests {
             let piece=bag.list(&world.player).get(bag.index).unwrap();
             choices(&world.player,&bag.marked,piece).iter().map(|c|c.label).collect::<Vec<_>>()
         };
-        let worn=world.player.bag.wears(CharmKind::Shell);
+        let id=bag.list(&world.player).get(0).unwrap();
+        let worn=world.player.wears(id);
         assert_eq!(labels(&world,&bag)[0],if worn {"Tirar"}else{"Usar"});
         bag.press(&mut world,Confirm);
         assert!(bag.press(&mut world,Confirm));
-        assert_eq!(world.player.bag.wears(CharmKind::Shell),!worn);
-        // A segunda cópia é sobra: dá para marcar, e proteger o tipo tira a marca.
+        assert_eq!(world.player.wears(id),!worn);
+        // A segunda cópia é sobra: dá para marcar, e proteger a peça tira a marca.
         for a in [Right,Confirm,Down,Confirm] {bag.press(&mut world,a);}
         assert_eq!(bag.marked.len(),1);
         assert_eq!(labels(&world,&bag),[if worn {"Usar"}else{"Tirar"},"Desmarcar","Proteger"]);
@@ -472,7 +422,7 @@ mod tests {
         assert_eq!(pieces(&bag,&world.player),[before[0],chosen,before[1]]);
         assert_eq!(bag.index,1);
         // Trocada a peça em uso, a nova passa à frente e a antiga vai para o fim.
-        let Piece::Gear(id)=before[1] else {panic!()};
+        let id=before[1];
         assert!(world.player.equip_gear(0,id));
         assert_eq!(pieces(&bag,&world.player),[before[1],chosen,before[0]]);
     }
@@ -490,7 +440,7 @@ mod tests {
         for a in [Confirm,Down] {bag.press(&mut world,a);}
         assert!(bag.press(&mut world,Confirm));
         assert_eq!(world.player.equipped,[Some(SwordId::Agulha),Some(SwordId::VentoRaso)]);
-        assert_eq!(Piece::Gear(world.player.gear_of(SwordId::VentoRaso).unwrap().id),epic);
+        assert_eq!(world.player.gear_of(SwordId::VentoRaso).unwrap().id,epic);
     }
 
     #[test]
@@ -545,7 +495,7 @@ mod tests {
         }
         // A lista dos recicláveis segue a mesma regra de proteção do resto do jogo.
         let free=List::new(p,3).len;
-        let expected=p.gear().iter().filter(|g|!p.protected(Piece::Gear(g.id))).count();
+        let expected=p.gear().iter().filter(|g|!p.protected(g.id)).count();
         assert_eq!(free,expected);
     }
 

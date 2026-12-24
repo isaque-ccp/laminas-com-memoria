@@ -510,19 +510,6 @@ fn if_the_player_falls_she_recovers_and_the_door_opens() {
     assert_eq!(her(&w).hp, 10500.0);
 }
 
-#[test]
-fn a_save_from_before_the_serpent_still_opens() {
-    let text = to_text(&game(ClassId::Ronin, 1));
-    let old: Vec<&str> = text.lines().filter(|l| !l.contains("murasaki")).collect();
-    assert_ne!(old.len(), text.lines().count());
-    assert!(
-        !from_text(&old.join("\n"), data(), all_lands())
-            .unwrap()
-            .flags
-            .murasaki
-    );
-}
-
 /// Quem chega até ela já venceu Akane, com uma arma rara do Sangue e dois bônus.
 fn ready(class: ClassId, level: u32, seed: u64) -> World {
     let mut w = facing_her(class, seed);

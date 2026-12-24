@@ -1,0 +1,415 @@
+mod common;
+use common::*;
+use laminas_core::data::{ClassId, EnemyKind, SwordId};
+use laminas_core::gear::{Affix, AffixKind, Family, Gear, GearId, Slot};
+use laminas_core::lands::{Place, Realm};
+use laminas_core::loot::{CharmKind, Prize, Rarity};
+use laminas_core::save::{SaveError, from_text, to_text};
+use laminas_core::workshop::Item;
+use laminas_core::world::{Event, World};
+
+fn item(slot: Slot, family: Family) -> Item {
+    if slot == Slot::Amulet {
+        Item::Amulet(CharmKind::of(family.realm().unwrap()).next().unwrap())
+    } else {
+        Item::Wear(slot, family)
+    }
+}
+
+fn give(w: &mut World, item: Item, r: Rarity) -> GearId {
+    let gear = w.roll_gear(item, r);
+    let id = gear.id;
+    w.collect_gear(gear, &mut vec![]);
+    id
+}
+
+#[test]
+fn wearing_never_heals() {
+    let mut w = game(ClassId::Knight, 1);
+    let [small, big] = [Rarity::Common, Rarity::Celestial]
+        .map(|r| [Slot::Helm, Slot::Belt].map(|s| give(&mut w, item(s, Family::Forge), r)));
+    let minimum = (w.player.max_hp, w.player.max_stamina);
+    for factor in [1., 0.5, 0.] {
+        for id in big {
+            assert!(w.wear(id));
+        }
+        w.player.hp = (w.player.max_hp * factor).max(1.);
+        w.player.stamina = (w.player.max_stamina * factor).max(1.);
+        let expected = (w.player.hp.min(minimum.0), w.player.stamina.min(minimum.1));
+        for ids in [small, big].into_iter().cycle().take(200) {
+            for id in ids {
+                assert!(w.wear(id));
+            }
+            assert_eq!((w.player.hp, w.player.stamina), expected);
+        }
+    }
+}
+
+#[test]
+fn each_slot_takes_only_its_kind() {
+    let mut w = game(ClassId::Knight, 1);
+    assert!(!w.wear(w.player.gear()[0].id));
+    assert!(!w.wear(999));
+    for slot in Slot::ALL {
+        assert!(w.player.worn(slot).is_none());
+        let id = give(&mut w, item(slot, Family::Forge), Rarity::Common);
+        assert_eq!(w.player.worn(slot).unwrap().id, id);
+        assert!(!w.player.equip_gear(0, id));
+    }
+    assert_eq!(w.player.set(Realm::Forge), 6);
+}
+
+#[test]
+fn an_empty_slot_is_filled_on_pickup_and_a_full_one_is_not() {
+    let mut w = game(ClassId::Knight, 1);
+    for slot in Slot::ALL {
+        let [a, b] =
+            [Rarity::Common, Rarity::Celestial].map(|r| give(&mut w, item(slot, Family::Forge), r));
+        assert!(w.player.wears(a) && !w.player.wears(b));
+        assert!(w.take_off(slot) && !w.take_off(slot));
+        assert!(w.wear(b) && w.player.wears(b));
+    }
+}
+
+#[test]
+fn worn_affixes_always_count_and_sword_affixes_only_in_hand() {
+    let mut w = arena(SwordId::Agulha);
+    for (id, kind, value) in [
+        (1, item(Slot::Glove, Family::Forge), 1),
+        (2, Item::Weapon(SwordId::Agulha), 5),
+        (3, Item::Weapon(SwordId::VentoRaso), 7),
+    ] {
+        let mut g = Gear::plain(id, kind, Rarity::Common);
+        g.affixes.push(Affix {
+            kind: AffixKind::Edge,
+            tier: 1,
+            value,
+        });
+        w.collect_gear(g, &mut vec![]);
+    }
+    for (id, edge) in [(2, 0.05), (3, 0.07)] {
+        assert!(w.player.equip_gear(0, id));
+        assert_eq!(w.player.affix(AffixKind::Edge), edge);
+        assert_eq!(w.player.bonus.damage, 0.02);
+    }
+}
+
+#[test]
+fn sets_count_six_slots() {
+    for realm in Realm::ALL {
+        let mut w = game(ClassId::Knight, 1);
+        let other = if realm == Realm::Forge {
+            Realm::Blood
+        } else {
+            Realm::Forge
+        };
+        for (i, s) in Slot::ALL.into_iter().enumerate() {
+            let r = if i < 4 { realm } else { other };
+            w.collect_gear(
+                Gear::plain(10 + i as u32, item(s, Family::of(Some(r))), Rarity::Common),
+                &mut vec![],
+            );
+            assert_eq!(w.player.set(realm), (i + 1).min(4));
+            let b = w.player.bonus;
+            assert_eq!(
+                (b.sparks, b.feast, b.venom),
+                (
+                    i >= 3 && realm == Realm::Forge,
+                    i >= 3 && realm == Realm::Blood,
+                    i >= 3 && realm == Realm::Venom
+                )
+            );
+            if i == 1 {
+                let pair = match realm {
+                    Realm::Forge => b.shield,
+                    Realm::Blood => b.damage - 0.01,
+                    Realm::Venom => b.stamina,
+                };
+                assert!(
+                    (pair
+                        - match realm {
+                            Realm::Forge => 0.04,
+                            Realm::Blood => 0.03,
+                            Realm::Venom => 8.,
+                        })
+                    .abs()
+                        < 1e-6
+                );
+            }
+        }
+        assert_eq!(w.player.set(other), 2);
+    }
+}
+
+#[test]
+fn worn_and_favorite_pieces_are_never_recycled() {
+    let mut w = game(ClassId::Knight, 1);
+    for slot in Slot::ALL {
+        let [a, b, c] = [0; 3].map(|_| give(&mut w, item(slot, Family::Blood), Rarity::Common));
+        w.player.toggle_favorite(b);
+        for id in [a, b] {
+            assert!(w.player.recycle_pieces(&[id]).is_none());
+        }
+        assert_eq!(w.player.leftovers(), [c]);
+        assert_eq!(w.player.recycle().copies, 1);
+        assert!(w.player.wears(a) && w.player.favorite(b));
+    }
+}
+
+#[test]
+fn the_last_amulet_of_a_kind_stays_and_armor_does_not_need_to() {
+    let mut w = game(ClassId::Knight, 1);
+    for slot in Slot::ALL {
+        let id = give(&mut w, item(slot, Family::Blood), Rarity::Rare);
+        assert!(w.take_off(slot));
+        assert_eq!(
+            w.player.recycle_pieces(&[id]).is_none(),
+            slot == Slot::Amulet
+        );
+    }
+}
+
+#[test]
+fn the_first_amulet_cannot_be_scrapped_or_refused() {
+    let mut w = inside(Place::Forge, ClassId::Knight, 1);
+    w.enemies.retain(|e| e.kind == EnemyKind::Bragar);
+    w.enemies[0].hp = 0.;
+    let t = w
+        .step(&NONE)
+        .into_iter()
+        .find_map(|e| {
+            if let Event::Treasure(t) = e {
+                Some(t)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let reward = t.rewards[1];
+    assert!(matches!(reward.item, Item::Amulet(_)) && reward.first);
+    let g = w.roll_gear(reward.item, Rarity::Rare);
+    w.let_fall(Prize::Gear(g.clone()), w.player.pos);
+    assert!(w.can_scrap(w.drops.last().unwrap()));
+    let mut other = game(ClassId::Knight, 1);
+    other.let_fall(Prize::Gear(g), other.player.pos);
+    assert!(!other.can_scrap(&other.drops[0]));
+    give(&mut w, reward.item, Rarity::Common);
+    assert_eq!(w.refuse(&t, &[1]).copies, 0);
+    assert!(w.player.gear_by(reward.piece).is_some());
+}
+
+#[test]
+fn chest_pieces_are_worn_only_when_it_closes() {
+    let mut w = inside(Place::Forge, ClassId::Knight, 1);
+    let hands = w.player.equipped;
+    w.enemies.retain(|e| e.kind == EnemyKind::Bragar);
+    w.enemies[0].hp = 0.;
+    let t = w
+        .step(&NONE)
+        .into_iter()
+        .find_map(|e| {
+            if let Event::Treasure(t) = e {
+                Some(t)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    assert_eq!(w.player.equipped, hands);
+    assert!(w.player.worn(Slot::Amulet).is_none());
+    let again = from_text(&to_text(&w), data(), all_lands()).unwrap();
+    assert!(again.player.worn(Slot::Amulet).is_none());
+    let best = t
+        .rewards
+        .iter()
+        .filter(|r| matches!(r.item, Item::Amulet(_)))
+        .map(|r| r.rarity)
+        .max()
+        .unwrap();
+    w.refuse(&t, &[]);
+    assert_eq!(w.player.worn(Slot::Amulet).unwrap().rarity, best);
+    assert!(w.take_off(Slot::Amulet));
+    assert_eq!(w.refuse(&t, &[0, 1, 2, 3, 4]).copies, 0);
+    assert!(w.player.worn(Slot::Amulet).is_none());
+}
+
+#[test]
+fn wearing_while_down_changes_nothing_vital() {
+    let mut w = game(ClassId::Knight, 1);
+    w.player.hp = 0.;
+    w.player.action = laminas_core::player::Action::Dead;
+    let id = give(&mut w, item(Slot::Helm, Family::Blood), Rarity::Rare);
+    assert!(w.take_off(Slot::Helm) && w.wear(id));
+    assert_eq!(w.player.hp, 0.);
+    assert!(!w.player.alive());
+    assert!(w.player.wears(id));
+}
+
+#[test]
+fn everything_worn_survives_closing_the_game() {
+    let mut w = game(ClassId::Knight, 1);
+    for s in Slot::ALL {
+        give(&mut w, item(s, Family::Venom), Rarity::Mythic);
+    }
+    let after = from_text(&to_text(&w), data(), all_lands()).unwrap();
+    for s in Slot::ALL {
+        assert_eq!(after.player.worn(s), w.player.worn(s));
+    }
+    assert_eq!(after.player.bonus, w.player.bonus);
+}
+
+#[test]
+fn impossible_wear_is_refused() {
+    let mut w = game(ClassId::Knight, 1);
+    let mut helm = Gear::plain(42, item(Slot::Helm, Family::Blood), Rarity::Mythic);
+    helm.affixes.push(Affix {
+        kind: AffixKind::Life,
+        tier: 1,
+        value: 2,
+    });
+    w.collect_gear(helm, &mut vec![]);
+    let text = to_text(&w);
+    assert!(from_text(&text, data(), all_lands()).is_ok());
+    for (old, new) in [
+        ("Helm", "Belt"),
+        ("Some(42)", "Some(99)"),
+        ("kind: Life", "kind: Edge"),
+        ("effect: None", "effect: Some(Echo)"),
+        ("id: 42,", "id: 0,"),
+    ] {
+        let (start, piece) = text.split_at(text.find("id: 42,").unwrap());
+        let broken = if old == "Some(42)" {
+            text.replace(old, new)
+        } else {
+            format!("{start}{}", piece.replacen(old, new, 1))
+        };
+        assert_ne!(broken, text);
+        assert!(
+            matches!(
+                from_text(&broken, data(), all_lands()),
+                Err(SaveError::Unreadable(_))
+            ),
+            "{new}"
+        );
+    }
+}
+
+#[test]
+fn changing_outfit_does_not_change_a_swing_in_progress() {
+    let damage = |remove: bool| {
+        let mut w = arena(SwordId::VentoRaso);
+        w.collect_gear(
+            Gear::plain(10, Item::Amulet(CharmKind::Fang), Rarity::Celestial),
+            &mut vec![],
+        );
+        dummy(&mut w, laminas_core::math::vec2(15., 0.));
+        w.step(&LIGHT);
+        if remove {
+            assert!(w.take_off(Slot::Amulet));
+        }
+        let first = hits(&run(&mut w, NONE, 60))[0];
+        let next = hits(&tap(&mut w, LIGHT, 60))[0];
+        (first, next)
+    };
+    let (held, removed) = (damage(false), damage(true));
+    assert_eq!(held.0, removed.0);
+    assert!(held.1 > removed.1);
+}
+
+#[test]
+fn kept_rewards_fill_slots_by_grade_after_refusals() {
+    let mut w = game(ClassId::Knight, 1);
+    let helm = item(Slot::Helm, Family::Forge);
+    let rewards = [Rarity::Common, Rarity::Rare, Rarity::Epic].map(|r| w.grant(helm, r, false));
+    assert!(rewards.iter().all(|r| !r.first));
+    let chest = laminas_core::loot::Treasure {
+        boss: EnemyKind::Bragar,
+        rewards: rewards.to_vec(),
+        fragments: 0,
+    };
+    assert_eq!(w.refuse(&chest, &[2]).copies, 1);
+    assert!(w.player.wears(rewards[1].piece));
+    assert!(w.player.gear_by(rewards[2].piece).is_none());
+    w.player.workshop.fragments = 100;
+    let hp = w.player.hp;
+    assert!(w.upgrade(rewards[1].piece));
+    assert_eq!(w.player.worn(Slot::Helm).unwrap().rarity, Rarity::Epic);
+    assert_eq!(w.player.hp, hp);
+}
+
+#[test]
+fn powers_and_affixes_stack_in_points_or_fractions() {
+    use AffixKind::*;
+    let mut w = arena(SwordId::VentoRaso);
+    for (slot, stats) in [
+        (Slot::Helm, [(Life, 3), (Thirst, 1)]),
+        (Slot::Glove, [(Edge, 1), (Weight, 2)]),
+        (Slot::Belt, [(Breath, 2), (Guard, 1)]),
+        (Slot::Boot, [(Light, 1), (Rhythm, 1)]),
+        (Slot::Ring, [(Keen, 1), (Luck, 3)]),
+        (Slot::Amulet, [(Mend, 2), (Life, 2)]),
+    ] {
+        let item = if slot == Slot::Amulet {
+            Item::Amulet(CharmKind::Heart)
+        } else {
+            item(slot, Family::Wanderer)
+        };
+        let mut g = Gear::plain(slot as u32, item, Rarity::Uncommon);
+        g.affixes.extend(stats.map(|(kind, value)| Affix {
+            kind,
+            tier: 1,
+            value,
+        }));
+        w.collect_gear(g, &mut vec![]);
+    }
+    let b = w.player.bonus;
+    assert_eq!(
+        b.hp,
+        12. + 3. + 2. + w.data.loot.charm(CharmKind::Heart).powers[1]
+    );
+    assert_eq!((b.stamina, b.thirst), (11., 1.));
+    for (actual, expected) in [
+        (b.damage, 0.025),
+        (b.weight, 0.02),
+        (b.shield, 0.01),
+        (b.light, 0.03),
+        (b.rhythm, 0.01),
+        (b.keen, 0.02),
+        (b.luck, 0.03),
+        (b.mend, 0.02),
+    ] {
+        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+    }
+    w.player.stamina = 0.;
+    run(&mut w, NONE, 30);
+    let quick = w.player.stamina;
+    w.take_off(Slot::Boot);
+    w.player.stamina = 0.;
+    run(&mut w, NONE, 30);
+    assert!((quick - w.player.stamina * 1.01).abs() < 1e-4);
+}
+
+#[test]
+fn sword_and_ring_share_one_critical_roll() {
+    let mut w = arena(SwordId::VentoRaso);
+    for (id, item, value) in [
+        (0, Item::Weapon(SwordId::VentoRaso), 49),
+        (1, item(Slot::Ring, Family::Forge), 50),
+    ] {
+        let mut g = Gear::plain(id, item, Rarity::Common);
+        g.affixes.push(Affix {
+            kind: AffixKind::Keen,
+            tier: 1,
+            value,
+        });
+        w.collect_gear(g, &mut vec![]);
+    }
+    for _ in 0..50 {
+        w.step(&LIGHT);
+        let laminas_core::player::Action::Attack(attack) = &w.player.action else {
+            panic!()
+        };
+        assert!(attack.crit);
+        run(&mut w, NONE, 60);
+    }
+}
