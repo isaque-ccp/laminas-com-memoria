@@ -22,32 +22,40 @@ pub fn steps_for(accumulated: &mut f32, frame_time: f32) -> u32 {
 
 /// Lê o teclado neste quadro.
 pub fn read_input() -> Input {
-    let down = |keys: &[KeyCode]| keys.iter().any(|k| is_key_down(*k));
+    keys_input(is_key_down, is_key_pressed)
+}
+
+fn keys_input(down: impl Fn(KeyCode) -> bool, pressed: impl Fn(KeyCode) -> bool) -> Input {
+    let any = |keys: &[KeyCode]| keys.iter().any(|k| down(*k));
     let axis = |less: bool, more: bool| f32::from(i8::from(more) - i8::from(less));
     Input {
         mv: vec2(
             axis(
-                down(&[KeyCode::A, KeyCode::Left]),
-                down(&[KeyCode::D, KeyCode::Right]),
+                any(&[KeyCode::A, KeyCode::Left]),
+                any(&[KeyCode::D, KeyCode::Right]),
             ),
             axis(
-                down(&[KeyCode::W, KeyCode::Up]),
-                down(&[KeyCode::S, KeyCode::Down]),
+                any(&[KeyCode::W, KeyCode::Up]),
+                any(&[KeyCode::S, KeyCode::Down]),
             ),
         ),
-        light: is_key_pressed(KeyCode::J),
-        heavy: is_key_down(KeyCode::K),
-        skills: [KeyCode::L, KeyCode::U, KeyCode::O].map(is_key_pressed),
-        dodge: is_key_pressed(KeyCode::Space),
-        guard: down(&[KeyCode::LeftShift, KeyCode::RightShift]),
-        swap: is_key_pressed(KeyCode::Q),
-        interact: is_key_pressed(KeyCode::E),
-        interact_held: is_key_down(KeyCode::E),
+        light: pressed(KeyCode::J),
+        heavy: down(KeyCode::K),
+        skills: [KeyCode::L, KeyCode::U, KeyCode::O].map(&pressed),
+        dodge: pressed(KeyCode::Space),
+        guard: any(&[KeyCode::LeftShift, KeyCode::RightShift]),
+        swap: pressed(KeyCode::Q),
+        interact: pressed(KeyCode::E),
+        interact_held: down(KeyCode::E),
     }
 }
 
 /// Lê os comandos de menu do teclado. Durante o jogo, só inventário, mapa e pausa.
 pub fn read_menu(playing: bool) -> Vec<MenuAction> {
+    keys_menu(playing, is_key_pressed)
+}
+
+fn keys_menu(playing: bool, pressed: impl Fn(KeyCode) -> bool) -> Vec<MenuAction> {
     use MenuAction::*;
     let game: &[(MenuAction, &[KeyCode])] = &[
         (Inventory, &[KeyCode::Tab]),
@@ -71,10 +79,10 @@ pub fn read_menu(playing: bool) -> Vec<MenuAction> {
         (Filter,&[KeyCode::F]),(Previous,&[KeyCode::Q]),(Next,&[KeyCode::R]),
     ];
     let table = if playing { game } else { menu };
-    let pressed = |(_, keys): &&(MenuAction, &[KeyCode])| keys.iter().any(|k| is_key_pressed(*k));
+    let hit = |(_, keys): &&(MenuAction, &[KeyCode])| keys.iter().any(|k| pressed(*k));
     table
         .iter()
-        .filter(pressed)
+        .filter(hit)
         .map(|(action, _)| *action)
         .collect()
 }
@@ -107,26 +115,106 @@ pub fn merge(keyboard: Input, pad: Input) -> Input {
     }
 }
 
-/// Transforma os botões apertados agora em toques do jogo.
-fn tap(input: &mut Input, button: Button) {
-    match button {
-        Button::West => input.light = true,
-        Button::North => input.heavy = true,
-        Button::RightTrigger => input.skills[0] = true,
-        Button::South => input.dodge = true,
-        Button::LeftTrigger => input.guard = true,
-        Button::RightTrigger2 => input.swap = true,
-        Button::East => input.interact = true,
-        _ => {}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadEvent {
+    Pressed(Button),
+    Released(Button),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PadHeld {
+    pub mv: Vec2,
+    pub west: bool,
+    pub north: bool,
+    pub lt: bool,
+    pub guard: bool,
+    pub interact: bool,
+}
+
+/// Resolve os acordes de LT com X e Y para nunca escapar golpe leve ou pesado, mesmo quando LT
+/// chega no mesmo quadro ou é solto antes do botão.
+#[derive(Default)]
+pub struct PadChord {
+    lt: bool,
+    swallow_x: bool,
+    swallow_y: bool,
+}
+
+impl PadChord {
+    pub fn step(&mut self, events: &[PadEvent], held: PadHeld) -> Input {
+        let mut input = Input {
+            mv: held.mv,
+            guard: held.guard,
+            interact_held: held.interact,
+            ..Input::default()
+        };
+        // Se LT desceu neste quadro, o acorde vale mesmo que X ou Y tenha chegado antes na fila.
+        let lt_pressed = events
+            .iter()
+            .any(|e| matches!(e, PadEvent::Pressed(Button::LeftTrigger2)));
+        let mut lt = self.lt || lt_pressed || held.lt;
+        for &event in events {
+            match event {
+                PadEvent::Pressed(Button::LeftTrigger2) => lt = true,
+                PadEvent::Released(Button::LeftTrigger2) => lt = false,
+                PadEvent::Pressed(Button::West) => {
+                    if lt {
+                        input.skills[1] = true;
+                        self.swallow_x = true;
+                    } else if !self.swallow_x {
+                        input.light = true;
+                    }
+                }
+                PadEvent::Released(Button::West) => self.swallow_x = false,
+                PadEvent::Pressed(Button::North) => {
+                    if lt {
+                        input.skills[2] = true;
+                        self.swallow_y = true;
+                    } else if !self.swallow_y {
+                        input.heavy = true;
+                    }
+                }
+                PadEvent::Released(Button::North) => self.swallow_y = false,
+                PadEvent::Pressed(Button::RightTrigger) => input.skills[0] = true,
+                PadEvent::Pressed(Button::South) => input.dodge = true,
+                PadEvent::Pressed(Button::LeftTrigger) => input.guard = true,
+                PadEvent::Pressed(Button::RightTrigger2) => input.swap = true,
+                PadEvent::Pressed(Button::East) => input.interact = true,
+                _ => {}
+            }
+        }
+        if !held.west {
+            self.swallow_x = false;
+        }
+        if !held.north {
+            self.swallow_y = false;
+        }
+        if held.north && !held.lt && !self.swallow_y {
+            input.heavy = true;
+        }
+        self.lt = held.lt;
+        input
     }
+}
+
+/// Transforma um toque avulso em comando de jogo, sem LT.
+#[cfg(test)]
+fn tap(input: &mut Input, button: Button) {
+    let mut chord = PadChord::default();
+    *input = merge(
+        *input,
+        chord.step(&[PadEvent::Pressed(button)], PadHeld::default()),
+    );
 }
 
 fn menu_button(button: Button, playing: bool) -> Option<MenuAction> {
     Some(match button {
         Button::Select => MenuAction::Inventory,
         Button::Start => MenuAction::Pause,
-        Button::LeftTrigger2 => MenuAction::Map,
+        Button::RightThumb => MenuAction::Map,
         _ if playing => return None,
+        // Nos menus, LT continua trocando de tela como antes.
+        Button::LeftTrigger2 => MenuAction::Map,
         Button::DPadUp => MenuAction::Up,
         Button::DPadDown => MenuAction::Down,
         Button::DPadLeft => MenuAction::Left,
@@ -155,6 +243,7 @@ pub struct Pad {
     gilrs: Option<Gilrs>,
     /// Direção do analógico que já valeu como um passo no menu.
     tilted: Option<MenuAction>,
+    chord: PadChord,
 }
 
 impl Pad {
@@ -165,6 +254,7 @@ impl Pad {
         Pad {
             gilrs,
             tilted: None,
+            chord: PadChord::default(),
         }
     }
 
@@ -173,16 +263,21 @@ impl Pad {
         let Some(gilrs) = &mut self.gilrs else {
             return frame;
         };
+        let mut events = Vec::new();
         while let Some(event) = gilrs.next_event() {
             match event.event {
                 EventType::ButtonPressed(button, _) => {
-                    tap(&mut frame.input, button);
+                    events.push(PadEvent::Pressed(button));
                     frame.menu.extend(menu_button(button, playing));
+                }
+                EventType::ButtonReleased(button, _) => {
+                    events.push(PadEvent::Released(button));
                 }
                 EventType::Disconnected => frame.lost = true,
                 _ => {}
             }
         }
+        let mut held = PadHeld::default();
         for (_, pad) in gilrs.gamepads() {
             let stick = dead_zone(vec2(
                 pad.value(Axis::LeftStickX),
@@ -195,16 +290,26 @@ impl Pad {
                 axis(Button::DPadLeft, Button::DPadRight),
                 axis(Button::DPadUp, Button::DPadDown),
             );
-            let held = Input {
-                mv: if cross == Vec2::ZERO { stick } else { cross },
-                heavy: pad.is_pressed(Button::North),
-                guard: pad.is_pressed(Button::LeftTrigger),
-                interact_held: pad.is_pressed(Button::East),
-                ..Input::default()
-            };
-            frame.input = merge(frame.input, held);
+            let mv = if cross == Vec2::ZERO { stick } else { cross };
+            if mv.length() > held.mv.length() {
+                held.mv = mv;
+            }
+            held.west |= pad.is_pressed(Button::West);
+            held.north |= pad.is_pressed(Button::North);
+            held.lt |= pad.is_pressed(Button::LeftTrigger2);
+            held.guard |= pad.is_pressed(Button::LeftTrigger);
+            held.interact |= pad.is_pressed(Button::East);
         }
-        if !playing {
+        if playing {
+            frame.input = self.chord.step(&events, held);
+        } else {
+            // Botões ainda segurados ao sair do menu não viram golpe ao voltar ao jogo.
+            self.chord = PadChord {
+                lt: held.lt,
+                swallow_x: held.west,
+                swallow_y: held.north,
+            };
+            frame.input.mv = held.mv;
             let tilt = tilt(frame.input.mv);
             // As setas do controle já chegam como botões.
             if tilt != self.tilted && frame.menu.is_empty() {
@@ -417,5 +522,179 @@ mod tests {
             let input = latch.take();
             assert!(input.heavy && input.guard);
         }
+    }
+
+    #[test]
+    fn l_u_o_and_rb_lt_cast_the_three_skills() {
+        let key = |target| keys_input(|_| false, |k| k == target);
+        assert_eq!(key(KeyCode::L).skills, [true, false, false]);
+        assert_eq!(key(KeyCode::U).skills, [false, true, false]);
+        assert_eq!(key(KeyCode::O).skills, [false, false, true]);
+
+        let mut chord = PadChord::default();
+        let rb = chord.step(&[PadEvent::Pressed(Button::RightTrigger)], PadHeld::default());
+        assert_eq!(rb.skills, [true, false, false]);
+
+        let lt_only = chord.step(
+            &[PadEvent::Pressed(Button::LeftTrigger2)],
+            PadHeld {
+                lt: true,
+                ..PadHeld::default()
+            },
+        );
+        assert_eq!(lt_only, Input::default());
+
+        let lt_x = chord.step(
+            &[PadEvent::Pressed(Button::West)],
+            PadHeld {
+                lt: true,
+                west: true,
+                ..PadHeld::default()
+            },
+        );
+        assert_eq!(lt_x.skills, [false, true, false]);
+        assert!(!lt_x.light);
+
+        let lt_y = chord.step(
+            &[PadEvent::Pressed(Button::North)],
+            PadHeld {
+                lt: true,
+                north: true,
+                ..PadHeld::default()
+            },
+        );
+        assert_eq!(lt_y.skills, [false, false, true]);
+        assert!(!lt_y.heavy);
+
+        // Esquiva e defesa continuam valendo com LT seguro.
+        let lt_defense = chord.step(
+            &[
+                PadEvent::Pressed(Button::South),
+                PadEvent::Pressed(Button::LeftTrigger),
+            ],
+            PadHeld {
+                lt: true,
+                guard: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(lt_defense.dodge && lt_defense.guard);
+    }
+
+    #[test]
+    fn lt_with_x_never_swings() {
+        // LT e X no mesmo quadro, em qualquer ordem.
+        for events in [
+            [
+                PadEvent::Pressed(Button::West),
+                PadEvent::Pressed(Button::LeftTrigger2),
+            ],
+            [
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::West),
+            ],
+        ] {
+            let mut chord = PadChord::default();
+            let out = chord.step(
+                &events,
+                PadHeld {
+                    lt: true,
+                    west: true,
+                    ..PadHeld::default()
+                },
+            );
+            assert_eq!(out.skills, [false, true, false]);
+            assert!(!out.light, "nunca dá golpe leve junto");
+        }
+
+        // Soltar LT antes de soltar X: X não dispara leve até ser solto e apertado de novo.
+        let mut chord = PadChord::default();
+        let cast = chord.step(
+            &[
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::West),
+            ],
+            PadHeld {
+                lt: true,
+                west: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(cast.skills[1] && !cast.light);
+        let lt_up = chord.step(
+            &[PadEvent::Released(Button::LeftTrigger2)],
+            PadHeld {
+                west: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(!lt_up.light && !lt_up.skills[1]);
+        let x_up = chord.step(&[PadEvent::Released(Button::West)], PadHeld::default());
+        assert!(!x_up.light);
+        let light = chord.step(
+            &[PadEvent::Pressed(Button::West)],
+            PadHeld {
+                west: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(light.light && !light.skills[1]);
+
+        // O mesmo vale para Y e seu estado segurado (golpe pesado).
+        let mut chord = PadChord::default();
+        let cast_y = chord.step(
+            &[
+                PadEvent::Pressed(Button::North),
+                PadEvent::Pressed(Button::LeftTrigger2),
+            ],
+            PadHeld {
+                lt: true,
+                north: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(cast_y.skills[2] && !cast_y.heavy);
+        let lt_up = chord.step(
+            &[PadEvent::Released(Button::LeftTrigger2)],
+            PadHeld {
+                north: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(!lt_up.heavy, "Y ainda segurado não pode virar pesado");
+        let still_held = chord.step(
+            &[],
+            PadHeld {
+                north: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(!still_held.heavy);
+        chord.step(&[PadEvent::Released(Button::North)], PadHeld::default());
+        let heavy = chord.step(
+            &[PadEvent::Pressed(Button::North)],
+            PadHeld {
+                north: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(heavy.heavy && !heavy.skills[2]);
+    }
+
+    #[test]
+    fn the_map_opens_with_m_and_the_right_stick() {
+        assert_eq!(keys_menu(true, |k| k == KeyCode::M), vec![MenuAction::Map]);
+        assert_eq!(keys_menu(false, |k| k == KeyCode::M), vec![MenuAction::Map]);
+        assert_eq!(menu_button(Button::RightThumb, true), Some(MenuAction::Map));
+        assert_eq!(
+            menu_button(Button::RightThumb, false),
+            Some(MenuAction::Map)
+        );
+        // No jogo, LT prepara skills; nos menus, mantém o sentido antigo.
+        assert_eq!(menu_button(Button::LeftTrigger2, true), None);
+        assert_eq!(
+            menu_button(Button::LeftTrigger2, false),
+            Some(MenuAction::Map)
+        );
     }
 }

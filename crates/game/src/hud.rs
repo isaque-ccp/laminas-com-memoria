@@ -158,8 +158,11 @@ pub fn rarity_color(rarity: Rarity) -> Color {
     }
 }
 
+/// Nível em que cada espaço de skill abre.
+pub const SLOT_LEVELS: [u32; 3] = [1, 6, 14];
+const SKILL_KEYS: [&str; 3] = ["L", "U", "O"];
+
 /// O ícone de uma skill, com o centro em `at`. Com `scale` 1 ele tem 16 pixels.
-#[allow(dead_code)]
 pub fn skill_icon(sprites: &Sprites, id: SkillId, at: (f32, f32), scale: f32, tint: Color) {
     build_icon(sprites, id as u32, at, scale, tint);
 }
@@ -214,7 +217,7 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
     let player = &session.world.player;
     vitals(player, session.clock, font, sprites);
     venom(player, session.clock, font);
-    swords(&session.world, font, sprites);
+    swords(session, font, sprites);
     soul(&session.world, session.clock, sprites);
     boss(session, font);
     // Antes dos avisos, que passam por cima dela por um instante.
@@ -382,8 +385,8 @@ fn venom(player: &Player, clock: u32, font: &Font) {
     bar(4.0, y + 11.0, 60.0, 5.0, player.venom, aura::VENOM);
 }
 
-fn swords(world: &World, font: &Font, sprites: &Sprites) {
-    let player = &world.player;
+fn swords(session: &Session, font: &Font, sprites: &Sprites) {
+    let player = &session.world.player;
     let top = VIEW_H - 29.0;
     for (i, slot) in player.equipped.iter().enumerate() {
         let x = 4.0 + i as f32 * 27.0;
@@ -397,10 +400,10 @@ fn swords(world: &World, font: &Font, sprites: &Sprites) {
             sword_icon(sprites, *id as u32, x + 13.0, top + 13.0, 0.75);
         }
     }
-    relic_mark(player, top);
-    let x = 62.0;
+    // As três joias sobem na vertical, acompanhando a altura dos espaços das espadas.
+    let gx = 59.5;
     for i in 0..3_u8 {
-        let left = x + f32::from(i) * 11.0;
+        let gy = top + (2 - i) as f32 * 8.5;
         let part = match i.cmp(&player.charges) {
             std::cmp::Ordering::Less => 1.0,
             std::cmp::Ordering::Equal => f32::from(player.charge_hits) / 6.0,
@@ -410,7 +413,7 @@ fn swords(world: &World, font: &Font, sprites: &Sprites) {
         let gem = |style: u32, part: f32| {
             let hidden = ((1.0 - part) * 18.0).round();
             let source = Rect::new(style as f32 * 48.0, hidden, 18.0, 18.0 - hidden);
-            let to = Rect::new(left, top + 1.0 + hidden / 2.0, 9.0, 9.0 - hidden / 2.0);
+            let to = Rect::new(gx, gy + hidden / 2.0, 9.0, 9.0 - hidden / 2.0);
             sprites.piece(Sheet::Ui, source, to, WHITE);
         };
         gem(GEM_EMPTY, 1.0);
@@ -418,17 +421,80 @@ fn swords(world: &World, font: &Font, sprites: &Sprites) {
             gem(GEM_FULL, part);
         }
     }
-    let Some(skill) = player.loadout.slots[0] else {
-        return;
-    };
-    let name = &world.data.skill(skill).name;
-    let color = if player.charges > 0 { PAPER } else { FADED };
-    shade(x - 2.0, top + 13.0, font.width(name) as f32 + 5.0, 11.0);
-    font.draw(name, x, top + 12.0, color);
+    // Os três espaços de skill ao lado das cargas, sem subir além da faixa de baixo.
+    let open = player.open_slots();
+    for i in 0..3 {
+        let sx = 71.0 + i as f32 * 20.0;
+        let box_rect = Rect::new(sx, top, 18.0, 18.0);
+        let rejected = session
+            .skill_hint
+            .as_ref()
+            .is_some_and(|(s, _, age)| *s == i && *age < 16);
+        let key_box = |alpha: f32| {
+            draw_rectangle(sx + 4.0, top + 18.0, 10.0, 9.5, Color { a: alpha, ..DARK });
+        };
+        if i >= open {
+            draw_rectangle(sx + 1.0, top + 1.0, 16.0, 16.0, Color { a: 0.78, ..DARK });
+            let frame_tint = if rejected {
+                Color { a: 0.90, ..ORANGE }
+            } else {
+                Color::new(0.78, 0.80, 0.90, 0.55)
+            };
+            sprites.frame(SLOT, box_rect, frame_tint);
+            let level = format!("N{}", SLOT_LEVELS[i]);
+            let level_color = Color::new(0.76, 0.78, 0.88, 1.0);
+            font.centered(&level, sx + 9.0, top + 3.0, level_color);
+            key_box(0.55);
+            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.70, ..FADED });
+        } else if let Some(skill) = player.loadout.slots[i] {
+            let ready = player.charges > 0;
+            let frame_style = if i == 0 && ready { SLOT_CHOSEN } else { SLOT };
+            let frame_tint = if rejected {
+                ORANGE
+            } else if ready {
+                WHITE
+            } else {
+                Color::new(0.70, 0.70, 0.80, 0.65)
+            };
+            sprites.frame(frame_style, box_rect, frame_tint);
+            let icon_tint = if ready {
+                WHITE
+            } else {
+                Color::new(0.42, 0.42, 0.52, 0.75)
+            };
+            skill_icon(sprites, skill, (sx + 9.0, top + 9.0), 1.0, icon_tint);
+            let key_color = if ready {
+                if i == 0 { GOLD } else { PAPER }
+            } else {
+                FADED
+            };
+            key_box(0.72);
+            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, key_color);
+        } else {
+            draw_rectangle(sx + 1.0, top + 1.0, 16.0, 16.0, Color { a: 0.42, ..DARK });
+            let frame_tint = if rejected {
+                Color { a: 0.90, ..ORANGE }
+            } else {
+                Color::new(1.0, 1.0, 1.0, 0.40)
+            };
+            sprites.frame(SLOT, box_rect, frame_tint);
+            key_box(0.55);
+            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.82, ..FADED });
+        }
+    }
+    relic_mark(player, top);
+    if let Some((_, text, age)) = &session.skill_hint {
+        let left = crate::session::SKILL_HINT_LIFE.saturating_sub(*age);
+        let alpha = (left as f32 / 20.0).min(1.0);
+        let hx = 133.0;
+        let w = font.width(text) as f32 + 6.0;
+        draw_rectangle(hx - 2.0, top + 15.0, w, 11.0, Color { a: 0.76 * alpha, ..DARK });
+        font.draw(text, hx + 1.0, top + 13.5, Color { a: alpha, ..PAPER });
+    }
 }
 
 /// Um ponto colorido enquanto a Colheita, o Último Fio ou o Bastião fortalecem os golpes. Fica
-/// depois das joias da técnica, acima do nome dela.
+/// depois dos espaços de skill.
 fn relic_mark(player: &Player, top: f32) {
     let color = match player.relic_lit() {
         Some(Effect::Harvest) => BREATH,
@@ -436,8 +502,8 @@ fn relic_mark(player: &Player, top: f32) {
         Some(Effect::Bastion) => GOLD,
         _ => return,
     };
-    shade(97.0, top + 2.0, 8.0, 8.0);
-    draw_rectangle(98.5, top + 3.5, 5.0, 5.0, color);
+    shade(133.0, top + 2.0, 8.0, 8.0);
+    draw_rectangle(134.5, top + 3.5, 5.0, 5.0, color);
 }
 
 /// O que a espada na mão guarda, acima dos espaços das espadas.

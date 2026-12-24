@@ -10,7 +10,8 @@ use laminas_core::relic::{CUT_REACH, RUIN_REACH};
 use laminas_core::workshop::Item;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
-use laminas_core::skill::{TREMOR_RADIUS, SkillId};
+use laminas_core::modifier::ModId;
+use laminas_core::skill::{SkillId, TREMOR_RADIUS};
 use laminas_core::trial::Trial;
 use laminas_core::world::{Echo, Event, SPARKS_REACH, World};
 use macroquad::color::Color;
@@ -32,6 +33,8 @@ const PERFECT_STOP: u32 = 7;
 const FLASH: u32 = 6;
 const SHAKE: u32 = 10;
 const TOAST: u32 = 170;
+/// Duração do aviso curto na HUD ao tentar usar uma skill indisponível.
+pub const SKILL_HINT_LIFE: u32 = 80;
 /// Respiro entre o fim da queda de um chefe e a tela seguinte.
 const VICTORY_WAIT: u32 = 100;
 
@@ -64,6 +67,12 @@ pub enum FxKind {
     },
     /// O que sobra do muro.
     Rubble,
+    /// Uma skill de área que saiu do Pavio.
+    Blast {
+        skill: SkillId,
+        dir: Vec2,
+        effect: Option<ModId>,
+    },
     Quake {
         radius: f32,
     },
@@ -99,6 +108,7 @@ impl FxKind {
             FxKind::Burst { .. } => 16,
             FxKind::Rubble => 50,
             FxKind::Quake { .. } => 18,
+            FxKind::Blast { .. } => 20,
             FxKind::Ring | FxKind::Splash { .. } | FxKind::Embers { .. } => 22,
             FxKind::Heal { .. } => 40,
             FxKind::Hole => 170,
@@ -166,6 +176,8 @@ pub struct Session {
     pub celestial: u32,
     /// Avisos no alto da tela, com a idade em passos.
     pub toasts: Vec<(String, u32)>,
+    /// Aviso curto perto das skills ao apertar um espaço vazio, fechado ou sem carga.
+    pub skill_hint: Option<(usize, String, u32)>,
     pub reveals: Vec<Reveal>,
     /// O maior grau do que caiu neste passo: peças juntas tocam um som só.
     chime: Option<Rarity>,
@@ -198,6 +210,7 @@ impl Session {
             shake: 0,
             celestial: 0,
             toasts: Vec::new(),
+            skill_hint: None,
             reveals:Vec::new(),chime:None,
             sounds: Vec::new(),
             save_due: false,
@@ -293,6 +306,12 @@ impl Session {
             *age += 1;
         }
         self.toasts.retain(|(_, age)| *age < TOAST);
+        if let Some((_, _, age)) = &mut self.skill_hint {
+            *age += 1;
+            if *age >= SKILL_HINT_LIFE {
+                self.skill_hint = None;
+            }
+        }
         for r in &mut self.reveals {r.age+=1;}
         self.reveals.retain(|r|r.age<142);
         if self.frozen > 0 {
@@ -315,7 +334,33 @@ impl Session {
             Some(Farewell::new(body.clone(), boss))
         });
         let place = self.world.place;
-        let events = self.world.step(&latch.take());
+        let input = latch.take();
+        let before_charges = self.world.player.charges;
+        let ready_to_try = self.world.player.alive() && self.world.player.sword().is_some();
+        let events = self.world.step(&input);
+        let cast = events
+            .iter()
+            .any(|e| matches!(e, Event::Skill(_) | Event::Swung(Move::Skill(_))));
+        if ready_to_try {
+            if cast {
+                self.skill_hint = None;
+            } else if let Some(slot) = input.skills.iter().position(|&p| p) {
+                let player = &self.world.player;
+                let linking = matches!(
+                    &player.action,
+                    laminas_core::player::Action::Attack(a)
+                        if a.mv == Move::Skill(SkillId::PassoCortante) && a.cast.slot == slot
+                );
+                if slot >= player.open_slots() {
+                    let level = hud::SLOT_LEVELS[slot];
+                    self.skill_hint = Some((slot, format!("Abre no nível {level}"), 0));
+                } else if player.loadout.slots[slot].is_none() {
+                    self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
+                } else if before_charges == 0 && !linking {
+                    self.skill_hint = Some((slot, "Sem carga".into(), 0));
+                }
+            }
+        }
         let fell = events.iter().any(fallen);
         if fell {
             self.farewell = boss;
@@ -438,6 +483,11 @@ impl Session {
                 let radius = TREMOR_RADIUS;
                 self.show(FxKind::Quake { radius }, player);
                 self.shake = SHAKE;
+            }
+            Event::FuseArmed(mark) => self.show(FxKind::Dust, mark.pos),
+            Event::FuseFired(mark) => {
+                let (skill, dir, effect) = (mark.skill, mark.dir, mark.effect);
+                self.show(FxKind::Blast { skill, dir, effect }, mark.pos);
             }
             Event::Quake { pos } => {
                 let radius = self.world.data.boss.tremor_radius;
@@ -791,8 +841,6 @@ impl Session {
             | Event::Drank { .. }
             | Event::Transition { .. }
             | Event::Skill(_)
-            | Event::FuseArmed(_)
-            | Event::FuseFired(_)
             | Event::FuseVanished(_)
             | Event::Charged(_)
             | Event::Rooted { .. }
@@ -1149,5 +1197,50 @@ mod tests {
         assert_eq!(s.world.place, Place::Crimson);
         assert!(s.farewell.is_none() && s.held.is_empty());
         assert!(!s.toasts.is_empty());
+    }
+
+    #[test]
+    fn pressing_an_unready_skill_gives_a_short_hud_hint() {
+        let root = crate::root();
+        let data = crate::load_data(&root).unwrap();
+        let texts = crate::load_texts(&root).unwrap();
+        let mut world = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
+        world.player.loadout.taught.push(SkillId::Roda);
+        world.player.put_skill(0, Some(SkillId::Roda));
+        world.player.charges = 0;
+        let mut s = Session::new(world);
+
+        let press = |s: &mut Session, slot: usize| {
+            let mut input = laminas_core::input::Input::default();
+            input.skills[slot] = true;
+            let mut latch = Latch::default();
+            latch.read(input);
+            s.tick(&mut latch, &texts);
+        };
+
+        // Sem carga no espaço 1.
+        press(&mut s, 0);
+        let hint = s.skill_hint.as_ref().expect("aviso sem carga");
+        assert_eq!(hint.0, 0);
+        assert!(hint.1.contains("Sem carga"), "{}", hint.1);
+
+        // Espaço 2 fechado no nível 1.
+        press(&mut s, 1);
+        let hint = s.skill_hint.as_ref().expect("aviso espaço fechado");
+        assert_eq!(hint.0, 1);
+        assert!(hint.1.contains('6'), "{}", hint.1);
+
+        // No nível 6, o espaço 2 abre mas está vazio.
+        s.world.player.level = 6;
+        press(&mut s, 1);
+        let hint = s.skill_hint.as_ref().expect("aviso espaço vazio");
+        assert_eq!(hint.0, 1);
+        assert!(hint.1.contains("vazio"), "{}", hint.1);
+
+        // Com carga e skill equipada, lança normalmente e limpa o aviso.
+        s.world.player.charges = 1;
+        s.skill_hint = None;
+        press(&mut s, 0);
+        assert!(s.skill_hint.is_none(), "{:?}", s.skill_hint);
     }
 }

@@ -17,7 +17,8 @@ use laminas_core::player::{
     Action, AttackState, DODGE_DISTANCE, DODGE_S, Move, Phase, Player, on_glint,
 };
 use laminas_core::soul::Gift;
-use laminas_core::skill::{TREMOR_RADIUS, SkillId};
+use laminas_core::modifier::ModId;
+use laminas_core::skill::{LAMINA_RUBRA_RADIUS, RISCO_RADIUS, SkillId, TREMOR_RADIUS};
 use laminas_core::trick::ShotKind;
 use laminas_core::world::{Echo, MATRON_CUP};
 use macroquad::prelude::*;
@@ -248,11 +249,23 @@ impl Canvas {
             // Quem esquivou continua claro.
             self.player(session);
         }
-        // Golpes e avisos brilham por cima da luz do lugar.
+        // Efeitos do jogador ficam sempre abaixo dos avisos "!" / "!!" e dos círculos de perigo.
         aura::threads(&session.world, clock);
         aura::around(&session.world.player, &self.sprites, clock);
         aura::sickness(&session.world.player, clock);
         self.strikes(session);
+        // Números e palavras ficam por cima dos clarões; efeitos voadores vêm antes dos avisos inimigos.
+        let text = |fx: &&Fx| {
+            matches!(
+                fx.kind,
+                FxKind::Number { .. } | FxKind::Word(_) | FxKind::Echo { .. } | FxKind::Heal { .. }
+            )
+        };
+        let flying = |fx: &&Fx| !text(fx) && fx.kind != FxKind::Hole;
+        for fx in session.fx.iter().filter(flying) {
+            self.effect(fx);
+        }
+        self.warning_rings(session);
         for enemy in &session.world.enemies {
             if !enemy.submerged {
                 aura::on_enemy(enemy, &self.sprites, clock);
@@ -267,17 +280,6 @@ impl Canvas {
         }
         crate::spoils::ground(session,&self.sprites,&self.font,view);
         self.gate_names(session, view);
-        // Números e palavras ficam por cima dos clarões.
-        let text = |fx: &&Fx| {
-            matches!(
-                fx.kind,
-                FxKind::Number { .. } | FxKind::Word(_) | FxKind::Echo { .. } | FxKind::Heal { .. }
-            )
-        };
-        let flying = |fx: &&Fx| !text(fx) && fx.kind != FxKind::Hole;
-        for fx in session.fx.iter().filter(flying) {
-            self.effect(fx);
-        }
         for fx in session.fx.iter().filter(text) {
             self.effect(fx);
         }
@@ -622,6 +624,10 @@ impl Canvas {
         self.summoning(session);
         self.warnings(session);
         aura::ground(&world.player, session.clock);
+        if let Some(mark) = world.fuse_mark() {
+            let radius = aura::area_radius(mark.skill);
+            aura::pavio(mark.pos, radius, world.fuse_left(), session.clock, mark.effect);
+        }
         let struck = |e: &Enemy| e.kind == EnemyKind::Murasaki && session.flash.contains_key(&e.id);
         serpent::body(world, world.enemies.iter().any(struck), session.clock);
         if let Some(farewell) = &session.farewell {
@@ -799,6 +805,46 @@ impl Canvas {
             draw_circle_lines(body.pos.x, body.pos.y, radius, 1.5, LIFE);
             // Um segundo anel cresce até a borda quando o golpe está para sair.
             let grow = 1.0 - (left as f32 / 40.0).min(1.0);
+            draw_circle_lines(body.pos.x, body.pos.y, radius * grow, 1.0, GOLD);
+        }
+    }
+
+    /// Re-desenha os contornos dos círculos de perigo acima dos ataques do jogador para que
+    /// nenhum efeito do jogador esconda um aviso inimigo.
+    fn warning_rings(&self, session: &Session) {
+        let world = &session.world;
+        for enemy in world.enemies.iter().filter(|e| e.tricking()) {
+            let trick = world.data.foe(enemy).trick;
+            let reach = trick.map_or(world.data.boss.leap_radius, |t| t.reach);
+            let region = self.stage().scenery.region(enemy.pos.x, enemy.pos.y);
+            let bright = matches!(region, Region::Garden | Region::Palace);
+            aura::trick_ring(enemy, reach, bright);
+            if let (true, Some(trick), EnemyState::Windup { left }) =
+                (enemy.kind.thrusts(), trick, enemy.state)
+            {
+                let grown = 1.0 - left as f32 / ticks(trick.windup_s) as f32;
+                aura::lane_ring(enemy.pos, enemy.dir, (trick.reach, 7.0), grown);
+            }
+        }
+        for thorn in world.blood.thorns.iter().filter(|t| t.wait > 0) {
+            let grown = 1.0 - thorn.wait as f32 / thorn.warned.max(1) as f32;
+            let color = aura::burst_color(thorn.kind);
+            aura::danger_ring(thorn.pos, thorn.radius, grown, color);
+        }
+        let Some(boss) = &world.boss else { return };
+        let Some(body) = world.enemies.iter().find(|e| e.kind == boss.kind) else {
+            return;
+        };
+        let dives = body.submerged && body.kind == EnemyKind::Akane;
+        if let (true, EnemyState::Windup { left }) = (dives, body.state) {
+            let akane = &world.data.akane;
+            let grown = 1.0 - left as f32 / ticks(akane.dive_rise_s) as f32;
+            aura::danger_ring(body.mark, akane.dive_radius, grown, LIFE);
+        }
+        if let (BossMove::Tremor, EnemyState::Windup { left }) = (boss.move_, body.state) {
+            let radius = world.data.boss.tremor_radius;
+            let grow = 1.0 - (left as f32 / 40.0).min(1.0);
+            draw_circle_lines(body.pos.x, body.pos.y, radius, 1.5, LIFE);
             draw_circle_lines(body.pos.x, body.pos.y, radius * grow, 1.0, GOLD);
         }
     }
@@ -1280,9 +1326,17 @@ impl Canvas {
                     aura::tide(wave.pos, wave.dir, session.clock);
                     continue;
                 }
-                WaveKind::Risco | WaveKind::LaminaRubra | WaveKind::Crescent { back: false } => {
-                    ahead
+                WaveKind::Risco => {
+                    let time = session.clock as f32 / 60.0;
+                    aura::risco(wave.pos, wave.dir, RISCO_RADIUS, time, wave.effect());
+                    continue;
                 }
+                WaveKind::LaminaRubra => {
+                    let time = session.clock as f32 / 60.0;
+                    aura::lamina_rubra(wave.pos, wave.dir, LAMINA_RUBRA_RADIUS, time, wave.effect());
+                    continue;
+                }
+                WaveKind::Crescent { back: false } => ahead,
                 // Na volta, a lua gira até chegar à mão.
                 WaveKind::Crescent { back: true } => spin,
             };
@@ -1484,6 +1538,20 @@ impl Canvas {
         let cut = attack.cut();
         if !(0.0..1.7).contains(&cut) || cut == 0.0 {
             return;
+        }
+        if let Move::Skill(skill) = attack.mv {
+            match skill {
+                SkillId::Risco | SkillId::LaminaRubra => return,
+                SkillId::Roda | SkillId::Badalada | SkillId::Desafio | SkillId::Machadada => {
+                    // Com o Pavio, o golpe só aparece quando a marca sai.
+                    if attack.cast.form() != Some(ModId::Pavio) {
+                        let t = (cut / 1.7).clamp(0.0, 1.0);
+                        aura::area(skill, player.pos, player.facing.vec(), t, attack.cast.effect());
+                    }
+                    return;
+                }
+                _ => {}
+            }
         }
         let reach = player
             .sword()
@@ -1716,9 +1784,16 @@ impl Canvas {
                 let y = fx.pos.y - 40.0 - rise / 2.0;
                 self.font.centered(text, fx.pos.x.round(), y.round(), PAPER);
             }
+            FxKind::Blast { skill, dir, effect } => {
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                aura::area(skill, fx.pos, dir, t, effect);
+            }
             FxKind::Quake { radius } => {
+                // Ondas grandes ficam mais transparentes para não esconder avisos inimigos.
+                let alpha = (1.0 - ((radius - 24.0).max(0.0) / 50.0) * 0.35).clamp(0.60, 0.95);
                 let look = Look {
                     scale: radius / TREMOR_RADIUS,
+                    tint: Color { a: alpha, ..WHITE },
                     ..Look::default()
                 };
                 self.sprite(
@@ -1783,10 +1858,12 @@ fn angle_of(facing: Dir8) -> f32 {
     y.atan2(x)
 }
 
-/// Quanto o jogador sai do chão no salto do montante.
+/// Quanto o jogador sai do chão no salto do montante ou na Machadada.
 fn lift(player: &Player) -> f32 {
     match &player.action {
-        Action::Attack(a) if a.mv == Move::Branch(Branch::Leap) => {
+        Action::Attack(a)
+            if matches!(a.mv, Move::Branch(Branch::Leap) | Move::Skill(SkillId::Machadada)) =>
+        {
             // `cut` vai de -1 a 0 na preparação, e a lâmina cai no 0.
             let done = (1.0 + a.cut()).clamp(0.0, 1.0);
             (done * PI).sin() * 11.0

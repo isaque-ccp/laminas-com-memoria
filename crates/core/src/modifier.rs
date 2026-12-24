@@ -201,6 +201,7 @@ pub struct FuseMark {
     pub pos: Vec2,
     pub dir: Vec2,
     pub skill: SkillId,
+    pub effect: Option<ModId>,
 }
 
 #[derive(Clone, Debug)]
@@ -216,6 +217,13 @@ impl World {
         self.fuse.as_ref().map(|f| f.mark)
     }
 
+    /// Quanto falta para o Pavio sair sozinho, de 1 a 0.
+    pub fn fuse_left(&self) -> f32 {
+        self.fuse.as_ref().map_or(0.0, |fuse| {
+            fuse.deadline.saturating_sub(self.steps) as f32 / ticks(FUSE_S) as f32
+        })
+    }
+
     pub(crate) fn arm_fuse(
         &mut self,
         skill: SkillId,
@@ -228,6 +236,7 @@ impl World {
             pos: self.player.pos,
             dir: blow.dir,
             skill,
+            effect: blow.mods.effect(),
         };
         self.fuse = Some(Box::new(Fuse {
             mark,

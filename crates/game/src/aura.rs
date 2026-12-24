@@ -8,9 +8,12 @@ use laminas_core::enemy::{Enemy, EnemyState, MAX_DOSES};
 use laminas_core::field::Rampart;
 use laminas_core::lands::Realm;
 use laminas_core::math::{Vec2 as Pos, ticks};
+use laminas_core::modifier::ModId;
 use laminas_core::player::{Action, Player};
 use laminas_core::soul::{FULL_MOON, charge_level};
-use laminas_core::skill::{TIDE_DEPTH, TIDE_HALF};
+use laminas_core::skill::{
+    BADALADA_RADIUS, DESAFIO_PULL_RADIUS, DESAFIO_RADIUS, DESAFIO_SPOT, MACHADADA_RADIUS, RODA_RADIUS, SkillId,
+    TIDE_DEPTH, TIDE_HALF};
 use laminas_core::world::World;
 use macroquad::prelude::*;
 
@@ -71,6 +74,420 @@ pub fn color_of(sword: SwordId) -> Color {
 
 fn faded(color: Color, a: f32) -> Color {
     Color { a, ..color }
+}
+
+fn mix_color(a: Color, b: Color, t: f32) -> Color {
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    Color::new(
+        lerp(a.r, b.r),
+        lerp(a.g, b.g),
+        lerp(a.b, b.b),
+        lerp(a.a, b.a),
+    )
+}
+
+/// Cor que os modificadores de efeito emprestam às skills.
+pub fn effect_color(effect: ModId) -> Option<Color> {
+    match effect {
+        ModId::Brasa => Some(ORANGE),
+        ModId::Peconha => Some(VENOM),
+        ModId::Sangria => Some(CRIMSON),
+        _ => None,
+    }
+}
+
+/// Tinge a cor de uma skill com a do modificador de efeito, mantendo saturação viva no chão.
+pub fn tinted(base: Color, effect: Option<ModId>) -> Color {
+    match effect.and_then(effect_color) {
+        // Mistura forte evita tons acinzentados quando a skill e o efeito têm cores opostas.
+        Some(mod_color) => mix_color(base, mod_color, 0.84),
+        None => base,
+    }
+}
+
+/// Efeitos grandes ficam mais transparentes para não esconder inimigos nem avisos.
+fn veil_alpha(radius: f32) -> f32 {
+    (1.0 - ((radius - 18.0).max(0.0) / 56.0) * 0.42).clamp(0.48, 0.96)
+}
+
+/// Faíscas, gotas ou bolhas que deixam claro o modificador de efeito no golpe.
+fn mod_accents(at: Vec2, radius: f32, time: f32, effect: Option<ModId>, alpha: f32) {
+    let Some(effect) = effect else { return };
+    let count = (radius / 4.5).clamp(5.0, 11.0) as u32;
+    for k in 0..count {
+        let a = k as f32 * TAU / count as f32 + time * 2.2;
+        let far = radius * (0.42 + (k % 3) as f32 * 0.24);
+        let p = at + Vec2::from_angle(a) * vec2(far, far * 0.78);
+        match effect {
+            ModId::Brasa => {
+                let rise = (time * 10.0 + k as f32 * 2.0) % 9.0;
+                let c = if k % 2 == 0 { GOLD } else { ORANGE };
+                draw_rectangle(p.x - 1.6, p.y - rise - 1.6, 3.2, 3.2, faded(NIGHT, 0.65 * alpha));
+                draw_rectangle(p.x - 1.1, p.y - rise - 1.1, 2.2, 2.2, faded(c, alpha));
+            }
+            ModId::Peconha => {
+                let rise = (time * 7.0 + k as f32 * 1.7) % 7.0;
+                draw_circle(p.x, p.y - rise, 2.3, faded(DARK, 0.80 * alpha));
+                draw_circle(p.x, p.y - rise, 1.5, faded(VENOM, alpha));
+            }
+            ModId::Sangria => {
+                let fall = (time * 8.0 + k as f32 * 1.5) % 8.0;
+                draw_circle(p.x, p.y + fall, 2.3, faded(DARK, 0.80 * alpha));
+                draw_circle(p.x, p.y + fall, 1.5, faded(CRIMSON, alpha));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Desenha um arco suave de `start` até `end` com largura afinando nas pontas.
+fn draw_arc_ribbon(
+    center: Vec2,
+    radius: f32,
+    start: f32,
+    end: f32,
+    steps: usize,
+    wide: f32,
+    color: Color,
+) {
+    let point = |t: f32| {
+        let a = start + (end - start) * t;
+        center + vec2(a.cos() * radius, a.sin() * radius * 0.84)
+    };
+    for i in 0..steps {
+        let t0 = i as f32 / steps as f32;
+        let t1 = (i + 1) as f32 / steps as f32;
+        let mid = (t0 + t1) * 0.5;
+        let taper = (mid * PI).sin().powf(0.65);
+        let (p, q) = (point(t0), point(t1));
+        draw_line(p.x, p.y, q.x, q.y, (wide * taper).max(0.7), color);
+    }
+}
+
+/// Roda (Ronin): corte circular de aço e vento que varre e empurra tudo em volta.
+fn roda(at: Pos, dir: Pos, radius: f32, time: f32, effect: Option<ModId>) {
+    let t = time.clamp(0.0, 1.0);
+    let fade = (1.0 - t * 0.65).clamp(0.0, 1.0) * veil_alpha(radius);
+    if fade <= 0.02 {
+        return;
+    }
+    let center = vec2(at.x, at.y - 5.0);
+    let base = dir.y.atan2(dir.x) + t * TAU * 1.15;
+    let body = tinted(SKY, effect);
+    let deep = mix_color(body, NIGHT, 0.35);
+    let edge = mix_color(body, WHITE, 0.78);
+    // Véu bem leve na área real, sem tapar os inimigos.
+    draw_ellipse(
+        center.x,
+        center.y + 2.0,
+        radius,
+        radius * 0.84,
+        0.0,
+        faded(body, 0.10 * fade),
+    );
+    draw_ellipse_lines(
+        center.x,
+        center.y + 2.0,
+        radius,
+        radius * 0.84,
+        0.0,
+        1.2,
+        faded(deep, 0.55 * fade),
+    );
+    // Dois cortes em crescente opostos girando em alta velocidade.
+    for half in [0.0, PI] {
+        let head = base + half;
+        let tail = head - 2.35;
+        draw_arc_ribbon(center, radius * 0.92, tail, head, 14, 6.2, faded(NIGHT, 0.58 * fade));
+        draw_arc_ribbon(center, radius * 0.92, tail, head, 14, 4.2, faded(body, 0.92 * fade));
+        draw_arc_ribbon(center, radius * 0.96, tail + 0.30, head, 12, 1.8, faded(edge, 0.98 * fade));
+        draw_arc_ribbon(center, radius * 0.62, tail + 0.45, head - 0.1, 10, 2.0, faded(body, 0.58 * fade));
+    }
+    // Traços radiais saindo da borda para sugerir o empurrão em volta.
+    let push = 0.82 + t * 0.26;
+    for k in 0..8 {
+        let a = base * 0.45 + k as f32 * TAU / 8.0;
+        let unit = vec2(a.cos(), a.sin() * 0.84);
+        let p = center + unit * (radius * (push - 0.17));
+        let q = center + unit * (radius * push);
+        draw_line(p.x, p.y, q.x, q.y, 2.0, faded(NIGHT, 0.45 * fade));
+        draw_line(p.x, p.y, q.x, q.y, 1.2, faded(edge, 0.80 * fade));
+    }
+    mod_accents(center, radius * 0.9, t, effect, 0.90 * fade);
+}
+
+/// Risco (Ronin): corte estreito e afiado que atravessa a fila.
+pub fn risco(at: Pos, dir: Pos, radius: f32, time: f32, effect: Option<ModId>) {
+    let ahead = vec2(dir.x, dir.y).normalize_or_zero();
+    if ahead == Vec2::ZERO {
+        return;
+    }
+    let side = ahead.perp();
+    let center = vec2(at.x, at.y - 5.0);
+    let body = tinted(SKY, effect);
+    let core = mix_color(body, WHITE, 0.80);
+    let half_w = radius.max(3.5);
+    let tip = center + ahead * 15.0;
+    let tail = center - ahead * 20.0;
+    let wake = center - ahead * 32.0;
+    // Rastro fino de vento atrás da lâmina.
+    for s in [-1.0, 1.0] {
+        let off = side * (half_w * 0.70 * s);
+        let p = center - ahead * 4.0 + off;
+        let q = wake + off * 0.25;
+        draw_line(p.x, p.y, q.x, q.y, 2.0, faded(NIGHT, 0.45));
+        draw_line(p.x, p.y, q.x, q.y, 1.2, faded(body, 0.78));
+    }
+    // Silhueta escura firme para destacar em qualquer chão, seguida do corte vivo e do fio branco.
+    let rim_l = center + side * (half_w + 1.6);
+    let rim_r = center - side * (half_w + 1.6);
+    draw_triangle(tip + ahead * 2.0, rim_l, rim_r, faded(NIGHT, 0.80));
+    draw_triangle(tail - ahead * 2.0, rim_l, rim_r, faded(NIGHT, 0.65));
+    let wing_l = center + side * half_w;
+    let wing_r = center - side * half_w;
+    draw_triangle(tip, wing_l, wing_r, faded(body, 0.96));
+    draw_triangle(tail, wing_l, wing_r, faded(body, 0.84));
+    let inner_l = center + side * (half_w * 0.36);
+    let inner_r = center - side * (half_w * 0.36);
+    draw_triangle(tip, inner_l, inner_r, core);
+    draw_triangle(tail + ahead * 6.0, inner_l, inner_r, faded(core, 0.90));
+    // Centelha em estrela na ponta.
+    let glint = 2.8 + (time * 18.0).sin() * 0.6;
+    draw_line((tip - side * glint).x, (tip - side * glint).y, (tip + side * glint).x, (tip + side * glint).y, 1.1, WHITE);
+    draw_line((tip - ahead * glint).x, (tip - ahead * glint).y, (tip + ahead * glint).x, (tip + ahead * glint).y, 1.1, WHITE);
+    if effect.is_some() {
+        mod_accents(center - ahead * 8.0, 10.0, time, effect, 0.92);
+    }
+}
+
+/// Até onde vai uma skill de área, em pixels.
+pub fn area_radius(skill: SkillId) -> f32 {
+    match skill {
+        SkillId::Badalada => BADALADA_RADIUS,
+        SkillId::Desafio => DESAFIO_RADIUS,
+        SkillId::Machadada => MACHADADA_RADIUS,
+        _ => RODA_RADIUS,
+    }
+}
+
+/// O corte de uma skill de área em `at`. `t` vai de 0 a 1.
+pub fn area(skill: SkillId, at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
+    let radius = area_radius(skill);
+    match skill {
+        SkillId::Badalada => badalada(at, dir, radius, t, effect),
+        SkillId::Desafio => desafio(at, dir, t, effect),
+        SkillId::Machadada => machadada(at, radius, t, effect),
+        _ => roda(at, dir, radius, t, effect),
+    }
+}
+
+/// Uma faixa de luz: sombra, cor e fio claro. `band` é o começo, o fim e a largura.
+fn band(center: Vec2, radius: f32, (start, end, wide): (f32, f32, f32), color: Color, a: f32) {
+    let steps = 18;
+    draw_arc_ribbon(center, radius, start, end, steps, wide + 2.4, faded(NIGHT, 0.45 * a));
+    draw_arc_ribbon(center, radius, start, end, steps, wide, faded(color, a));
+    let light = mix_color(color, WHITE, 0.8);
+    draw_arc_ribbon(center, radius + wide * 0.2, start, end, steps, wide * 0.4, faded(light, a));
+}
+
+/// Badalada (Cavaleiro): três ondas de sino que correm para a frente, uma atrás da outra.
+fn badalada(at: Pos, dir: Pos, radius: f32, t: f32, effect: Option<ModId>) {
+    let center = vec2(at.x, at.y - 5.0);
+    let aim = dir.y.atan2(dir.x);
+    let color = tinted(Color::new(1.0, 0.86, 0.36, 1.0), effect);
+    for k in 0..3 {
+        let run = t * 1.5 - k as f32 * 0.22;
+        if !(0.0..1.0).contains(&run) {
+            continue;
+        }
+        let far = radius * (0.25 + 0.75 * (1.0 - (1.0 - run).powi(2)));
+        let open = 1.02 - run * 0.12;
+        let wide = 7.0 - k as f32 * 1.6;
+        let a = (1.0 - run * run) * 0.95;
+        band(center, far, (aim - open, aim + open, wide), color, a);
+    }
+    // O brilho da batida, na mão.
+    let ring = (1.0 - t * 2.5).max(0.0);
+    let hand = center + vec2(dir.x, dir.y) * 9.0;
+    draw_circle(hand.x, hand.y, 8.0 * ring, faded(color, 0.6 * ring));
+    draw_circle(hand.x, hand.y, 4.5 * ring, faded(WHITE, ring));
+    let middle = center + vec2(dir.x, dir.y) * radius * 0.6;
+    mod_accents(middle, radius * 0.45, t, effect, 1.0 - t);
+}
+
+/// Desafio (Cavaleiro): riscos de luz que correm de longe até o ponto na frente dele.
+fn desafio(at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
+    let focus = vec2(at.x + dir.x * DESAFIO_SPOT, at.y + dir.y * DESAFIO_SPOT - 5.0);
+    let color = tinted(SKY, effect);
+    let light = mix_color(color, WHITE, 0.75);
+    // Metade do caminho puxando, metade batendo.
+    let pull = (t * 2.0).min(1.0);
+    for k in 0..14 {
+        let a = k as f32 * TAU / 14.0 + (k % 3) as f32 * 0.13;
+        let out = vec2(a.cos(), a.sin() * 0.84);
+        let late = (k * 5 % 7) as f32 / 7.0 * 0.35;
+        let run = ((pull - late) / (1.0 - late)).clamp(0.0, 1.0);
+        if run <= 0.0 || run >= 1.0 {
+            continue;
+        }
+        let head = DESAFIO_PULL_RADIUS * 0.8 * (1.0 - run * run);
+        let tail = head + 20.0 * (1.0 - run * 0.5);
+        let (p, q) = (focus + out * head, focus + out * tail);
+        draw_line(p.x, p.y, q.x, q.y, 4.0, faded(NIGHT, 0.4));
+        draw_line(p.x, p.y, q.x, q.y, 2.2, faded(color, 0.9));
+        let tip = focus + out * (head + 6.0);
+        draw_line(p.x, p.y, tip.x, tip.y, 2.2, light);
+    }
+    // O golpe em quem chegou.
+    if t > 0.35 {
+        let hit = (t - 0.35) / 0.65;
+        let aim = dir.y.atan2(dir.x);
+        let a = 1.0 - hit * hit;
+        let center = vec2(at.x, at.y - 5.0);
+        let swing = aim - 1.4 + hit * 2.8;
+        band(center, DESAFIO_RADIUS * 0.85, (aim - 1.5, swing, 6.0), color, a);
+    }
+    mod_accents(focus, 13.0, t, effect, 1.0 - t);
+}
+
+/// Machadada (Berserker): clarão e pedras para cima. A onda de choque vem da queda, em `FxKind::Quake`.
+fn machadada(at: Pos, radius: f32, t: f32, effect: Option<ModId>) {
+    let center = vec2(at.x, at.y);
+    let color = tinted(Color::new(1.0, 0.46, 0.20, 1.0), effect);
+    let grow = 1.0 - (1.0 - t).powi(3);
+    let far = radius * (0.25 + 0.75 * grow);
+    let a = 1.0 - t * t;
+    if effect.is_some() {
+        band(center, far, (0.0, TAU, 5.0 * (1.0 - t * 0.6)), color, a);
+    }
+    let flash = (1.0 - t * 3.0).max(0.0);
+    draw_circle(center.x, center.y - 3.0, 15.0 * flash, faded(color, 0.7 * flash));
+    draw_circle(center.x, center.y - 3.0, 9.0 * flash, faded(WHITE, flash));
+    for k in 0..9 {
+        let angle = k as f32 * TAU / 9.0 + 0.2;
+        let run = far * (0.45 + (k % 3) as f32 * 0.25);
+        let high = (t * PI).sin() * (12.0 + (k % 4) as f32 * 4.0);
+        let p = center + vec2(angle.cos() * run, angle.sin() * run * 0.84 - high);
+        let size = 2.0 + (k % 3) as f32 * 0.8;
+        draw_rectangle(p.x - size / 2.0 - 0.6, p.y - size / 2.0 - 0.6, size + 1.2, size + 1.2, faded(DARK, a));
+        let stone = if k % 2 == 0 { color } else { Color::new(0.72, 0.66, 0.64, 1.0) };
+        draw_rectangle(p.x - size / 2.0, p.y - size / 2.0, size, size, faded(stone, a));
+    }
+    mod_accents(center, far * 0.8, t, effect, a);
+}
+
+/// Lâmina Rubra (Berserker): corte pesado e dentado de sangue que voa para `dir`.
+pub fn lamina_rubra(at: Pos, dir: Pos, radius: f32, time: f32, effect: Option<ModId>) {
+    let ahead = vec2(dir.x, dir.y).normalize_or_zero();
+    if ahead == Vec2::ZERO {
+        return;
+    }
+    let side = ahead.perp();
+    let center = vec2(at.x, at.y - 5.0);
+    let half = radius.max(13.0);
+    let body = tinted(CRIMSON, effect);
+    let deep = mix_color(body, NIGHT, 0.45);
+    let edge = mix_color(body, WHITE, 0.72);
+    // Arco curvado para trás nas pontas, mais pesado e serrilhado que o Risco.
+    let curve = |u: f32, back: f32| {
+        let sweep = u * u * (half * 0.62);
+        center + side * (u * half) + ahead * (7.0 - sweep - back)
+    };
+    for (wide, back, color) in [
+        (8.0, 2.3, faded(NIGHT, 0.78)),
+        (6.0, 2.0, faded(deep, 0.94)),
+        (3.6, 0.9, faded(body, 0.96)),
+        (1.3, -0.6, faded(edge, 0.98)),
+    ] {
+        for i in -6..6 {
+            let (u0, u1) = (i as f32 / 6.0, (i + 1) as f32 / 6.0);
+            let (p, q) = (curve(u0, back), curve(u1, back));
+            let thick = (wide * (1.0 - ((u0 + u1) * 0.5).abs() * 0.68)).max(0.8);
+            draw_line(p.x, p.y, q.x, q.y, thick, color);
+        }
+    }
+    // Gotas de sangue ficando no rastro das pontas.
+    for k in 0..6 {
+        let u = (k as f32 / 5.0) * 2.0 - 1.0;
+        let age = ((time * 3.5 + k as f32 * 0.27) % 1.0).clamp(0.0, 1.0);
+        let p = curve(u, 4.0 + age * 14.0) + vec2(0.0, age * 4.0);
+        let a = 1.0 - age;
+        draw_circle(p.x, p.y, 2.0 * a + 0.6, faded(DARK, 0.78 * a));
+        draw_circle(p.x, p.y, 1.4 * a + 0.3, faded(body, 0.94 * a));
+    }
+    if effect.is_some() {
+        mod_accents(center - ahead * 4.0, half * 0.75, time, effect, 0.88);
+    }
+}
+
+/// O Pavio armado no chão: o contorno é a área que vai sair, e o anel de fogo encolhe com o tempo.
+/// `left` vai de 1, ao armar, a 0.
+pub fn pavio(at: Pos, radius: f32, left: f32, clock: u32, effect: Option<ModId>) {
+    let center = vec2(at.x, at.y);
+    let color = tinted(Color::new(1.0, 0.78, 0.26, 1.0), effect);
+    let urgent = left < 0.28 && (clock / 4).is_multiple_of(2);
+    let line = if urgent { WHITE } else { color };
+    draw_ellipse(center.x, center.y, radius, radius * 0.84, 0.0, faded(NIGHT, 0.16));
+    draw_ellipse(center.x, center.y, radius, radius * 0.84, 0.0, faded(color, 0.10));
+    let turn = clock as f32 * 0.012;
+    for i in 0..12 {
+        let from = turn + i as f32 * TAU / 12.0;
+        let dash = (from, from + TAU / 12.0 * 0.62);
+        draw_arc_ribbon(center, radius, dash.0, dash.1, 4, 4.0, faded(NIGHT, 0.75));
+        draw_arc_ribbon(center, radius, dash.0, dash.1, 4, 2.2, line);
+    }
+    let inner = radius * left.clamp(0.0, 1.0);
+    if inner > 3.0 {
+        draw_ellipse_lines(center.x, center.y, inner, inner * 0.84, 0.0, 2.6, faded(NIGHT, 0.5));
+        draw_ellipse_lines(center.x, center.y, inner, inner * 0.84, 0.0, 1.2, faded(color, 0.9));
+        let spark = center + Vec2::from_angle(clock as f32 * 0.14) * vec2(inner, inner * 0.84);
+        draw_circle(spark.x, spark.y, 3.0, faded(ORANGE, 0.9));
+        draw_circle(spark.x, spark.y, 1.5, WHITE);
+    }
+    mod_accents(center, inner.max(8.0), clock as f32 / 60.0, effect, 0.8);
+}
+
+/// Contorno puro de `trick_mark`, desenhado por cima dos efeitos do jogador para o aviso nunca sumir.
+pub fn trick_ring(enemy: &Enemy, reach: f32, bright: bool) {
+    let (at, grown) = match (enemy.state, enemy.kind) {
+        (EnemyState::Strike { .. }, EnemyKind::Slime | EnemyKind::Bragar) => {
+            if !enemy.airborne() {
+                return;
+            }
+            (enemy.mark, enemy.flown())
+        }
+        (
+            EnemyState::Windup { left },
+            EnemyKind::Skeleton | EnemyKind::Warden | EnemyKind::Toad,
+        ) => (enemy.pos, 1.0 - (left as f32 / 45.0).min(1.0)),
+        _ => return,
+    };
+    if bright {
+        draw_circle_lines(at.x, at.y, reach + 1.5, 1.5, WHITE);
+    }
+    draw_circle_lines(at.x, at.y, reach, 1.5, VIOLET);
+    draw_circle_lines(at.x, at.y, reach * grown, 1.0, WHITE);
+}
+
+/// Contorno puro de `lane`, por cima dos efeitos do jogador.
+pub fn lane_ring(at: Pos, dir: Pos, (long, half): (f32, f32), grown: f32) {
+    let (from, ahead) = (vec2(at.x, at.y), vec2(dir.x, dir.y));
+    let side = ahead.perp() * half;
+    let to = from + ahead * long;
+    for edge in [side, -side] {
+        let (a, b) = (from + edge, to + edge);
+        draw_line(a.x, a.y, b.x, b.y, 1.5, VIOLET);
+    }
+    let tip = from + ahead * long * grown.clamp(0.0, 1.0);
+    let (a, b) = (tip + side, tip - side);
+    draw_line(a.x, a.y, b.x, b.y, 1.5, WHITE);
+}
+
+/// Contorno puro de `danger`, por cima dos efeitos do jogador.
+pub fn danger_ring(at: Pos, radius: f32, grown: f32, color: Color) {
+    draw_circle_lines(at.x, at.y, radius + 1.0, 1.5, WHITE);
+    draw_circle_lines(at.x, at.y, radius, 1.0, color);
+    draw_circle_lines(at.x, at.y, radius * grown, 1.0, color);
 }
 
 /// Um ícone centrado em (`x`, `y`).

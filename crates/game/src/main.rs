@@ -412,6 +412,35 @@ async fn play_script(
                     session.world.player.action = laminas_core::player::Action::Dead;
                 }
             }
+            Cue::Charges(n) => {
+                if let Some(session) = &mut app.session {
+                    session.world.player.charges = n;
+                    session.world.player.charge_hits = 0;
+                }
+            }
+            Cue::Level(lvl) => {
+                if let Some(session) = &mut app.session {
+                    session.world.player.level = lvl;
+                }
+            }
+            Cue::Skill(slot, skill) => {
+                if let Some(session) = &mut app.session {
+                    let p = &mut session.world.player;
+                    if let Some(id) = skill && !p.knows(id) {
+                        p.loadout.taught.push(id);
+                    }
+                    p.put_skill(slot, skill);
+                }
+            }
+            Cue::Fit(slot, id) => {
+                if let Some(session) = &mut app.session {
+                    let w = &mut session.world;
+                    if !w.player.loadout.mods.contains(&id) {
+                        w.player.loadout.mods.push(id);
+                    }
+                    w.fit(slot, id);
+                }
+            }
             Cue::Travel(to) => {
                 if let Some(session) = &mut app.session {
                     let mut events = Vec::new();

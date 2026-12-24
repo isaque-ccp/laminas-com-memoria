@@ -6,6 +6,8 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
+use laminas_core::modifier::ModId;
+use laminas_core::skill::SkillId;
 
 use crate::screens::MenuAction;
 
@@ -82,6 +84,14 @@ pub enum Cue {
     Den(u8),
     /// O jogador cai.
     Fall,
+    /// Equipa uma skill (ou esvazia) no espaço 0..3, ensinando se preciso.
+    Skill(usize, Option<SkillId>),
+    /// Encaixa um modificador no espaço 0..3.
+    Fit(usize, ModId),
+    /// Ajusta as cargas de skill (0..=3).
+    Charges(u8),
+    /// Ajusta o nível do jogador.
+    Level(u32),
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -191,6 +201,49 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "guardas" => Some(Cue::Vassals),
             "covil" => Some(Cue::Den(number(word("o número do covil")?)? as u8)),
             "morre" => Some(Cue::Fall),
+            "cargas" => Some(Cue::Charges(number(word("as cargas")?)?.clamp(0, 3) as u8)),
+            "nivel" => Some(Cue::Level(number(word("o nível")?)?.clamp(1, 40) as u32)),
+            "skill" => {
+                let slot = match number(word("o espaço")?)? {
+                    n @ 1..=3 => n as usize - 1,
+                    _ => return Err(fail("os espaços vão de 1 a 3")),
+                };
+                let skill = match word("a skill")? {
+                    "vazio" => None,
+                    "passo" => Some(SkillId::PassoCortante),
+                    "tremor" => Some(SkillId::Tremor),
+                    "pontos" => Some(SkillId::MilPontos),
+                    "crescente" => Some(SkillId::Crescente),
+                    "roseira" => Some(SkillId::Roseira),
+                    "investida" => Some(SkillId::Investida),
+                    "mare" => Some(SkillId::MareRubra),
+                    "serpente" => Some(SkillId::SerpenteViva),
+                    "roda" => Some(SkillId::Roda),
+                    "risco" => Some(SkillId::Risco),
+                    "badalada" => Some(SkillId::Badalada),
+                    "desafio" => Some(SkillId::Desafio),
+                    "machadada" => Some(SkillId::Machadada),
+                    "lamina" => Some(SkillId::LaminaRubra),
+                    other => return Err(fail(&format!("não conheço a skill \"{other}\""))),
+                };
+                Some(Cue::Skill(slot, skill))
+            }
+            "mod" => {
+                let slot = match number(word("o espaço")?)? {
+                    n @ 1..=3 => n as usize - 1,
+                    _ => return Err(fail("os espaços vão de 1 a 3")),
+                };
+                let id = match word("o modificador")? {
+                    "leque" => ModId::Leque,
+                    "retorno" => ModId::Retorno,
+                    "pavio" => ModId::Pavio,
+                    "brasa" => ModId::Brasa,
+                    "peconha" => ModId::Peconha,
+                    "sangria" => ModId::Sangria,
+                    other => return Err(fail(&format!("não conheço o modificador \"{other}\""))),
+                };
+                Some(Cue::Fit(slot, id))
+            }
             "vencida" => Some(Cue::Beaten),
             "serpente" => Some(Cue::Slain),
             "veneno" => Some(Cue::Sick(number(word("a porcentagem")?)?)),
@@ -257,6 +310,8 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "esquiva" => input.dodge = true,
                 "defesa" => input.guard = true,
                 "tecnica" => input.skills[0] = true,
+                "tecnica2" => input.skills[1] = true,
+                "tecnica3" => input.skills[2] = true,
                 "troca" => input.swap = true,
                 "usa" => input.interact = true,
                 "segura" => {

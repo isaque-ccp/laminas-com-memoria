@@ -111,6 +111,11 @@ impl Wave {
         }
     }
 
+    /// O modificador de efeito que foi com este disparo.
+    pub fn effect(&self) -> Option<ModId> {
+        self.blow.mods.effect()
+    }
+
     /// Se toca um corpo de raio `size` em `at`.
     fn touches(&self, at: Vec2, size: f32) -> bool {
         let to = at - self.pos;

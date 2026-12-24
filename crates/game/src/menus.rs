@@ -1,7 +1,9 @@
 use laminas_core::boon::Boon;
-use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
+use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use laminas_core::lands::Realm;
+use laminas_core::loadout::LESSON_COST;
 use laminas_core::loot::{CharmKind, Rarity};
+use laminas_core::player::Player;
 use laminas_core::progress::{MAX_SWORD_LEVEL, sword_xp_for_next, xp_for_next};
 use laminas_core::skill::SkillId;
 use laminas_core::workshop::Item;
@@ -13,9 +15,8 @@ use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
 use crate::forge;
 use crate::hud::{
-    grade_name, item_icon,
     BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT,
-    SLOT_CHOSEN, bar, blade_rarity, rarity_color, sword_icon,
+    SLOT_CHOSEN, bar, blade_rarity, grade_name, item_icon, rarity_color, skill_icon, sword_icon,
 };
 use crate::moves;
 use crate::scenery::scatter;
@@ -556,23 +557,22 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     bar(
         X,
         41.0,
-        90.0,
+        72.0,
         4.0,
         progress,
         if player.mastered(id) { GOLD } else { SKY },
     );
-    let level = format!("{}/{MAX_SWORD_LEVEL}", memory.level);
-    font.draw(&level, X + 95.0, 37.0, PAPER);
+    let mastery = weapon_mastery(player, id);
+    font.draw(&mastery, X + 76.0, 37.0, PAPER);
 
-    let skill = SkillId::taught_by(id);
-    let name = &app.data.skill(skill).name;
-    font.draw(name, X, 49.0, BREATH);
-    let state = if player.knows(skill) {
-        "aprendida"
+    let (teaches, state) = weapon_lesson(player, &app.data, id);
+    font.draw(&teaches, X, 49.0, BREATH);
+    let state_color = if player.mastered(id) || player.knows(SkillId::taught_by(id)) {
+        GOLD
     } else {
-        "no nível 5"
+        SKY
     };
-    font.draw(state, X + font.width(name) as f32 + 8.0, 49.0, GOLD);
+    font.draw(&state, X + font.width(&teaches) as f32 + 6.0, 49.0, state_color);
     let y = font.paragraph(&text.effect, X, 60.0, W, FADED);
     let y = font.paragraph(&text.soul, X, y + 1.0, W, aura::color_of(id));
     let y = font.paragraph(&text.memory, X, y + 2.0, W, PAPER);
@@ -591,6 +591,32 @@ const STATUS: Rect = Rect {
     w: 187.0,
     h: 146.0,
 };
+
+/// Texto do domínio da espada (nível atual e progresso de XP).
+pub(crate) fn weapon_mastery(player: &Player, id: SwordId) -> String {
+    let memory = player.memory(id);
+    match sword_xp_for_next(memory.level) {
+        Some(cost) => format!("{}/{MAX_SWORD_LEVEL} ({}/{cost})", memory.level, memory.xp),
+        None => format!("Dominada {}/{MAX_SWORD_LEVEL}", memory.level),
+    }
+}
+
+/// Qual skill a espada ensina e quanto falta para dominá-la.
+pub(crate) fn weapon_lesson(player: &Player, data: &GameData, id: SwordId) -> (String, String) {
+    let skill = SkillId::taught_by(id);
+    let teaches = format!("Ensina {}", data.skill(skill).name);
+    let status = if player.mastered(id) {
+        "aprendida".into()
+    } else if player.knows(skill) {
+        "já aprendida".into()
+    } else {
+        match MAX_SWORD_LEVEL - player.memory(id).level {
+            1 => "falta 1 nível".into(),
+            left => format!("faltam {left} níveis"),
+        }
+    };
+    (teaches, status)
+}
 
 /// Os comandos da arma escolhida. Quem já está na primeira mão vai para a segunda.
 fn weapon_hint(in_first: bool, status: bool) -> String {
@@ -843,6 +869,10 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
     let Some(s) = &app.session else { return };
     let w = &s.world;
     let p = &w.player;
+    if let Some(lesson_cursor) = app.work_lesson {
+        workshop_lessons(app, font, sprites, lesson_cursor);
+        return;
+    }
     let items = forge::pieces(p);
     let selected = items.get(app.work_item).copied();
     let preview = p.salvage_preview();
@@ -895,27 +925,40 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
         (
             "Reciclar sobras",
             format!("{} peças  →  +{}", preview.copies, preview.fragments),
+            true,
         ),
-        ("Fortuna permanente", fortune),
-        ("Melhorar peça", upgrade),
-        ("Criar cópia", copy),
-        ("Conselho do ferreiro", String::new()),
+        ("Fortuna permanente", fortune, true),
+        ("Melhorar peça", upgrade, true),
+        ("Criar cópia", copy, true),
+        ("Aprender skill", forge::lesson_subtitle(w), w.flags.bragar),
+        ("Conselho do ferreiro", String::new(), true),
     ];
-    for (i, (title, value)) in rows.iter().enumerate() {
-        let y = 23.0 + i as f32 * 25.0;
+    for (i, (title, value, open)) in rows.iter().enumerate() {
+        let y = 19.5 + i as f32 * 20.5;
         let chosen = i == app.cursor;
         if chosen {
             draw_rectangle(
                 162.0,
-                y - 1.0,
+                y + 0.5,
                 148.0,
-                if i == 4 { 13.0 } else { 24.0 },
+                if i == 5 { 12.5 } else { 19.5 },
                 EMPTY,
             );
-            font.draw("→", 165.0, y, GOLD);
+            font.draw("→", 165.0, y, if *open { GOLD } else { FADED });
         }
-        font.draw(title, 177.0, y, if chosen { GOLD } else { PAPER });
-        font.draw(value, 177.0, y + 11.0, if chosen { SKY } else { FADED });
+        let title_color = match (chosen, *open) {
+            (true, true) => GOLD,
+            (false, true) => PAPER,
+            _ => FADED,
+        };
+        let value_color = match (chosen, *open) {
+            (true, true) => SKY,
+            _ => FADED,
+        };
+        font.draw(title, 177.0, y, title_color);
+        if !value.is_empty() {
+            font.draw(value, 177.0, y + 9.0, value_color);
+        }
     }
     let note = if !app.work_note.is_empty() {
         app.work_note.clone()
@@ -955,6 +998,88 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
         font.centered("Não dá para desfazer.", MIDDLE, 98.0, ORANGE);
         options(font, &["Voltar", "Reciclar"], app.cursor, 117.0);
     }
+}
+
+/// A lista de skills de outras classes ensinadas na Forja.
+fn workshop_lessons(app: &App, font: &Font, sprites: &Sprites, cursor: usize) {
+    let Some(s) = &app.session else { return };
+    let p = &s.world.player;
+    let offered = forge::lessons(p.class);
+    waves();
+    font.draw("Forja: Aprender skill", 9.0, 2.0, GOLD);
+    let wallet = format!("{} fragmentos", p.workshop.fragments);
+    font.draw(&wallet, 310.0 - font.width(&wallet) as f32, 2.0, SKY);
+    panel(sprites, 4.0, 17.0, 149.0, 126.0);
+    panel(sprites, 156.0, 17.0, 160.0, 126.0);
+
+    for (i, &skill) in offered.iter().enumerate() {
+        let y = 24.0 + i as f32 * 28.0;
+        let chosen = i == cursor;
+        let known = p.knows(skill);
+        if chosen {
+            draw_rectangle(9.0, y - 1.0, 139.0, 25.0, EMPTY);
+        }
+        let icon_tint = if known {
+            Color::new(0.70, 0.85, 0.72, 0.85)
+        } else {
+            WHITE
+        };
+        sprites.frame(
+            if chosen { SLOT_CHOSEN } else { SLOT },
+            Rect::new(12.0, y + 2.0, 20.0, 20.0),
+            WHITE,
+        );
+        skill_icon(sprites, skill, (22.0, y + 12.0), 1.0, icon_tint);
+        let def = app.data.skill(skill);
+        let name_color = match (chosen, known) {
+            (true, false) => GOLD,
+            (false, false) => PAPER,
+            (true, true) => BREATH,
+            (false, true) => FADED,
+        };
+        font.draw(&def.name, 37.0, y + 1.0, name_color);
+        let (sub, sub_color) = if known {
+            ("Aprendida".to_string(), BREATH)
+        } else if p.workshop.fragments >= LESSON_COST {
+            (format!("{LESSON_COST} fragmentos"), SKY)
+        } else {
+            (format!("{LESSON_COST} fragmentos"), LIFE)
+        };
+        font.draw(&sub, 37.0, y + 11.5, sub_color);
+    }
+
+    if let Some(&skill) = offered.get(cursor) {
+        let def = app.data.skill(skill);
+        let known = p.knows(skill);
+        sprites.frame(SLOT_CHOSEN, Rect::new(164.0, 24.0, 24.0, 24.0), WHITE);
+        skill_icon(sprites, skill, (176.0, 36.0), 1.0, WHITE);
+        font.draw(&def.name, 193.0, 24.0, GOLD);
+        if let Some(class) = skill.class() {
+            font.draw(&app.data.class(class).name, 193.0, 35.0, SKY);
+        }
+        let tags = forge::tag_line(&def.tags);
+        font.draw(&tags, 164.0, 52.0, FADED);
+        font.paragraph(&def.text, 164.0, 66.0, 146, PAPER);
+        let (price, color) = if known {
+            ("Já aprendida".into(), BREATH)
+        } else if p.workshop.fragments >= LESSON_COST {
+            (format!("Custo: {LESSON_COST} fragmentos"), GOLD)
+        } else {
+            (
+                format!("Faltam {} fragmentos", LESSON_COST - p.workshop.fragments),
+                LIFE,
+            )
+        };
+        font.draw(&price, 164.0, 126.0, color);
+    }
+
+    let note = if !app.work_note.is_empty() {
+        app.work_note.as_str()
+    } else {
+        "Skills aprendidas ficam disponíveis na aba Skills."
+    };
+    font.centered(note, MIDDLE, 146.0, SKY);
+    hint(font, forge::LESSON_HINT);
 }
 
 #[cfg(test)]
@@ -1047,5 +1172,54 @@ mod tests {
         for lines in texts.signs.iter().chain(texts.villagers.iter().flatten()) {
             assert!(font.wrap(lines, 276).len() <= 4, "{lines}");
         }
+    }
+
+    #[test]
+    fn the_weapon_page_says_what_it_teaches() {
+        let font = crate::font::for_tests();
+        let data = crate::load_data(&crate::root()).unwrap();
+        let mut world = laminas_core::world::World::arena(
+            data.clone(),
+            ClassId::Ronin,
+            SwordId::VentoRaso,
+            1,
+        );
+        for id in SwordId::ALL {
+            let skill = SkillId::taught_by(id);
+            let skill_name = &data.skill(skill).name;
+            let (teaches, status) = weapon_lesson(&world.player, &data, id);
+            assert!(teaches.contains(skill_name), "{id:?}: {teaches}");
+            assert!(
+                status.contains("faltam 4 níveis"),
+                "{id:?}: {status}"
+            );
+            assert!(
+                font.width(&teaches) + 6 + font.width(&status) <= MEMORY_W,
+                "{teaches} / {status}"
+            );
+            let mastery = weapon_mastery(&world.player, id);
+            assert!(mastery.contains("1/5"), "{id:?}: {mastery}");
+            assert!(font.width(&mastery) <= 74, "{mastery}");
+        }
+        // Perto de dominar (nível 4) mostra falta 1 nível e o progresso de XP.
+        world.player.gain_sword_xp(SwordId::Agulha, 60 + 120 + 200 + 150);
+        let (teaches, status) = weapon_lesson(&world.player, &data, SwordId::Agulha);
+        assert!(teaches.contains("Mil Pontos"), "{teaches}");
+        assert!(status.contains("falta 1 nível"), "{status}");
+        let mastery = weapon_mastery(&world.player, SwordId::Agulha);
+        assert!(mastery.contains("4/5") && mastery.contains("150/300"), "{mastery}");
+
+        // Dominada mostra aprendida e 5/5.
+        world.player.gain_sword_xp(SwordId::Juramento, 10_000);
+        let (teaches, status) = weapon_lesson(&world.player, &data, SwordId::Juramento);
+        assert!(teaches.contains("Investida"), "{teaches}");
+        assert_eq!(status, "aprendida");
+        assert!(weapon_mastery(&world.player, SwordId::Juramento).contains("5/5"));
+
+        // Outra espada do mesmo reino ainda mostra o domínio próprio, mas avisa que a skill já foi aprendida.
+        let (teaches, status) = weapon_lesson(&world.player, &data, SwordId::FioDaForja);
+        assert!(teaches.contains("Investida"), "{teaches}");
+        assert_eq!(status, "já aprendida");
+        assert!(weapon_mastery(&world.player, SwordId::FioDaForja).contains("1/5"));
     }
 }

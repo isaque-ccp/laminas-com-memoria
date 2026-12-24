@@ -150,8 +150,17 @@ pub fn prize_sound(rarity: Rarity) -> Sfx {
 /// O som de um acontecimento, com `sword` na mão.
 pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
     Some(match event {
-        // O Tremor soa pelo muro que ergue; as outras técnicas, pela espada de onde vieram.
+        // O golpe armado soa quando a marca sai.
+        Event::FuseArmed(_) => Sfx::Ready,
+        Event::FuseFired(mark) => return sound_for(&Event::Swung(Move::Skill(mark.skill)), sword),
+        // O Tremor soa pelo muro que ergue; as novas de classe têm som próprio e as universais usam a espada.
         Event::Swung(Move::Skill(SkillId::Tremor)) => return None,
+        Event::Swung(Move::Skill(SkillId::Roda)) => Sfx::SwingEdge,
+        Event::Swung(Move::Skill(SkillId::Risco)) => Sfx::Return,
+        Event::Swung(Move::Skill(SkillId::Badalada)) => Sfx::Perfect,
+        Event::Swung(Move::Skill(SkillId::Desafio)) => Sfx::Charge,
+        Event::Swung(Move::Skill(SkillId::Machadada)) => Sfx::SwingStone,
+        Event::Swung(Move::Skill(SkillId::LaminaRubra)) => Sfx::SwingBlood,
         Event::Swung(Move::Skill(id)) => Sfx::swing(id.sword().or(sword)?),
         Event::Swung(_) => Sfx::swing(sword?),
         Event::PerfectDodge { .. } => Sfx::Perfect,
@@ -304,6 +313,25 @@ mod tests {
     fn each_sword_swings_with_its_own_sound() {
         let swing = Event::Swung(Move::Light(1));
         let sounds = SwordId::ALL.map(|id| sound_for(&swing, Some(id)).unwrap());
+        for (i, sound) in sounds.iter().enumerate() {
+            assert!(!sounds[..i].contains(sound), "{sound:?} se repete");
+        }
+    }
+
+    #[test]
+    fn new_skills_each_have_a_fitting_sound() {
+        let skills = [
+            SkillId::Roda,
+            SkillId::Risco,
+            SkillId::Badalada,
+            SkillId::Desafio,
+            SkillId::Machadada,
+            SkillId::LaminaRubra,
+        ];
+        let sounds = skills.map(|id| {
+            sound_for(&Event::Swung(Move::Skill(id)), None)
+                .unwrap_or_else(|| panic!("{id:?} sem som"))
+        });
         for (i, sound) in sounds.iter().enumerate() {
             assert!(!sounds[..i].contains(sound), "{sound:?} se repete");
         }

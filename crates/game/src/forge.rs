@@ -2,11 +2,17 @@
 
 use std::cmp::Reverse;
 
+use laminas_core::data::ClassId;
 use laminas_core::gear::{Gear, Slot};
+use laminas_core::loadout::LESSON_COST;
 use laminas_core::player::Player;
+use laminas_core::skill::{SkillId, Tag};
 use laminas_core::workshop::{Piece, promotion_chance};
+use laminas_core::world::World;
 use macroquad::math::Rect;
 
+/// Quantas ações a Forja oferece.
+pub const ROWS: usize = 6;
 /// A metade esquerda, onde a ficha da espada é desenhada.
 pub const SHEET: Rect = Rect {
     x: 4.0,
@@ -15,13 +21,56 @@ pub const SHEET: Rect = Rect {
     h: 132.0,
 };
 pub const HINT: &str = "← → peça   ↑ ↓ ação   X favorito   E confirmar   Esc sair";
+pub const LESSON_HINT: &str = "↑ ↓ skill   E aprender   Esc voltar";
 /// O que diz cada linha da Forja, menos a da Fortuna, que tem números.
-pub const NOTES: [&str; 4] = [
+pub const NOTES: [&str; 5] = [
     "Peças até raras. Protegidas sempre ficam.",
     "Melhora a peça escolhida e mantém o domínio.",
     "Só cria armas que você já encontrou.",
+    "Skills de outras classes, após vencer Bragar.",
     "Ouça o que o ferreiro tem a dizer.",
 ];
+
+/// As skills das outras classes, na ordem delas.
+pub fn lessons(class: ClassId) -> Vec<SkillId> {
+    ClassId::ALL
+        .into_iter()
+        .filter(|&other| other != class)
+        .flat_map(SkillId::of_class)
+        .collect()
+}
+
+/// A linha de subtítulo da ação "Aprender skill".
+pub fn lesson_subtitle(world: &World) -> String {
+    if !world.flags.bragar {
+        return "Vença Bragar".into();
+    }
+    let remaining = lessons(world.player.class)
+        .into_iter()
+        .filter(|&skill| !world.player.knows(skill))
+        .count();
+    match remaining {
+        0 => "Todas aprendidas".into(),
+        1 => format!("1 nova, {LESSON_COST} frag."),
+        n => format!("{n} novas, {LESSON_COST} cada"),
+    }
+}
+
+/// Etiquetas de uma skill em português, separadas por vírgula.
+pub fn tag_line(tags: &[Tag]) -> String {
+    tags.iter()
+        .map(|tag| match tag {
+            Tag::Blow => "golpe",
+            Tag::Area => "área",
+            Tag::Shot => "projétil",
+            Tag::Motion => "movimento",
+            Tag::Posture => "postura",
+            Tag::Blood => "sangue",
+            Tag::Guard => "defesa",
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// A Fortuna de agora e para que ela serve.
 pub fn fortune_note(fortune: u32, chance: u32) -> String {
@@ -34,7 +83,7 @@ pub fn note(row: usize, fortune: u32) -> String {
     match row {
         0 => NOTES[0].into(),
         1 => fortune_note(fortune, promotion_chance(fortune)),
-        _ => NOTES[row - 1].into(),
+        r => NOTES[(r - 1).min(NOTES.len() - 1)].into(),
     }
 }
 
@@ -240,6 +289,43 @@ mod tests {
                 for c in all.chars() {
                     assert!(font.has(c), "falta '{c}' em {all}");
                 }
+            }
+        }
+        // Ação de aprender skill na Forja, lista de lições de todas as classes e rótulos da HUD.
+        for text in [LESSON_HINT, "Aprender skill", "Vença Bragar", "Todas aprendidas"] {
+            assert!(font.width(text) <= 316, "{text}");
+            for c in text.chars() {
+                assert!(font.has(c), "falta '{c}' em {text}");
+            }
+        }
+        for row in 0..6 {
+            let line = note(row, 9999);
+            assert!(font.width(&line) <= 316, "{row}: {line}");
+        }
+        for class in ClassId::ALL {
+            let offered = lessons(class);
+            assert_eq!(offered.len(), 4);
+            for skill in offered {
+                let def = data.skill(skill);
+                assert!(font.width(&def.name) <= 108, "{}", def.name);
+                let tags = tag_line(&def.tags);
+                assert!(font.width(&tags) <= 146, "{tags}");
+                let wrapped = font.wrap(&def.text, 146);
+                assert!(wrapped.len() <= 5, "{:?}: {wrapped:?}", skill);
+                for c in def.name.chars().chain(tags.chars()).chain(def.text.chars()) {
+                    assert!(font.has(c), "falta '{c}' em {:?}", skill);
+                }
+            }
+        }
+        for hint in [
+            "Sem carga",
+            "Espaço vazio",
+            "Abre no nível 6",
+            "Abre no nível 14",
+        ] {
+            assert!(font.width(hint) <= 120, "{hint}");
+            for c in hint.chars() {
+                assert!(font.has(c), "falta '{c}' em {hint}");
             }
         }
     }

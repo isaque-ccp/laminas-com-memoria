@@ -10,6 +10,7 @@ use crate::input::Input;
 use crate::loadout::Loadout;
 use crate::loot::Bonus;
 use crate::map::Map;
+use crate::modifier::ModId;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
 use crate::relic::RelicState;
@@ -136,6 +137,16 @@ pub struct Cast {
     pub(crate) mods: crate::modifier::Modifiers,
     pub slot: usize,
     pub power: f32,
+}
+
+impl Cast {
+    pub fn form(&self) -> Option<ModId> {
+        self.mods.form()
+    }
+
+    pub fn effect(&self) -> Option<ModId> {
+        self.mods.effect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

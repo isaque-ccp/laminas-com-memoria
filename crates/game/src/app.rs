@@ -68,6 +68,8 @@ pub struct App {
     pub chest: crate::chest::Choice,
     pub work_item: usize,
     pub work_note: String,
+    /// Curso na lista "Aprender skill" da Forja, quando aberta.
+    pub work_lesson: Option<usize>,
     /// Na tela das armas: os status da peça em vez da memória.
     pub status_view: bool,
     pub session: Option<Session>,
@@ -106,6 +108,7 @@ impl App {
             chest: Default::default(),
             work_item: 0,
             work_note: String::new(),
+            work_lesson: None,
             status_view: false,
             session: None,
             settings: Settings::load(&dir),
@@ -219,6 +222,10 @@ impl App {
             });
             self.work_item = held.unwrap_or(0);
             self.work_note.clear();
+            self.work_lesson = None;
+        }
+        if screen != Screen::Workshop {
+            self.work_lesson = None;
         }
         if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
             self.backpack=Default::default();
@@ -321,17 +328,8 @@ impl App {
         if self.screen == Screen::Outfit && self.in_outfit(action) {
             return;
         }
-        if self.screen == Screen::Workshop
-            && matches!(
-                action,
-                MenuAction::Left | MenuAction::Right | MenuAction::Confirm | MenuAction::Erase
-            )
-        {
-            self.work(action);
+        if self.screen == Screen::Workshop && self.work(action) {
             return;
-        }
-        if self.screen == Screen::Workshop {
-            self.work_note.clear();
         }
         if self.screen == Screen::Skills && self.in_skills(action) {
             return;
@@ -648,9 +646,31 @@ impl App {
         }
     }
 
-    /// Comandos do inventário: pôr na mão e gastar pontos.
-    fn work(&mut self, action: MenuAction) {
-        let Some(s) = &mut self.session else { return };
+    /// Comandos da Forja, inclusive a lista de skills de outras classes.
+    fn work(&mut self, action: MenuAction) -> bool {
+        if let Some(cursor) = self.work_lesson {
+            return self.work_lessons(cursor, action);
+        }
+        match action {
+            MenuAction::Up => {
+                self.cursor = (self.cursor + forge::ROWS - 1) % forge::ROWS;
+                self.work_note.clear();
+                return true;
+            }
+            MenuAction::Down => {
+                self.cursor = (self.cursor + 1) % forge::ROWS;
+                self.work_note.clear();
+                return true;
+            }
+            MenuAction::Left | MenuAction::Right | MenuAction::Confirm | MenuAction::Erase => {}
+            _ => {
+                self.work_note.clear();
+                return false;
+            }
+        }
+        let Some(s) = &mut self.session else {
+            return true;
+        };
         let w = &mut s.world;
         let items = forge::pieces(&w.player);
         let target = items.get(self.work_item).copied();
@@ -663,13 +683,13 @@ impl App {
                 len - 1
             };
             self.work_item = (self.work_item + step) % len;
-            return;
+            return true;
         }
         let sword = target
             .and_then(|id| w.player.gear_by(id))
             .and_then(Gear::sword);
         let done = if action == MenuAction::Erase {
-            let Some(piece) = target else { return };
+            let Some(piece) = target else { return true };
             w.player.toggle_favorite(piece);
             "Proteção atualizada"
         } else {
@@ -680,23 +700,31 @@ impl App {
                     } else {
                         self.work_note = "Nenhuma sobra para reciclar".into();
                     }
-                    return;
+                    return true;
                 }
                 1 if w.buy_fortune() => "Fortuna permanente +25",
                 2 if target.is_some_and(|t| w.upgrade(t)) => "Grau melhorado",
                 3 if sword.is_some_and(|id| w.craft_copy(id)) => "Cópia comum criada",
                 3 if target.is_some() && sword.is_none() => {
                     self.work_note = "Criar cópia é só para espadas".into();
-                    return;
+                    return true;
                 }
                 4 => {
+                    if w.flags.bragar {
+                        self.work_lesson = Some(0);
+                    } else {
+                        self.work_note = "Vença Bragar para aprender de outras classes".into();
+                    }
+                    return true;
+                }
+                5 => {
                     let tip = s.smith_tip(&self.texts);
                     self.go(Screen::Dialog(tip));
-                    return;
+                    return true;
                 }
                 _ => {
                     self.work_note = "Confira o custo e o item selecionado".into();
-                    return;
+                    return true;
                 }
             }
         };
@@ -715,6 +743,52 @@ impl App {
             Sfx::LevelUp
         });
         self.save();
+        true
+    }
+
+    /// Lista de skills de outras classes dentro da Forja.
+    fn work_lessons(&mut self, cursor: usize, action: MenuAction) -> bool {
+        use laminas_core::loadout::LESSON_COST;
+        let Some(s) = &mut self.session else {
+            return true;
+        };
+        let offered = forge::lessons(s.world.player.class);
+        let len = offered.len().max(1);
+        match action {
+            MenuAction::Up => {
+                self.work_lesson = Some((cursor + len - 1) % len);
+                self.work_note.clear();
+            }
+            MenuAction::Down => {
+                self.work_lesson = Some((cursor + 1) % len);
+                self.work_note.clear();
+            }
+            MenuAction::Back => {
+                self.work_lesson = None;
+                self.work_note.clear();
+            }
+            MenuAction::Confirm => {
+                let Some(&skill) = offered.get(cursor) else {
+                    return true;
+                };
+                if s.world.player.knows(skill) {
+                    self.work_note = "Você já conhece esta skill".into();
+                } else if s.world.learn(skill) {
+                    self.work_note = format!("{} aprendida!", self.data.skill(skill).name);
+                    self.sounds.push(Sfx::LevelUp);
+                    self.save();
+                } else {
+                    self.work_note = format!("Precisa de {LESSON_COST} fragmentos");
+                }
+            }
+            MenuAction::Pause | MenuAction::Inventory => {
+                self.work_lesson = None;
+                self.work_note.clear();
+                return false;
+            }
+            _ => {}
+        }
+        true
     }
 
     fn manage(&mut self, action: MenuAction) {
@@ -1209,6 +1283,69 @@ mod tests {
         let p = &app.session.as_ref().unwrap().world.player;
         assert_eq!(p.workshop.fragments, 100);
         assert!(app.work_note.contains("espadas"), "{}", app.work_note);
+    }
+
+    #[test]
+    fn the_forge_teaches_after_bragar() {
+        use MenuAction::*;
+        use laminas_core::loadout::LESSON_COST;
+        let dir = folder("forja-skills");
+        let mut app = open(&dir);
+        start(&mut app); // Cavaleiro
+        app.session.as_mut().unwrap().world.player.workshop.fragments = LESSON_COST * 3;
+        app.go(Screen::Workshop);
+        // Linha 4 é "Aprender skill". Antes de Bragar, fica trancada e explica o motivo.
+        for _ in 0..4 {
+            app.act(Down);
+        }
+        assert_eq!(app.cursor, 4);
+        app.act(Confirm);
+        assert_eq!(app.work_lesson, None);
+        assert!(app.work_note.contains("Bragar"), "{}", app.work_note);
+        assert_eq!(
+            app.session.as_ref().unwrap().world.player.workshop.fragments,
+            LESSON_COST * 3
+        );
+
+        // Depois de Bragar, abre a lista das skills de outras classes e ensina por LESSON_COST.
+        app.session.as_mut().unwrap().world.flags.bragar = true;
+        app.act(Confirm);
+        assert_eq!(app.work_lesson, Some(0));
+        let offered = crate::forge::lessons(ClassId::Knight);
+        assert_eq!(offered.len(), 4);
+        assert!(offered.iter().all(|s| s.class() != Some(ClassId::Knight)));
+
+        app.act(Confirm);
+        let p = &app.session.as_ref().unwrap().world.player;
+        assert!(p.knows(offered[0]));
+        assert_eq!(p.workshop.fragments, LESSON_COST * 2);
+
+        // Confirmar de novo na mesma não cobra outra vez.
+        app.act(Confirm);
+        assert_eq!(
+            app.session.as_ref().unwrap().world.player.workshop.fragments,
+            LESSON_COST * 2
+        );
+
+        // Navega para a próxima e aprende também.
+        app.act(Down);
+        app.act(Confirm);
+        assert!(app.session.as_ref().unwrap().world.player.knows(offered[1]));
+        assert_eq!(
+            app.session.as_ref().unwrap().world.player.workshop.fragments,
+            LESSON_COST
+        );
+
+        // Esc fecha a lista de volta para a Forja.
+        app.act(Back);
+        assert_eq!((&app.screen, app.work_lesson), (&Screen::Workshop, None));
+
+        // Reabrir o save preserva o que foi aprendido.
+        let mut again = open(&dir);
+        again.act(Confirm);
+        let p = &again.session.as_ref().unwrap().world.player;
+        assert!(p.knows(offered[0]) && p.knows(offered[1]));
+        assert_eq!(p.workshop.fragments, LESSON_COST);
     }
 
     #[test]
