@@ -213,7 +213,7 @@ mod tests {
             assert!(c == '\\' || font.has(c), "falta '{c}'");
         }
         // E tudo que o programa escreve entre aspas nas telas.
-        for file in ["menus.rs", "hud.rs", "screens.rs", "app.rs", "session.rs"] {
+        for file in ["menus.rs", "outfit.rs", "hud.rs", "screens.rs", "app.rs", "session.rs"] {
             let code = read(&format!("crates/game/src/{file}"));
             let code = code.split("#[cfg(test)]").next().unwrap();
             for text in code.split('"').skip(1).step_by(2) {

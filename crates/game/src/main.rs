@@ -15,6 +15,7 @@ mod glow;
 mod ground;
 mod hud;
 mod menus;
+mod outfit;
 mod moves;
 mod music;
 mod render;
@@ -274,6 +275,11 @@ async fn play_script(
                     session
                         .world
                         .collect(Charm { kind, rarity }, &mut Vec::new());
+                }
+            }
+            Cue::Outfit => {
+                if let Some(session) = &mut app.session {
+                    outfit::sample(&mut session.world);
                 }
             }
             Cue::Bag => {

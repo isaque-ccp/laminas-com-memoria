@@ -13,7 +13,7 @@
         "Quando a postura de alguém quebrar, chegue perto e dê o golpe pesado. Ele termina a conversa.",
         "Um golpe leve e um pesado não é o mesmo que dois leves e um pesado. A pausa mostra os da sua espada.",
         "Aviso roxo é golpe diferente. Se for o corte voador do duelista, apare que ele volta.",
-        "Amuletos do mesmo reino se reconhecem. Dois já ajudam, e três despertam.",
+        "Peças do mesmo reino se reconhecem. Duas já ajudam, e quatro despertam.",
         "Trocar de espada não apaga o que ela guardou. Só o vento da Aiko se perde.",
     ],
     villagers: [
@@ -186,14 +186,14 @@
         (kind: Scale, from: "Guardas de Escamas",
             text: "Caiu de alguma coisa muito grande, na muda."),
     ],
-    // O que dois e três amuletos do mesmo reino fazem: Forja, Sangue e Veneno, nesta ordem.
+    // O que duas e quatro peças do mesmo reino fazem: Forja, Sangue e Veneno, nesta ordem.
     sets: [
         (name: "Conjunto da Forja", two: "-4% de dano recebido",
-            three: "aparar solta brasas em volta"),
+            four: "aparar solta brasas em volta"),
         (name: "Conjunto do Sangue", two: "+3% de dano",
-            three: "mais gotas de vida caem"),
+            four: "muito mais gotas; postura de chefe solta uma"),
         (name: "Conjunto do Veneno", two: "+8 de fôlego",
-            three: "o pesado envenena"),
+            four: "o pesado envenena"),
     ],
     // Os três presentes de cada chefe. Quem vence fica com um só.
     boons: [

@@ -7,7 +7,7 @@ use laminas_core::technique::TechniqueId;
 use laminas_core::workshop::Item;
 use macroquad::prelude::*;
 
-use crate::app::{App, shelf};
+use crate::app::App;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
@@ -15,7 +15,7 @@ use crate::forge;
 use crate::hud::{
     grade_name, item_icon,
     BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT,
-    SLOT_CHOSEN, bar, blade_rarity, charm_icon, rarity_color, rarity_name, sword_icon,
+    SLOT_CHOSEN, bar, blade_rarity, rarity_color, sword_icon,
 };
 use crate::moves;
 use crate::scenery::scatter;
@@ -46,7 +46,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Starter => starters(app, font, sprites),
         Screen::Backpack | Screen::ConfirmPieces => backpack(app,font,sprites),
         Screen::Inventory => inventory(app, font, sprites),
-        Screen::Charms => charms(app, font, sprites),
+        Screen::Outfit => crate::outfit::draw(app, font, sprites),
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
         Screen::Chest(t, start) => {
             crate::chest::draw(app, font, sprites, t, app.clock.wrapping_sub(*start))
@@ -485,7 +485,7 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
                 "Fôlego: cada ponto dá mais 6 de fôlego para esquivar e dar golpes pesados.",
             ][i - RACK.len()];
             font.paragraph(text, 132.0, 20.0, 180, PAPER);
-            hint(font, "Enter gastar um ponto   Tab amuletos   Esc fechar");
+            hint(font, "Enter gastar um ponto   Tab equipamento   Esc fechar");
         }
     }
 }
@@ -511,7 +511,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     const W: u32 = MEMORY_W;
     if !player.owned.contains(&id) {
         font.paragraph(&unknown(app, id), X, 20.0, W, FADED);
-        hint(font, "Tab amuletos   Esc fechar");
+        hint(font, "Tab equipamento   Esc fechar");
         return;
     }
     let (def, text) = (app.data.sword(id), app.texts.sword(id));
@@ -596,7 +596,7 @@ fn weapon_hint(in_first: bool, mastered: bool, status: bool) -> String {
     let hand = if in_first { "E mão 2" } else { "E mão 1" };
     let pin = if mastered { "M fixar   " } else { "" };
     let view = if status { "F memória" } else { "F status" };
-    format!("{hand}   {pin}X cópias   {view}   Tab amuletos")
+    format!("{hand}   {pin}X cópias   {view}   Tab equipamento")
 }
 
 fn copies_note(copies: u32) -> String {
@@ -640,7 +640,7 @@ pub(crate) fn power_text(kind: CharmKind, power: f32) -> String {
 }
 
 /// A cor de cada reino.
-fn realm_color(realm: Realm) -> Color {
+pub(crate) fn realm_color(realm: Realm) -> Color {
     match realm {
         Realm::Forge => ORANGE,
         Realm::Blood => aura::CRIMSON,
@@ -648,133 +648,7 @@ fn realm_color(realm: Realm) -> Color {
     }
 }
 
-/// Onde começa cada reino na estante de amuletos.
-const SHELF: f32 = 17.0;
-const SHELF_H: f32 = 43.0;
-/// Largura dos textos do amuleto.
-const CHARM_W: u32 = 162;
-
-/// A segunda página do inventário: a estante, com um reino por linha, e o amuleto escolhido.
-fn charms(app: &App, font: &Font, sprites: &Sprites) {
-    let Some(session) = &app.session else { return };
-    let player = &session.world.player;
-    let best_piece = |kind| {
-        player
-            .current(Item::Amulet(kind))
-            .and_then(|id| player.gear_by(id))
-    };
-    let wears = |kind| best_piece(kind).is_some_and(|g| player.wears(g.id));
-    let grade = |kind| best_piece(kind).map(|g| g.rarity);
-    waves();
-    sprites.frame(PANEL, Rect::new(1.0, 14.0, 138.0, 152.0), WHITE);
-    sprites.frame(PANEL, Rect::new(140.0, 14.0, 179.0, 152.0), WHITE);
-    font.draw("Amuletos", 8.0, 1.0, GOLD);
-    let used = usize::from(player.worn(laminas_core::gear::Slot::Amulet).is_some());
-    let status = format!(
-        "Fortuna {}    {} frag.    Em uso {used}/1",
-        session.world.fortune(),
-        player.workshop.fragments
-    );
-    font.draw(&status, 312.0 - font.width(&status) as f32, 1.0, FADED);
-
-    for (row, realm) in Realm::ALL.into_iter().enumerate() {
-        let y = SHELF + row as f32 * SHELF_H;
-        let have = player.set(realm);
-        let color = if have >= 2 { realm_color(realm) } else { FADED };
-        font.draw(&app.texts.set(realm).name, 8.0, y - 2.0, color);
-        for n in 0..4 {
-            // Uma conta acesa para cada peça deste reino em uso.
-            let x = 105.0 + n as f32 * 8.0;
-            draw_circle(x, y + 5.0, 3.0, DARK);
-            let tint = if n < have { realm_color(realm) } else { EMPTY };
-            draw_circle(x, y + 5.0, 2.2, tint);
-        }
-        for (n, kind) in CharmKind::of(realm).enumerate() {
-            let at = Rect::new(9.0 + n as f32 * 42.0, y + 12.0, 38.0, 28.0);
-            let chosen = app.cursor == row * 3 + n;
-            if chosen {
-                draw_rectangle(at.x - 1.5, at.y - 1.5, at.w + 3.0, at.h + 3.0, GOLD);
-            }
-            let slot = if wears(kind) { SLOT_CHOSEN } else { SLOT };
-            sprites.frame(slot, at, WHITE);
-            let middle = at.center();
-            match grade(kind) {
-                Some(best) => {
-                    charm_icon(sprites, kind, (middle.x, middle.y), 1.0, WHITE);
-                    let gem = rarity_color(best);
-                    draw_rectangle(at.x + 3.0, at.bottom() - 6.0, 4.0, 3.0, DARK);
-                    draw_rectangle(at.x + 3.5, at.bottom() - 5.5, 3.0, 2.0, gem);
-                }
-                None => font.centered("?", middle.x, middle.y - 6.0, FADED),
-            }
-        }
-    }
-    font.draw(
-        "Bônus",
-        8.0,
-        149.0,
-        if player.boons.is_empty() { FADED } else { GOLD },
-    );
-    for (n, boon) in player.boons.iter().enumerate() {
-        boon_icon(sprites, *boon, (52.0 + n as f32 * 18.0, 156.0), 0.9);
-    }
-
-    const X: f32 = 149.0;
-    let kind = shelf(app.cursor);
-    let set = app.texts.set(kind.realm());
-    let have = player.set(kind.realm());
-    draw_line(X, 128.0, X + 160.0, 128.0, 1.0, EMPTY);
-    font.draw(&set.name, X, 129.0, realm_color(kind.realm()));
-    for (n, (need, text)) in [(2, &set.two), (4, &set.three)].into_iter().enumerate() {
-        let color = if have >= need { PAPER } else { FADED };
-        let line = format!("{need}: {text}");
-        font.draw(&line, X, 140.0 + n as f32 * 11.0, color);
-    }
-    let (def, text) = (app.data.loot.charm(kind), app.texts.charm(kind));
-    let Some(best) = grade(kind) else {
-        let text = format!(
-            "Um amuleto que você ainda não encontrou. Costuma vir de: {}.",
-            text.from
-        );
-        font.paragraph(&text, X, 20.0, CHARM_W, FADED);
-        hint(font, "Setas escolher   M forja   Esc fechar");
-        return;
-    };
-    charm_icon(sprites, kind, (298.0, 33.0), 2.0, WHITE);
-    font.draw(&def.name, X, 16.0, GOLD);
-    let state = if wears(kind) {
-        "em uso"
-    } else {
-        "guardado"
-    };
-    font.draw(state, X, 27.0, if wears(kind) { BREATH } else { FADED });
-    font.draw(rarity_name(best), X + 63.0, 27.0, rarity_color(best));
-    font.draw(
-        &power_text(kind, def.powers[best as usize]),
-        X,
-        41.0,
-        rarity_color(best),
-    );
-    counts(font, &player.stock(Item::Amulet(kind)), X + 9.0, 57.0, 23.0);
-    if kind == CharmKind::Luck {
-        font.draw(
-            &format!("+{} de Fortuna", best.coin_bonus()),
-            X,
-            68.0,
-            BREATH,
-        );
-    }
-    let y = font.paragraph(&text.text, X, 79.0, CHARM_W, PAPER);
-    font.paragraph(&format!("De: {}", text.from), X, y, CHARM_W, FADED);
-    let wear = if wears(kind) {
-        "Enter tirar   "
-    } else {
-        "Enter usar   "
-    };
-    hint(font, &format!("{wear}M forja   Esc sair"));
-}
-
-fn boon_icon(sprites: &Sprites, boon: Boon, (x, y): (f32, f32), scale: f32) {
+pub(crate) fn boon_icon(sprites: &Sprites, boon: Boon, (x, y): (f32, f32), scale: f32) {
     let look = Look {
         scale,
         ..Look::default()
@@ -946,7 +820,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
     }
     if bag.note.is_empty(){
         font.draw(&format!("{} marcadas   →   +{} frag.",result.copies,result.fragments),7.0,148.0,if result.copies>0 {BREATH}else{FADED});
-        font.draw("M  Armas    Tab  Amuletos",184.0,148.0,PAPER);
+        font.draw("M  Armas    Tab  Equipar",184.0,148.0,PAPER);
     }else{font.centered(&bag.note,MIDDLE,148.0,SKY);}
     hint(font,if bag.actions.is_some() {MENU_HINT}else{HINT});
     if app.screen==Screen::ConfirmPieces {
@@ -1139,34 +1013,6 @@ mod tests {
                 for row in &rows {
                     assert!(row_width(&font, row) <= max, "{}", row.text);
                 }
-            }
-        }
-    }
-
-    #[test]
-    fn what_each_charm_does_fits_on_the_screen() {
-        let font = crate::font::for_tests();
-        let root = crate::root();
-        let (data, texts) = (
-            crate::load_data(&root).unwrap(),
-            crate::load_texts(&root).unwrap(),
-        );
-        for kind in CharmKind::ALL {
-            let (def, text) = (data.loot.charm(kind), texts.charm(kind));
-            assert!(font.width(&def.name) <= 134, "{}", def.name);
-            for power in def.powers {
-                let power = power_text(kind, power);
-                assert!(font.width(&power) <= 144, "{power}");
-            }
-            let lines = font.wrap(&text.text, CHARM_W).len();
-            let from = font.wrap(&format!("De: {}", text.from), CHARM_W).len();
-            assert!(lines + from <= 4, "{kind:?}: {lines} + {from} linhas");
-        }
-        for realm in Realm::ALL {
-            let set = texts.set(realm);
-            assert!(font.width(&set.name) <= 100, "{}", set.name);
-            for line in [&set.two, &set.three] {
-                assert!(font.width(&format!("3: {line}")) <= CHARM_W, "{line}");
             }
         }
     }

@@ -33,7 +33,7 @@ pub struct Texts {
     classes: Vec<ClassText>,
     swords: Vec<SwordText>,
     charms: Vec<CharmText>,
-    /// Os conjuntos de amuletos, na ordem de `Realm::ALL`.
+    /// Os conjuntos, na ordem de `Realm::ALL`.
     sets: Vec<SetText>,
     boons: Vec<BoonText>,
     /// Ao tocar uma grade de castelo, com `GUARDA` no lugar do nome do guarda.
@@ -43,9 +43,9 @@ pub struct Texts {
 #[derive(Clone, Debug, Deserialize)]
 pub struct SetText {
     pub name: String,
-    /// O que dois e três amuletos do mesmo reino fazem.
+    /// O que duas e quatro peças do mesmo reino fazem.
     pub two: String,
-    pub three: String,
+    pub four: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

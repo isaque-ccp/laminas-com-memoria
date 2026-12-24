@@ -1,5 +1,4 @@
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::loot::CharmKind;
 
 use crate::storage;
 
@@ -42,8 +41,8 @@ pub enum Screen {
     Starter,
     Backpack, ConfirmPieces,
     Inventory,
-    /// A segunda página do inventário.
-    Charms,
+    /// O menu de equipamento, a página seguinte à mochila e às armas.
+    Outfit,
     Workshop,
     Recycle,
     Chest(laminas_core::loot::Treasure, u32),
@@ -142,7 +141,7 @@ impl Screen {
             Screen::Door(_) => DOOR_ITEMS.len(),
             Screen::Backpack=>1, Screen::ConfirmPieces=>2,
             Screen::Inventory => INVENTORY_ROWS,
-            Screen::Charms => CharmKind::ALL.len(),
+            Screen::Outfit => crate::outfit::SPOTS.len(),
             Screen::Workshop => 5,
             Screen::Recycle => 2,
             Screen::Chest(..) => 1,
@@ -171,13 +170,13 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::ClassSelect, Confirm) => Screen::Playing,
         (Screen::Playing, Inventory) => Screen::Backpack,
         (Screen::Playing, Gear) | (Screen::Backpack, Map) => Screen::Inventory,
-        (Screen::Backpack, Inventory) => Screen::Charms,
+        (Screen::Backpack, Inventory) => Screen::Outfit,
         (Screen::Backpack, Back|Pause) => Screen::Playing,
         (Screen::ConfirmPieces, Confirm|Back|Pause) => Screen::Backpack,
         (Screen::Playing, Pause) => Screen::Paused,
         (Screen::Playing, Map) => Screen::Map,
-        (Screen::Inventory, Inventory) => Screen::Charms,
-        (Screen::Charms, Map) => Screen::Workshop,
+        (Screen::Inventory, Inventory) => Screen::Outfit,
+        (Screen::Outfit, Map) => Screen::Workshop,
         (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
         (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
         (Screen::Chest(..), Confirm | Back) => Screen::Playing,
@@ -189,7 +188,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Paused, Back | Pause)
         | (Screen::Inventory, Back | Pause)
         | (Screen::Map, Back | Map | Pause | Confirm)
-        | (Screen::Charms, Back | Inventory | Pause)
+        | (Screen::Outfit, Back | Inventory | Pause)
         | (Screen::Starter, Confirm | Back)
         | (Screen::Boon(_), Confirm)
         | (Screen::Door(_), Confirm | Back)
@@ -266,7 +265,7 @@ mod tests {
         for screen in [
             Screen::Paused,
             Screen::Inventory,
-            Screen::Charms,
+            Screen::Outfit,
             Screen::Map,
             Screen::Starter,
             Screen::Dialog("oi".into()),
@@ -282,7 +281,7 @@ mod tests {
     #[test]
     fn the_same_key_walks_through_both_inventory_pages() {
         let mut screen = Screen::Playing;
-        for page in [Screen::Backpack, Screen::Charms, Screen::Playing] {
+        for page in [Screen::Backpack, Screen::Outfit, Screen::Playing] {
             screen = next(&screen, MenuAction::Inventory, &at(0, true));
             assert_eq!(screen, page);
         }
@@ -303,7 +302,7 @@ mod tests {
         for screen in [
             Screen::Paused,
             Screen::Inventory,
-            Screen::Charms,
+            Screen::Outfit,
             Screen::Map,
             Screen::Starter,
             Screen::Dialog("oi".into()),

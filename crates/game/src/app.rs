@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use laminas_core::blades::{Blade, exclusive_of};
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
-use laminas_core::lands::{Lands, Place, Realm};
-use laminas_core::loot::{CharmKind, Rarity};
+use laminas_core::lands::{Lands, Place};
+use laminas_core::loot::Rarity;
 use laminas_core::map::{Marker, TILE};
 use laminas_core::math::vec2;
 use laminas_core::player::Player;
@@ -15,8 +15,7 @@ use laminas_core::world::World;
 
 use crate::audio::Sfx;
 use crate::controls::Latch;
-use laminas_core::gear::{Gear,Slot};
-use laminas_core::workshop::Item;
+use laminas_core::gear::Gear;
 
 use crate::backpack::Backpack;
 use crate::forge;
@@ -55,17 +54,13 @@ impl Summary {
     }
 }
 
-/// O amuleto sob o cursor: os três da Forja, os três do Sangue e os três do Veneno.
-pub fn shelf(cursor: usize) -> CharmKind {
-    let mut all = Realm::ALL.into_iter().flat_map(CharmKind::of);
-    all.nth(cursor).expect("o cursor fica dentro da estante")
-}
-
 /// O jogo inteiro: telas, partida em andamento e arquivos.
 pub struct App {
     pub screen: Screen,
     pub cursor: usize,
     pub backpack: crate::backpack::Backpack,
+    /// O menu de equipamento: a lista aberta e a vista.
+    pub outfit: crate::outfit::Outfit,
     /// O que está marcado no baú de chefe aberto.
     pub chest: crate::chest::Choice,
     pub work_item: usize,
@@ -103,6 +98,7 @@ impl App {
             screen: Screen::Title,
             cursor: 0,
             backpack:Default::default(),
+            outfit: Default::default(),
             chest: Default::default(),
             work_item: 0,
             work_note: String::new(),
@@ -223,6 +219,9 @@ impl App {
         if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
             self.backpack=Default::default();
         }
+        if screen == Screen::Outfit {
+            self.outfit = Default::default();
+        }
         if matches!(screen, Screen::Chest(..)) {
             self.chest = Default::default();
         }
@@ -312,6 +311,9 @@ impl App {
         if self.screen==Screen::Backpack && self.in_backpack(action) {
             return;
         }
+        if self.screen == Screen::Outfit && self.in_outfit(action) {
+            return;
+        }
         if self.screen == Screen::Workshop
             && matches!(
                 action,
@@ -336,18 +338,6 @@ impl App {
             self.cursor = to;
             return;
         }
-        if self.screen == Screen::Charms {
-            // Três reinos, um por linha, com três amuletos cada.
-            let step = match action {
-                MenuAction::Up => rows - 3,
-                MenuAction::Down => 3,
-                MenuAction::Left => rows - 1,
-                MenuAction::Right => 1,
-                _ => return self.choose(action),
-            };
-            self.cursor = (self.cursor + step) % rows;
-            return;
-        }
         match action {
             MenuAction::Up => self.cursor = (self.cursor + rows - 1) % rows,
             MenuAction::Down => self.cursor = (self.cursor + 1) % rows,
@@ -355,6 +345,23 @@ impl App {
             MenuAction::Right if cards => self.cursor = (self.cursor + 1) % rows,
             _ => self.choose(action),
         }
+    }
+
+    /// Os comandos do menu de equipamento. Devolve `false` para os que trocam de tela.
+    fn in_outfit(&mut self, action: MenuAction) -> bool {
+        use crate::outfit::Reply;
+        let Some(session) = &mut self.session else {
+            return false;
+        };
+        match self.outfit.act(&mut self.cursor, &mut session.world, action) {
+            Reply::Pass => return false,
+            Reply::Changed => {
+                session.save_due = true;
+                self.sounds.push(Sfx::Block);
+            }
+            Reply::Done => {}
+        }
+        true
     }
 
     /// Os comandos que a mochila resolve sozinha. Devolve `false` para os que trocam de tela.
@@ -473,7 +480,6 @@ impl App {
                 self.manage(action);
                 return;
             }
-            (Screen::Charms, _) if target == Screen::Charms => self.sort_charms(action),
             (Screen::Paused, _) if target == Screen::Paused => self.adjust(action),
             (Screen::Paused, _) if target == Screen::Title => {
                 // Sem conseguir gravar, sair daqui perderia a partida.
@@ -728,33 +734,6 @@ impl App {
         }
     }
 
-    /// Comandos dos amuletos: pôr e tirar.
-    fn sort_charms(&mut self, action: MenuAction) {
-        let Some(session) = &mut self.session else {
-            return;
-        };
-        let kind = shelf(self.cursor);
-        let sound = match action {
-            MenuAction::Confirm => {
-                let world = &mut session.world;
-                let Some(id) = world.player.current(Item::Amulet(kind)) else {
-                    return;
-                };
-                let changed = if world.player.wears(id) {
-                    world.take_off(Slot::Amulet)
-                } else {
-                    world.wear(id)
-                };
-                changed.then_some(Sfx::Block)
-            }
-            _ => None,
-        };
-        if sound.is_some() {
-            self.sounds.extend(sound);
-            session.save_due = true;
-        }
-    }
-
     fn adjust(&mut self, action: MenuAction) {
         let settings = &mut self.settings;
         match (PAUSE_ITEMS[self.cursor], action) {
@@ -773,6 +752,9 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use laminas_core::gear::{Family, Slot};
+    use laminas_core::loot::CharmKind;
+    use laminas_core::workshop::Item;
 
     struct Folder(PathBuf);
 
@@ -1516,38 +1498,40 @@ mod tests {
     }
 
     #[test]
-    fn the_second_page_wears_charms() {
-        use laminas_core::loot::Charm;
-        let dir = folder("amuletos");
+    fn the_second_page_is_the_equipment() {
+        let dir = folder("equipamento");
         let mut app = open(&dir);
         start(&mut app);
         let world = &mut app.session.as_mut().unwrap().world;
-        let (kind, rarity) = (CharmKind::Shell, Rarity::Common);
-        world.collect(Charm { kind, rarity }, &mut Vec::new());
-        app.act(MenuAction::Inventory);
-        app.act(MenuAction::Inventory);
-        assert_eq!(app.screen, Screen::Charms);
-        assert_eq!(shelf(0), kind);
-        let worn = |app: &App| {
-            app.session
-                .as_ref()
-                .unwrap()
-                .world
-                .player
-                .worn(Slot::Amulet)
-                .cloned()
+        let mut add = |rarity| {
+            let gear = world.roll_gear(Item::Wear(Slot::Helm, Family::Forge), rarity);
+            let id = gear.id;
+            world.collect_gear(gear, &mut Vec::new());
+            id
         };
-        assert!(worn(&app).is_some_and(|g| g.item == Item::Amulet(kind)));
+        let (old, better) = (add(Rarity::Common), add(Rarity::Epic));
+        app.act(MenuAction::Inventory);
+        app.act(MenuAction::Inventory);
+        assert_eq!(app.screen, Screen::Outfit);
+        let worn = |app: &App| {
+            let player = &app.session.as_ref().unwrap().world.player;
+            player.worn(Slot::Helm).map(|g| g.id)
+        };
+        assert_eq!(worn(&app), Some(old));
         app.act(MenuAction::Confirm);
-        assert!(worn(&app).is_none());
         app.act(MenuAction::Confirm);
+        assert_eq!(worn(&app), Some(better));
+        app.act(MenuAction::Confirm);
+        app.act(MenuAction::Back);
+        assert_eq!(app.screen, Screen::Outfit, "Esc fecha só a lista");
+        app.act(MenuAction::Map);
+        assert_eq!(app.screen, Screen::Workshop, "a Forja continua ao alcance");
         app.act(MenuAction::Back);
         app.tick(&mut Latch::default());
 
         let mut again = open(&dir);
         again.act(MenuAction::Confirm);
-        assert_eq!(worn(&again), worn(&app));
-        assert!(worn(&again).is_some_and(|g| g.item == Item::Amulet(kind)));
+        assert_eq!(worn(&again), Some(better));
     }
 
     #[test]

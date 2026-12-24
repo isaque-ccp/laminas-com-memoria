@@ -68,8 +68,8 @@ const HURT_S: f32 = 0.25;
 const HURT_SAFE_S: f32 = 0.75;
 const HURT_PUSH: f32 = 12.0;
 /// Até onde vão, somados, a redução de dano recebido e o desconto da esquiva.
-const MAX_SHIELD: f32 = 0.5;
-const MAX_LIGHT: f32 = 0.6;
+pub const MAX_SHIELD: f32 = 0.5;
+pub const MAX_LIGHT: f32 = 0.6;
 
 /// Metade do corpo do jogador que bate nas paredes.
 pub const PLAYER_HALF: Vec2 = vec2(5.0, 4.0);
