@@ -101,11 +101,14 @@ pub enum Sheet {
     Title,
     Portraits,
     Logo,
+    /// Projéteis e efeitos das armas e skills novas.
+    #[allow(dead_code)]
+    Shots,
 }
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 74] = [
+    const FILES: [(&str, u16, u16); 75] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -180,6 +183,7 @@ impl Sheet {
         ("title.png", 640, 360),
         ("portraits.png", 192, 112),
         ("logo.png", 480, 124),
+        ("shots.png", 64, 64),
     ];
 
     fn cell(self) -> (u16, u16) {
@@ -422,14 +426,24 @@ mod tests {
     fn every_sheet_of_the_game_loads() {
         let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(images.len(), Sheet::Logo as usize + 1);
+        assert_eq!(images.len(), Sheet::Shots as usize + 1);
     }
 
     #[test]
-    fn skills_sheet_has_twenty_icons() {
+    fn skills_sheet_has_twenty_eight_icons() {
         let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
         assert!(warnings.is_empty(), "{warnings:?}");
         let skills = &images[Sheet::Skills as usize];
-        assert_eq!((skills.width, skills.height), (32 * 20, 32));
+        assert_eq!((skills.width, skills.height), (32 * 28, 32));
+    }
+
+    #[test]
+    fn extended_and_new_sheets_have_expected_sizes() {
+        let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let size = |sheet: Sheet| (images[sheet as usize].width, images[sheet as usize].height);
+        assert_eq!(size(Sheet::Swords), (80, 32 * 37));
+        assert_eq!(size(Sheet::Souls), (32 * 31, 32));
+        assert_eq!(size(Sheet::Shots), (64 * 25, 64));
     }
 }

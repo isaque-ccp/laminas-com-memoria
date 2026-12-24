@@ -1,5 +1,4 @@
-//! Que quadro de cada folha desenha o quê. Enquanto uma classe, arma ou skill nova não tem desenho,
-//! usa o de uma antiga: quando ele chegar, só a função daqui muda.
+//! Que quadro de cada folha desenha o quê.
 
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::lands::Realm;
@@ -16,9 +15,34 @@ pub fn portrait_column(class: ClassId) -> u32 {
     player_row(class)
 }
 
-/// O quadro da arma em `swords.png`. `origin` é o reino em que a peça nasceu, que as do viajante
-/// mostram na cor.
-pub fn sword_frame(id: SwordId, _origin: Option<Realm>) -> u32 {
+/// O quadro da arma em `swords.png`. Cada arma do viajante tem quatro, conforme o reino em que a peça
+/// nasceu: a do ferreiro, a da Forja, a do Sangue e a do Veneno.
+pub fn sword_frame(id: SwordId, origin: Option<Realm>) -> u32 {
+    let first = SwordId::DuasIrmas as u32;
+    let id = id as u32;
+    if id < first {
+        return id;
+    }
+    first + (id - first) * 4 + origin.map_or(0, |realm| realm as u32 + 1)
+}
+
+/// Quanto o meio do desenho fica antes do meio do quadro, em pixels do jogo. As armas curtas começam na
+/// mão, como as outras, e sobra quadro na frente delas.
+pub fn sword_lead(frame: u32) -> f32 {
+    let of = |id: SwordId| (0..4).any(|n| frame == sword_frame(id, None) + n);
+    if of(SwordId::MaosVazias) {
+        9.0
+    } else if of(SwordId::FimDeTarde) {
+        8.0
+    } else if of(SwordId::DuasIrmas) {
+        5.0
+    } else {
+        0.0
+    }
+}
+
+/// A linha da arma nas folhas de rastros, `slash.png` e `thrust.png`, que só têm as antigas.
+pub fn trail_row(id: SwordId) -> u32 {
     let stand_in = match id {
         SwordId::DuasIrmas => SwordId::Agulha,
         SwordId::FimDeTarde => SwordId::LancaDoPortao,
@@ -30,33 +54,14 @@ pub fn sword_frame(id: SwordId, _origin: Option<Realm>) -> u32 {
     stand_in as u32
 }
 
-/// A linha da arma nas folhas de rastros, `slash.png` e `thrust.png`.
-pub fn trail_row(id: SwordId) -> u32 {
-    sword_frame(id, None)
-}
-
-/// Quantas skills `skills.png` já tem, antes dos modificadores.
-const DRAWN_SKILLS: u32 = 14;
-
 /// O ícone de uma skill.
 pub fn skill_frame(id: SkillId) -> u32 {
-    let stand_in = match id {
-        SkillId::Kunai => SkillId::Risco,
-        SkillId::PassoSombrio => SkillId::PassoCortante,
-        SkillId::ChuvaDeFlechas => SkillId::Roda,
-        SkillId::TiroRecuado => SkillId::Crescente,
-        SkillId::BolaDeFogo => SkillId::LaminaRubra,
-        SkillId::PrisaoDeGelo => SkillId::Badalada,
-        SkillId::PalmaDeVento => SkillId::Desafio,
-        SkillId::CemPunhos => SkillId::MilPontos,
-        old => old,
-    };
-    stand_in as u32
+    id as u32
 }
 
 /// O ícone de um modificador. Na folha, eles vêm depois das skills.
 pub fn mod_frame(id: ModId) -> u32 {
-    DRAWN_SKILLS + id as u32
+    SkillId::ALL.len() as u32 + id as u32
 }
 
 #[cfg(test)]

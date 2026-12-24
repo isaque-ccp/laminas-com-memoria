@@ -162,6 +162,8 @@ fn show(sprites:&Sprites,(item,origin):(Item,Option<Realm>),grade:Rarity,age:u32
         Item::Amulet(k)=>(Sheet::Loot,k as u32,(x-8.0,y-8.0),turn,1.25),
     };
     let look=Look{turn:angle,scale:scale*(1.0-0.42*p),..Look::default()};
+    let lead=if sheet==Sheet::Swords {art::sword_lead(id)*look.scale} else {0.0};
+    let corner=(corner.0+angle.cos()*lead,corner.1+angle.sin()*lead);
     for (dx,dy) in [(1.0,0.0),(-1.0,0.0),(0.0,1.0),(0.0,-1.0)] {
         sprites.draw(sheet,id,(corner.0+dx,corner.1+dy),Look{white:true,tint:DARK,..look});
     }

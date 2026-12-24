@@ -14,8 +14,8 @@ const THORN: Ramp = Ramp([0x1c3524, 0x2f5a34, 0x4a8a44, 0x7fba5c, 0xc8e88a]);
 
 type DrawFn = fn() -> Sheet;
 
-/// Ordem fixa dos vinte quadros na folha `skills.png`.
-const TABLE: [(&str, DrawFn); 20] = [
+/// Ordem fixa dos vinte e oito quadros na folha `skills.png`.
+const TABLE: [(&str, DrawFn); 28] = [
     // Universais (0..8)
     ("PassoCortante", passo_cortante),
     ("Tremor", tremor),
@@ -32,7 +32,16 @@ const TABLE: [(&str, DrawFn); 20] = [
     ("Desafio", desafio),
     ("Machadada", machadada),
     ("LaminaRubra", lamina_rubra),
-    // Modificadores: forma e efeito (14..20)
+    // Classe: Assassino, Arqueiro, Mago, Monge (14..22)
+    ("Kunai", crate::class_skills::kunai),
+    ("PassoSombrio", crate::class_skills::passo_sombrio),
+    ("ChuvaDeFlechas", crate::class_skills::chuva_de_flechas),
+    ("TiroRecuado", crate::class_skills::tiro_recuado),
+    ("BolaDeFogo", crate::class_skills::bola_de_fogo),
+    ("PrisaoDeGelo", crate::class_skills::prisao_de_gelo),
+    ("PalmaDeVento", crate::class_skills::palma_de_vento),
+    ("CemPunhos", crate::class_skills::cem_punhos),
+    // Modificadores: forma e efeito (22..28)
     ("Leque", mod_leque),
     ("Retorno", mod_retorno),
     ("Pavio", mod_pavio),
@@ -1082,6 +1091,14 @@ mod tests {
                 "Desafio",
                 "Machadada",
                 "LaminaRubra",
+                "Kunai",
+                "PassoSombrio",
+                "ChuvaDeFlechas",
+                "TiroRecuado",
+                "BolaDeFogo",
+                "PrisaoDeGelo",
+                "PalmaDeVento",
+                "CemPunhos",
                 "Leque",
                 "Retorno",
                 "Pavio",
@@ -1095,7 +1112,7 @@ mod tests {
     #[test]
     fn every_icon_is_drawn_and_none_repeats() {
         let count = TABLE.len();
-        assert_eq!(count, 20);
+        assert_eq!(count, 28);
         let sheet = skills();
         assert_eq!((sheet.w, sheet.h), (CELL * count, CELL));
 
@@ -1151,13 +1168,13 @@ mod tests {
                 .map(|k| sheet.get((idx * CELL + k % CELL) as i32, (k / CELL) as i32)[3] > 0)
                 .collect()
         };
-        let first_mod = mask(14);
+        let first_mod = mask(22);
         assert!(
             first_mod.iter().filter(|&&b| b).count() >= 120,
             "primeiro modificador está vazio"
         );
         // Todos os 6 modificadores dividem a mesma moldura de gema.
-        for (idx, (name, _)) in TABLE.iter().enumerate().skip(15) {
+        for (idx, (name, _)) in TABLE.iter().enumerate().skip(23) {
             let cur = mask(idx);
             let shared = first_mod
                 .iter()

@@ -631,11 +631,14 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
 /// Uma espada na diagonal, com o centro em (`x`, `y`).
 pub fn sword_icon(sprites: &Sprites, id: u32, x: f32, y: f32, scale: f32) {
     // O desenho começa na ponta do cabo; o meio da espada fica um pouco à frente do quadro.
+    let turn = -std::f32::consts::FRAC_PI_4;
     let look = Look {
-        turn: -std::f32::consts::FRAC_PI_4,
+        turn,
         scale,
         ..Look::default()
     };
+    let lead = art::sword_lead(id) * scale;
+    let (x, y) = (x + turn.cos() * lead, y + turn.sin() * lead);
     sprites.draw(Sheet::Swords, id, (x - 20.0, y - 8.0), look);
 }
 

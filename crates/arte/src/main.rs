@@ -1,22 +1,29 @@
 //! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
+mod arms;
 mod bog;
 mod busts;
 mod castles;
+mod class_skills;
 mod crimson;
 mod farewell;
 mod figure;
 mod foes;
 mod font;
 mod gleam;
+mod hands;
 mod heroes;
 mod ink;
 mod land;
 mod logo;
 mod loot;
+mod marks;
 mod pins;
+#[cfg(test)]
+mod preserve;
 mod scenes;
 mod serpent;
+mod shots;
 mod skills;
 mod souls;
 mod sounds;

@@ -280,6 +280,7 @@ pub fn souls() -> Sheet {
         let empty = dimmed(&full);
         frames.extend([full, empty]);
     }
+    frames.extend(crate::marks::all());
     Sheet::grid(&frames, frames.len())
 }
 

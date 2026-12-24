@@ -1328,7 +1328,7 @@ pub(crate) fn lord(s: &Lord) -> Sheet {
 /// Uma espada por linha, na ordem dos dados do jogo, apontando para a direita. A mão fica em
 /// (16, 16) em quadros de 80×32.
 pub fn swords() -> Sheet {
-    let frames = [
+    let mut frames = vec![
         katana(38.0, RED, STEEL, GOLD),
         great(LEATHER, STEEL, IRON, GOLD),
         rapier(GOLD, RED, STEEL),
@@ -1355,6 +1355,7 @@ pub fn swords() -> Sheet {
         jaw(MOSS, FANG, VIOLET),
         lance(VIOLET, FANG, MOSS, Head::Tail),
     ];
+    frames.extend(crate::arms::all());
     Sheet::grid(&frames, 1)
 }
 
