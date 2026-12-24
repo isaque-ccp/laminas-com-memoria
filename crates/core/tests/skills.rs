@@ -359,7 +359,7 @@ fn roda_hits_all_around() {
         dummy(&mut w, vec2(x, y));
     }
     let cuts = hits(&tap(&mut w, SKILL, 45));
-    assert_eq!(cuts, [14; 4]);
+    assert_eq!(cuts, [18; 4]);
     for e in &w.enemies[..4] {
         assert!((e.pos - w.player.pos).length() > 35.);
     }
@@ -439,7 +439,7 @@ fn a_shot_keeps_the_damage_of_the_weapon_that_launched_it() {
     assert_eq!(w.waves.len(), 1);
     let events = tap(&mut w, SWAP, 50);
     assert_eq!(w.player.sword(), Some(SwordId::Presa));
-    assert_eq!(hits(&events), [25]);
+    assert_eq!(hits(&events), [36]);
 }
 
 #[test]

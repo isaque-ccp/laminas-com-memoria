@@ -232,12 +232,12 @@ A outra skill da sua classe chega no nível 4. As das outras classes se aprendem
 
 | Modificador | O que dá | O que cobra | Serve em |
 |---|---|---|---|
-| Leque | Três disparos abertos | 75% do dano, dois terços do alcance, um acerto por inimigo | Risco, Lâmina Rubra, Crescente |
-| Retorno | O disparo volta para você | 55% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
+| Leque | Três disparos abertos | 75% do dano, dois terços do alcance, um acerto por inimigo em cada passagem | Risco, Lâmina Rubra, Crescente |
+| Retorno | O disparo volta para você | 50% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
 | Pavio | Fica armada no chão e sai com 30% mais dano quando você solta um pesado, ou em 3 segundos | Você precisa atrair os inimigos; só uma por vez | Roda, Badalada, Desafio, Machadada |
-| Brasa | Queima por 2,5 segundos, somando 50% do dano | 30% menos dano direto | Todas |
-| Peçonha | Duas doses de veneno por inimigo | 30% menos dano direto | Todas |
-| Sangria | Faz sangrar | 5% da vida, sem nunca matar você | Todas |
+| Brasa | Queima por 2,5 segundos, somando 40% do dano | 30% menos dano direto | Todas |
+| Peçonha | Envenena por 5 segundos, somando 45% do dano. O pesado da Presa faz tudo agir de uma vez | 30% menos dano direto | Todas |
+| Sangria | Faz sangrar por 3 segundos, somando 20% do dano | 5% da vida, sem nunca matar você | Todas |
 
 Você ganha mais um, à sua escolha, no primeiro baú de covil da Floresta, do Jardim Carmesim e do Pântano, e ao vencer Bragar e Akane.
 

@@ -22,14 +22,15 @@ fn combine(skill: SkillId, form: ModId, effect: ModId) -> World {
 }
 
 fn fire_damage(events: &[Event]) -> i32 {
+    lingering(events, Echo::Ember)
+}
+
+/// Quanto um efeito tirou depois do golpe.
+fn lingering(events: &[Event], kind: Echo) -> i32 {
     events
         .iter()
         .filter_map(|event| match event {
-            Event::Echo {
-                echo: Echo::Ember,
-                amount,
-                ..
-            } => Some(amount),
+            Event::Echo { echo, amount, .. } if *echo == kind => Some(amount),
             _ => None,
         })
         .sum()
@@ -45,11 +46,12 @@ fn leque_sends_three_and_hits_each_foe_once() {
     let mut events = tap(&mut w, SKILL, 8);
     assert_eq!(w.waves.len(), 3);
     events.extend(run(&mut w, NONE, 60));
-    assert_eq!(hits(&events), [19; 4]);
+    assert_eq!(hits(&events), [27; 4]);
     assert_eq!(w.enemies[4].hp, 100_000.);
     let mut w = with_modifier(Crescente, Leque);
     dummy(&mut w, vec2(15., 0.));
-    assert_eq!(hits(&tap(&mut w, SKILL, 90)), [11]);
+    // Uma vez por passagem: a lua acerta na ida e na volta.
+    assert_eq!(hits(&tap(&mut w, SKILL, 90)), [11, 11]);
 }
 
 #[test]
@@ -62,7 +64,7 @@ fn retorno_comes_back_to_the_hand() {
     assert_eq!(w.waves.len(), 1);
     assert_eq!(w.waves[0].pos.x, 145.);
     events.extend(run(&mut w, NONE, 50));
-    assert_eq!(hits(&events), [14, 14]);
+    assert_eq!(hits(&events), [18, 18]);
     assert!(w.waves.is_empty());
 
     w = with_modifier(Risco, Retorno);
@@ -70,7 +72,7 @@ fn retorno_comes_back_to_the_hand() {
     dummy(&mut w, vec2(52., 32.));
     assert!(hits(&tap(&mut w, SKILL, 27)).is_empty());
     w.player.pos.y += 64.;
-    assert_eq!(hits(&run(&mut w, NONE, 50)), [14]);
+    assert_eq!(hits(&run(&mut w, NONE, 50)), [18]);
     assert!(w.waves.is_empty());
 }
 
@@ -97,10 +99,10 @@ fn pavio_waits_for_a_heavy_or_three_seconds() {
     w.player.pos.x += 90.;
     let mut timed = w.clone();
     assert!(hits(&run(&mut timed, NONE, 179)).is_empty());
-    assert_eq!(hits(&timed.step(&NONE)), [18]);
+    assert_eq!(hits(&timed.step(&NONE)), [23]);
     assert!(hits(&run(&mut w, NONE, 20)).is_empty());
     assert!(hits(&run(&mut w, HEAVY, 10)).is_empty());
-    assert_eq!(hits(&w.step(&NONE)), [18]);
+    assert_eq!(hits(&w.step(&NONE)), [23]);
     assert!(matches!(&w.player.action, Action::Attack(a) if a.mv == Move::Heavy));
 }
 
@@ -113,65 +115,68 @@ fn only_one_pavio_at_a_time() {
     w.player.pos.x += 80.;
     dummy(&mut w, vec2(0., -18.));
     events.extend(tap(&mut w, SKILL, 200));
-    assert_eq!(hits(&events), [18]);
+    assert_eq!(hits(&events), [23]);
     assert_eq!(w.enemies[0].hp, 100_000.);
-    assert_eq!(w.enemies[1].hp, 99_982.);
+    assert_eq!(w.enemies[1].hp, 99_977.);
 }
 
 #[test]
-fn brasa_burns_for_half() {
-    let mut w = with_modifier(Roda, Brasa);
-    dummy(&mut w, vec2(16., 0.));
-    assert_eq!(hits(&tap(&mut w, SKILL, 7)), [10]);
-    assert_eq!(w.enemies[0].burning, 149);
-    assert_eq!(fire_damage(&run(&mut w, NONE, 149)), 7);
-    assert_eq!(w.enemies[0].burning, 0);
-
-    let mut w = with_modifier(MilPontos, Brasa);
-    w.player.class = ClassId::Knight;
-    dummy(&mut w, vec2(16., 0.));
-    let events = tap(&mut w, SKILL, 220);
-    assert_eq!(hits(&events), [4; 8]);
-    // Metade de oito estocadas de 5.
-    assert_eq!(fire_damage(&events), 20);
-}
-
-#[test]
-fn peconha_leaves_two_doses_once_per_use() {
-    for skill in [MilPontos, Crescente, Risco] {
-        let mut w = with_modifier(skill, Peconha);
-        w.player.charges = 2;
-        dummy(&mut w, vec2(15., 0.));
-        dummy(&mut w, vec2(29., 0.));
-        for doses in [2, 4] {
-            let events = tap(&mut w, SKILL, 80);
-            assert!(hits(&events).len() >= if skill == MilPontos { 8 } else { 2 });
-            for enemy in &mut w.enemies {
-                assert_eq!(enemy.doses, doses, "{skill:?}");
-                enemy.pos = w.player.pos + vec2(12. * enemy.id as f32 + 6., 0.);
-            }
+fn effects_add_their_share_of_the_skill() {
+    // Roda 18 e Mil Pontos 8 × 5, com a Vento Raso: o efeito é uma parte disso.
+    for (effect, echo, direct, share, steps) in [
+        (Brasa, Echo::Ember, 0.7, 0.40, 160),
+        (Peconha, Echo::Venom, 0.7, 0.45, 310),
+        (Sangria, Echo::Blood, 1.0, 0.20, 190),
+    ] {
+        for (skill, whole, count) in [(Roda, 18., 1), (MilPontos, 40., 8)] {
+            let mut w = with_modifier(skill, effect);
+            w.player.class = ClassId::Knight;
+            dummy(&mut w, vec2(16., 0.));
+            let mut events = tap(&mut w, SKILL, 45);
+            assert!(w.enemies[0].suffers(effect), "{effect:?}");
+            events.extend(run(&mut w, NONE, steps));
+            assert!(!w.enemies[0].suffers(effect), "{effect:?} acaba");
+            let cuts = hits(&events);
+            assert_eq!(cuts.len(), count);
+            let sum = cuts.iter().sum::<i32>() as f32;
+            assert!((sum - whole * direct).abs() <= count as f32 / 2., "{skill:?} {effect:?}: {sum}");
+            let after = lingering(&events, echo) as f32;
+            assert!((after - whole * share).abs() <= 1., "{skill:?} {effect:?}: {after}");
         }
     }
 }
 
 #[test]
-fn sangria_bleeds_and_costs_five_percent() {
+fn an_effect_survives_the_weapon_and_another_use() {
+    // O fogo da arma da Forja não apaga o da Brasa, e um uso novo soma ao que faltava.
+    let mut w = with_modifier(Risco, Brasa);
+    w.player.equipped[0] = Some(SwordId::FioDaForja);
+    w.player.charges = 2;
+    dummy(&mut w, vec2(18., 0.));
+    let mut events = tap(&mut w, SKILL, 45);
+    events.extend(tap(&mut w, LIGHT, 20));
+    assert!(w.enemies[0].suffers(Brasa));
+    events.extend(tap(&mut w, SKILL, 200));
+    let cuts = hits(&events);
+    let burnt = fire_damage(&events);
+    let plain = {
+        let mut w = arena(SwordId::FioDaForja);
+        dummy(&mut w, vec2(18., 0.));
+        fire_damage(&tap(&mut w, LIGHT, 200))
+    };
+    let whole = (cuts[0] + cuts[2]) as f32 / 0.7 * 0.40;
+    assert!(burnt as f32 >= whole + plain as f32 - 3., "{burnt}: {whole} + {plain}");
+}
+
+#[test]
+fn sangria_costs_five_percent() {
     let mut w = with_modifier(MilPontos, Sangria);
     w.player.hp = 50.;
     dummy(&mut w, vec2(16., 0.));
     w.step(&SKILL);
     assert_eq!(w.player.hp, 50.);
-    let events = run(&mut w, NONE, 60);
-    assert_eq!(hits(&events).len(), 8);
+    assert_eq!(hits(&run(&mut w, NONE, 60)).len(), 8);
     assert_eq!(w.player.hp, 45.);
-    assert!(w.enemies[0].bleeding());
-    assert!(events.iter().any(|e| matches!(
-        e,
-        Event::Echo {
-            echo: Echo::Blood,
-            ..
-        }
-    )));
 }
 
 #[test]
@@ -180,14 +185,14 @@ fn form_and_effect_work_together() {
     dummy(&mut w, vec2(54., 0.));
     w.step(&SKILL);
     assert!(w.unfit(Retorno) && w.unfit(Peconha));
-    assert_eq!(hits(&run(&mut w, NONE, 70)), [10, 10]);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert_eq!(hits(&run(&mut w, NONE, 70)), [13, 13]);
+    assert!(w.enemies[0].suffers(Peconha));
 
     let mut w = combine(Risco, Leque, Brasa);
     dummy(&mut w, vec2(14., 0.));
     let events = tap(&mut w, SKILL, 180);
-    assert_eq!(hits(&events), [13]);
-    assert_eq!(fire_damage(&events), 10);
+    assert_eq!(hits(&events), [19]);
+    assert_eq!(fire_damage(&events), 11);
 }
 
 #[test]
@@ -206,9 +211,9 @@ fn a_pavio_never_fires_twice() {
     events.extend(run(&mut w, NONE, 16));
     assert_eq!(w.player.action, Action::Free);
     events.extend(tap(&mut w, HEAVY, 60));
-    assert!(w.enemies[0].bleeding());
+    assert!(w.enemies[0].suffers(Sangria));
     events.extend(tap(&mut w, HEAVY, 220));
-    assert_eq!(hits(&events), [18]);
+    assert_eq!(hits(&events), [23]);
     assert_eq!(w.player.charge_hits, 0);
 }
 
@@ -285,12 +290,11 @@ fn every_allowed_pair_changes_the_hit() {
             assert!(!cuts.is_empty(), "{skill:?} {modifier:?}");
             let enemy = &w.enemies[0];
             let changed = match modifier {
-                Leque => shots == 3 && cuts.len() == 1,
+                Leque => shots == 3 && cuts.len() == if skill == Crescente { 2 } else { 1 },
                 Retorno => shots == 1 && cuts.len() == 2,
                 Pavio => fired && cuts.len() == 1,
-                Brasa => enemy.burning > 0,
-                Peconha => enemy.doses >= 2,
-                Sangria => enemy.bleeding() && lowest_hp <= 95.,
+                Brasa | Peconha => enemy.suffers(modifier),
+                Sangria => enemy.suffers(modifier) && lowest_hp <= 95.,
             };
             assert!(changed, "{skill:?} {modifier:?}");
         }
@@ -308,49 +312,49 @@ fn thorns_links_smashes_and_shards_keep_the_use_that_made_them() {
     w.enemies[0].state = laminas_core::enemy::EnemyState::Windup { left: 1 };
     w.step(&NONE);
     assert_eq!(hits(&w.step(&NONE)).len(), 1);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert!(w.enemies[0].suffers(Peconha));
 
     let mut w = with_modifier(PassoCortante, Peconha);
     dummy(&mut w, vec2(34., 0.));
     assert_eq!(hits(&run(&mut w, SKILL, 80)).len(), 3);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert!(w.enemies[0].suffers(Peconha));
 
     let mut w = with_modifier(Investida, Peconha);
     w.player.class = ClassId::Knight;
     w.player.pos = vec2(240., 88.);
     dummy(&mut w, vec2(30., 0.));
     assert_eq!(hits(&tap(&mut w, SKILL, 40)), [14, 11]);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert!(w.enemies[0].suffers(Peconha));
 
     let mut w = with_modifier(Tremor, Peconha);
     w.player.charges = 2;
     dummy(&mut w, vec2(24., 0.));
     tap(&mut w, SKILL, 45);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert!(w.enemies[0].suffers(Peconha));
     w.enemies[0].pos = w.player.pos + vec2(65., 0.);
     dummy(&mut w, vec2(96., 0.));
     assert!(w.unfit(Peconha));
     assert!(hits(&tap(&mut w, SKILL, 60)).len() >= 2);
-    assert_eq!((w.enemies[0].doses, w.enemies[1].doses), (2, 2));
+    assert!(w.enemies.iter().all(|e| e.suffers(Peconha)));
 }
 
 #[test]
-fn presa_can_burst_the_two_doses_even_after_a_swap() {
+fn presa_can_burst_the_venom_even_after_a_swap() {
     let mut w = with_modifier(Risco, Peconha);
     w.player.equipped[1] = Some(SwordId::Presa);
     dummy(&mut w, vec2(74., 0.));
     tap(&mut w, SKILL, 9);
     assert!(w.unfit(Peconha));
-    assert_eq!(hits(&tap(&mut w, SWAP, 45)), [18]);
-    assert_eq!(w.enemies[0].doses, 2);
+    assert_eq!(hits(&tap(&mut w, SWAP, 45)), [25]);
+    assert!(w.enemies[0].suffers(Peconha));
     w.enemies[0].pos = w.player.pos + vec2(14., 0.);
     let events = tap(&mut w, HEAVY, 50);
     assert!(
         events
             .iter()
-            .any(|e| matches!(e, Event::VenomBurst { doses: 2, .. }))
+            .any(|e| matches!(e, Event::VenomBurst { doses: 1, .. }))
     );
-    assert_eq!(w.enemies[0].doses, 0);
+    assert!(!w.enemies[0].suffers(Peconha));
 }
 
 #[test]
@@ -448,35 +452,6 @@ fn a_new_fuse_replaces_one_due_on_the_same_step() {
     assert_ne!(old.pos, new.pos);
     assert!(events.contains(&Event::FuseArmed(new)));
     assert!(run(&mut w, NONE, 180).contains(&Event::FuseFired(new)));
-}
-
-#[test]
-fn modifier_pulses_follow_the_speed_of_the_casting_sword() {
-    for (modifier, echo, amount) in [(Peconha, Echo::Venom, 2), (Sangria, Echo::Blood, 4)] {
-        for sword in [SwordId::Agulha, SwordId::QuebraMuro, SwordId::VentoRaso] {
-            let mut w = with_modifier(Risco, modifier);
-            w.player.equipped[0] = Some(sword);
-            dummy(&mut w, vec2(42., 0.));
-            let events = tap(&mut w, SKILL, 60);
-            let first = events.iter().find_map(|e| match e {
-                Event::Echo {
-                    echo: kind, amount, ..
-                } if *kind == echo => Some(*amount),
-                _ => None,
-            });
-            assert_eq!(first, Some(amount), "{modifier:?} {sword:?}");
-        }
-    }
-}
-
-#[test]
-fn overlapping_returns_do_not_forget_earlier_doses() {
-    let mut w = combine(Risco, Retorno, Peconha);
-    w.player.charges = 2;
-    dummy(&mut w, vec2(18., 0.));
-    let events = run(&mut w, SKILL, 90);
-    assert_eq!(hits(&events).len(), 4);
-    assert_eq!(w.enemies[0].doses, 4);
 }
 
 #[test]

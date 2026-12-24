@@ -2,6 +2,7 @@ use crate::blood::Burst;
 use crate::combat::{PostureHit, Push};
 use crate::data::{EnemyDef, EnemyKind, SwordId, TrickDef};
 use crate::map::Map;
+use crate::modifier::ModId;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
 use crate::soul::MAX_ROSES;
@@ -558,7 +559,11 @@ impl Enemy {
         let phase = self.burning % BURN_EVERY;
         self.burning = ticks(BURN_S) + phase;
         self.burn = (damage.max(1), sword);
-        self.marks.embers = None;
+    }
+
+    /// Se um modificador de efeito ainda age neste inimigo.
+    pub fn suffers(&self, effect: ModId) -> bool {
+        self.marks.suffers(effect)
     }
 
     /// O tempo do fogo. Devolve o pulso deste passo.
@@ -567,14 +572,7 @@ impl Enemy {
             return None;
         }
         self.burning -= 1;
-        if !self.burning.is_multiple_of(BURN_EVERY) {
-            return None;
-        }
-        if let Some(fire) = &mut self.marks.embers {
-            let amount = fire.pulse(self.burning / BURN_EVERY + 1);
-            return (amount > 0).then_some((amount, self.burn.1));
-        }
-        Some(self.burn)
+        self.burning.is_multiple_of(BURN_EVERY).then_some(self.burn)
     }
 
     /// O tempo do veneno. Devolve o pulso deste passo.

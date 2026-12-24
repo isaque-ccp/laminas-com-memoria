@@ -74,14 +74,14 @@ fn badalada_breaks_posture_in_a_cone() {
         .count();
     assert_eq!(broken, 2);
 
-    // Tira cerca de 60 pontos de postura e dá menos dano que o Tremor.
+    // Tira cerca de 70 pontos de postura e dá menos dano que o Tremor.
     let mut w = with_skill(Badalada);
     let idx = dummy(&mut w, vec2(30.0, 0.0));
     w.enemies[idx].posture = 100.0;
     let badalada_dmg = hits(&tap(&mut w, SKILL, 50))[0];
     assert!(
-        (w.enemies[idx].posture - 40.0).abs() < 0.01,
-        "esperava 60 de postura, sobrou {}",
+        (w.enemies[idx].posture - 30.0).abs() < 0.01,
+        "esperava 70 de postura, sobrou {}",
         w.enemies[idx].posture
     );
 

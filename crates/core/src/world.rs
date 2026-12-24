@@ -994,7 +994,7 @@ impl World {
             landed.push((enemy.id, amount));
             let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
             match sword.id.realm() {
-                Some(Realm::Forge) if blow.mods.effect() != Some(ModId::Brasa) => {
+                Some(Realm::Forge) => {
                     enemy.ignite(pulse(BURN_POWER / sword.light_s), sword.id);
                 }
                 // A Presa cuida das doses dela logo abaixo.
@@ -1007,14 +1007,17 @@ impl World {
             if sword.id == SwordId::Presa {
                 let burst = blow.offshoot(DOSE_BURST, 0.0, 0.0, dir).amount();
                 match enemy.doses {
-                    0 if blow.heavy => {}
+                    0 if blow.heavy && !enemy.suffers(ModId::Peconha) => {}
                     _ if blow.heavy => {
+                        // O veneno da Peçonha age junto.
+                        let rest = enemy.marks.burst_venom();
                         let doses = enemy.drain_doses();
+                        let shown = doses.max(u8::from(rest > 0));
                         let pos = touch.at;
-                        events.push(Event::VenomBurst { pos, doses });
+                        events.push(Event::VenomBurst { pos, doses: shown });
                         wound(
                             enemy,
-                            (burst * i32::from(doses), sword.id),
+                            (burst * i32::from(doses) + rest, sword.id),
                             Echo::Venom,
                             events,
                         );
@@ -1392,6 +1395,9 @@ impl World {
             }
             if let Some(pulse) = enemy.smoulder() {
                 wound(enemy, pulse, Echo::Ember, events);
+            }
+            for (pulse, echo) in enemy.marks.pulse() {
+                wound(enemy, pulse, echo, events);
             }
         }
     }

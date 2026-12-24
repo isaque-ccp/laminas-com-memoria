@@ -20,7 +20,6 @@ const SCALES: f32 = 0.5;
 #[derive(Clone, Debug)]
 pub(crate) struct Blow {
     pub sword: SwordId,
-    pub light_s: f32,
     pub damage: DamageInput,
     pub posture: PostureHit,
     pub heavy: bool,
@@ -96,7 +95,6 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
     let weight = player.affix_of(sword.id, AffixKind::Weight);
     Blow {
         sword: sword.id,
-        light_s: sword.light_s,
         damage: DamageInput {
             base: sword.base,
             mv: attack.power(),

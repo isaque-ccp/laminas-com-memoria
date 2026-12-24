@@ -90,15 +90,15 @@ pode estar em duas skills. São permanentes: trocar não gasta nada.
 
 | Modificador | Tipo | O que faz | Preço | Aceita |
 |---|---|---|---|---|
-| Leque | forma | Três disparos abertos | 75% do dano, dois terços do alcance; cada inimigo só leva um | Risco, Lâmina Rubra, Crescente |
-| Retorno | forma | Vai e volta para onde você estiver | 55% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
+| Leque | forma | Três disparos abertos | 75% do dano, dois terços do alcance; cada inimigo só leva um por passagem | Risco, Lâmina Rubra, Crescente |
+| Retorno | forma | Vai e volta para onde você estiver | 50% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
 | Pavio | forma | Fica armada no chão, com contorno, e sai quando você solta um pesado ou depois de 3 segundos. Dá 30% a mais de dano | Você precisa atrair o inimigo; só uma por vez | Roda, Badalada, Desafio, Machadada |
-| Brasa | efeito | Queima por 2,5 segundos, somando 50% do dano | 30% menos dano direto | todas |
-| Peçonha | efeito | Duas doses de veneno por inimigo e por uso | 30% menos dano direto | todas |
-| Sangria | efeito | Faz sangrar | Custa 5% da vida, sem nunca matar | todas |
+| Brasa | efeito | Queima por 2,5 segundos, somando 40% do dano | 30% menos dano direto | todas |
+| Peçonha | efeito | Envenena por 5 segundos, somando 45% do dano | 30% menos dano direto | todas |
+| Sangria | efeito | Faz sangrar por 3 segundos, somando 20% do dano | Custa 5% da vida, sem nunca matar | todas |
 
-Na Machadada com Pavio, o salto acontece e a queda deixa a marca armada. Fogo, veneno e sangramento são os que já existem no
-jogo, com os mesmos limites de acúmulo. O custo de vida não interrompe, não aciona efeitos de "levar golpe" e se soma ao da
+Na Machadada com Pavio, o salto acontece e a queda deixa a marca armada. Fogo, veneno e sangue dos
+modificadores são uma parte do dano da skill e não se misturam com os da arma; um uso novo soma ao que faltava. O custo de vida não interrompe, não aciona efeitos de "levar golpe" e se soma ao da
 Lâmina Rubra. Os números são **(proposta)** e mudam no teste de equilíbrio.
 
 **Como se ganham:** o primeiro vem na criação do personagem, junto com a primeira skill, entre os que ela aceita (escolha do
@@ -183,8 +183,9 @@ aceita, cada um com uma frase do que muda. Dá para voltar atrás até confirmar
 - As oito universais mantêm a força de hoje. Cada skill nova tem uma função e precisa chegar a 70% da melhor daquela função:
   Risco e Lâmina Rubra em fila (três inimigos em linha), Roda e Machadada em grupo (quatro em volta), Badalada e Desafio em
   postura (tempo até quebrar a de um guarda).
-- O robô de testes termina o jogo com cada classe usando pelo menos quatro montagens diferentes, e as lutas contra os três
-  chefes ficam a até 15% da duração de hoje com equipamento igual.
+- O robô de testes termina o jogo com cada classe usando pelo menos quatro montagens diferentes. As lutas contra os três
+  chefes duram entre 0,85 da técnica mais rápida e 1,15 da mais lenta que já existiam. *(Mudou na construção: as técnicas de
+  hoje já variam de 0,55 a 1,25 entre si, então comparar com uma só não dizia nada.)*
 
 ## Prova de variedade
 

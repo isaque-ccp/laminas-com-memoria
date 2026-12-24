@@ -56,8 +56,12 @@ pub const RISCO_RADIUS: f32 = 4.0;
 pub const RISCO_SPEED: f32 = 5.0;
 pub const BADALADA_RADIUS: f32 = 46.0;
 pub const BADALADA_COS: f32 = 0.5;
-/// A postura que o Tremor e a Badalada tiram.
+/// A postura que o Tremor tira.
 const SHAKE_POSTURE: f32 = 60.0;
+/// A Badalada e o Desafio quebram um guarda de castelo quase tão depressa quanto a melhor de antes,
+/// os Mil Pontos com um montante.
+const BADALADA_POSTURE: f32 = 70.0;
+const DESAFIO_POSTURE: f32 = 65.0;
 pub const DESAFIO_PULL_RADIUS: f32 = 80.0;
 pub const DESAFIO_SPOT: f32 = 18.0;
 pub const DESAFIO_RADIUS: f32 = 34.0;
@@ -165,9 +169,14 @@ impl SkillId {
             SkillId::Crescente | SkillId::SerpenteViva => ticks(0.45),
             SkillId::Roseira => ticks(THORNS_S),
             SkillId::Investida | SkillId::MareRubra => ticks(0.50),
-            Self::Roda | Self::Risco => ticks(0.40),
+            Self::Roda => ticks(0.40),
+            // Curto, ele vencia os chefes bem mais que qualquer técnica de antes.
+            Self::Risco => ticks(0.75),
             Self::Machadada => ticks(0.55),
-            Self::Badalada | Self::Desafio | Self::LaminaRubra => ticks(0.50),
+            Self::Badalada | Self::Desafio => ticks(0.50),
+            // Um corte pesado, no tempo do pesado de um montante. Mais curto, o Berserker com Sangria
+            // terminava a Akane depressa demais.
+            Self::LaminaRubra => ticks(0.90),
         }
     }
 
@@ -177,6 +186,8 @@ impl SkillId {
             SkillId::MilPontos => (STAB_WINDUP, STAB_WINDUP + STABS * STAB_EVERY),
             // A Machadada salta na preparação e cai no primeiro passo do corte.
             SkillId::Machadada => (ticks(0.25), ticks(0.37)),
+            // O corte sai depressa, mas a recuperação é longa.
+            SkillId::Risco => (ticks(0.12), ticks(0.24)),
             _ => (
                 (self.total() as f32 * 0.3) as u32,
                 (self.total() as f32 * 0.6) as u32,
@@ -224,7 +235,9 @@ impl SkillId {
 
     pub(crate) fn posture(self, sword: &SwordDef) -> PostureHit {
         PostureHit::Points(match self {
-            SkillId::Tremor | SkillId::Badalada => SHAKE_POSTURE,
+            SkillId::Tremor => SHAKE_POSTURE,
+            SkillId::Badalada => BADALADA_POSTURE,
+            SkillId::Desafio => DESAFIO_POSTURE,
             SkillId::MilPontos => sword.posture,
             _ => sword.posture * 2.0,
         })

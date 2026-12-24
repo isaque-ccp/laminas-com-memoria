@@ -239,6 +239,7 @@ impl World {
                     || wave.blow.mods.form() == Some(ModId::Retorno);
                 if turns && (wall || wave.left <= 0.0) {
                     wave.returning = true;
+                    wave.blow.mods.turn_back();
                     if let WaveKind::Crescent { back } = &mut wave.kind {
                         *back = true;
                     }

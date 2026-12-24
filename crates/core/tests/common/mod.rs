@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+pub mod plans;
+
 use laminas_core::blades::Blade;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};

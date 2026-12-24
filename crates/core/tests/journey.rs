@@ -6,6 +6,7 @@ mod common;
 use std::cell::Cell;
 use std::collections::VecDeque;
 
+use common::plans::{PLANS, Plan};
 use common::*;
 use laminas_core::workshop::Item;
 use laminas_core::boss::{Boss, BossMove};
@@ -18,7 +19,8 @@ use laminas_core::lands::Place;
 use laminas_core::loot::{Drop, Prize};
 use laminas_core::map::{Map, Marker, TILE, tile_of};
 use laminas_core::math::{Vec2, vec2};
-use laminas_core::modifier::ModId;
+use laminas_core::loadout::LESSON_COST;
+use laminas_core::modifier::{ModId, ModKind};
 use laminas_core::player::Action;
 use laminas_core::progress::{MAX_LEVEL, Stat};
 use laminas_core::save::{from_text, to_text};
@@ -114,7 +116,53 @@ fn looks_away(w: &World, distracted: bool) -> bool {
     distracted && (w.steps / 90).is_multiple_of(3)
 }
 
-fn train(w: &mut World) {
+/// Monta a build pedida à medida que o jogo deixa: as skills quando as aprende e os
+/// modificadores na ordem dela.
+fn follow(w: &mut World, plan: &Plan) {
+    let open = w.player.open_slots();
+    for (slot, skill) in plan.skills.into_iter().enumerate().take(open) {
+        if w.player.loadout.slots[slot] == Some(skill) {
+            continue;
+        }
+        let lesson = skill.class().is_some_and(|c| c != plan.class) && w.flags.bragar;
+        if lesson && !w.player.knows(skill) {
+            // A Forja abre de qualquer lugar, e as sobras pagam a aula.
+            if w.player.workshop.fragments < LESSON_COST {
+                w.player.recycle();
+            }
+            w.learn(skill);
+        }
+        if w.player.knows(skill) {
+            assert!(w.player.put_skill(slot, Some(skill)));
+        }
+    }
+    while w.owed_mods() > 0 {
+        let mut wanted = plan.mods.into_iter().map(|(id, _)| id);
+        let owned = &w.player.loadout.mods;
+        let id = wanted.find(|id| !owned.contains(id)).unwrap();
+        assert!(w.choose_mod(id));
+    }
+    for (id, slot) in plan.mods {
+        let fits = w.player.loadout.fits;
+        let on = fits.iter().any(|f| [f.form, f.effect].contains(&Some(id)));
+        if on || !w.player.loadout.mods.contains(&id) || slot >= w.player.open_slots() {
+            continue;
+        }
+        let taken = match id.kind() {
+            ModKind::Form => fits[slot].form,
+            ModKind::Effect => fits[slot].effect,
+        };
+        let two = slot == 0 && w.flags.bragar;
+        if taken.is_none() && (two || fits[slot] == Default::default()) {
+            w.fit(slot, id);
+        }
+    }
+}
+
+fn train(w: &mut World, plan: Option<&Plan>) {
+    if let Some(plan) = plan {
+        return follow(w, plan);
+    }
     let p = &mut w.player;
     if p.open_slots() >= 2 && p.loadout.slots[1].is_none() {
         assert!(p.put_skill(1, Some(SkillId::of_class(p.class)[1])));
@@ -327,10 +375,18 @@ fn wear_if_better(w: &mut World, id: GearId) {
     }
 }
 
-fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journey {
+fn play(
+    class: ClassId,
+    starter: SwordId,
+    seed: u64,
+    distracted: bool,
+    plan: Option<&Plan>,
+) -> Journey {
     let mut w = World::new_game(data(), all_lands(), class, seed);
-    let first = SkillId::of_class(class)[0];
-    assert!(w.start_build(first, ModId::Brasa));
+    let first = plan.map_or((SkillId::of_class(class)[0], ModId::Brasa), |p| {
+        (p.skills[0], p.mods[0].0)
+    });
+    assert!(w.start_build(first.0, first.1));
     let mut journey = Journey::default();
     let (mut resting, mut lost) = (false, 0);
     // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos
@@ -346,7 +402,7 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
         if step == 8 * 60 * 60 {
             w = from_text(&to_text(&w), data(), all_lands()).unwrap();
         }
-        train(&mut w);
+        train(&mut w, plan);
         while w.player.points > 0 {
             let stat = if w.player.points.is_multiple_of(2) {
                 Stat::Vigor
@@ -539,6 +595,14 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
         ));
     }
     assert_eq!(w.owed_mods(), 0);
+    if let Some(plan) = plan {
+        assert_eq!(
+            w.player.loadout.slots,
+            plan.skills.map(Some),
+            "{}",
+            plan.name
+        );
+    }
     journey.deaths = w.deaths;
     journey.level = w.player.level;
     journey.swords = w.player.owned.len();
@@ -556,7 +620,7 @@ fn every_class_can_finish_the_whole_game() {
         .into_iter()
         .flat_map(|run| [(run, false), (run, true)])
         .map(|((class, starter), distracted)| {
-            let run = std::thread::spawn(move || play(class, starter, 3, distracted));
+            let run = std::thread::spawn(move || play(class, starter, 3, distracted, None));
             (class, distracted, run)
         })
         .collect();
@@ -567,5 +631,33 @@ fn every_class_can_finish_the_whole_game() {
         assert_eq!(journey.cast, [true; 3], "{class:?}");
         assert!(journey.swords >= 11, "{class:?}: {}", journey.swords);
         assert!(journey.level >= 30, "{class:?}: nível {}", journey.level);
+    }
+}
+
+#[test]
+fn four_builds_per_class_finish_the_game() {
+    let runs: Vec<_> = PLANS
+        .iter()
+        .map(|plan| {
+            let starter = match plan.class {
+                ClassId::Ronin => SwordId::VentoRaso,
+                ClassId::Knight => SwordId::QuebraMuro,
+                ClassId::Berserker => SwordId::Agulha,
+            };
+            let run = std::thread::spawn(move || play(plan.class, starter, 3, false, Some(plan)));
+            (plan, run)
+        })
+        .collect();
+    for class in ClassId::ALL {
+        assert_eq!(PLANS.iter().filter(|p| p.class == class).count(), 4);
+    }
+    for (plan, run) in runs {
+        let journey = run.join().unwrap();
+        println!(
+            "{:?} {}: {:.0} min, {} mortes",
+            plan.class, plan.name, journey.minutes, journey.deaths
+        );
+        assert!(journey.minutes > 0.0, "{} não terminou", plan.name);
+        assert_eq!(journey.cast, [true; 3], "{}", plan.name);
     }
 }

@@ -865,7 +865,9 @@ pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32) {
         let (nx, ny) = (x + a.cos() * 6.5, y + a.sin() * 6.0);
         icon(sprites, NEEDLE, nx, ny, 0.72, a + PI / 4.0 + shake, 1.0);
     }
-    for k in 0..enemy.doses {
+    // A Peçonha aparece como duas doses, mesmo sem uma arma do Veneno.
+    let venom = if enemy.suffers(ModId::Peconha) { 2 } else { 0 };
+    for k in 0..enemy.doses.max(venom) {
         // As doses rodeiam o alvo e pulsam quando estão completas.
         let a = clock as f32 / 30.0 + f32::from(k) * TAU / f32::from(MAX_DOSES);
         let full = enemy.doses == MAX_DOSES;
@@ -877,9 +879,11 @@ pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32) {
         let (dx, dy) = (x + a.cos() * 13.0, y - 2.0 + a.sin() * 7.0);
         icon(sprites, FANG, dx, dy, size, 0.0, 1.0);
     }
-    if enemy.burning > 0 {
+    let ember = if enemy.suffers(ModId::Brasa) { 60 } else { 0 };
+    let burning = enemy.burning.max(ember);
+    if burning > 0 {
         // As chamas morrem junto com o fogo.
-        let force = (enemy.burning as f32 / 60.0).min(1.0);
+        let force = (burning as f32 / 60.0).min(1.0);
         for k in 0..7 {
             let rise = ((clock + k * 9) % 30) as f32 / 30.0;
             let sway = ((clock + k * 17) as f32 / 9.0).sin() * 1.5;
@@ -896,7 +900,7 @@ pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32) {
             draw_rectangle(fx, fy, size, size, faded(color, 1.0 - rise * 0.7));
         }
     }
-    if enemy.bleeding() {
+    if enemy.bleeding() || enemy.suffers(ModId::Sangria) {
         for k in 0..3 {
             let fall = ((clock + k * 14) % 42) as f32 / 42.0;
             let dx = (k as f32 - 1.0) * 5.0;

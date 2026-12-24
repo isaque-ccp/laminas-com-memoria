@@ -2,15 +2,15 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
+use crate::data::SwordId;
 use crate::combat::{DamageInput, damage};
 use crate::enemy::Enemy;
-use crate::finish::BLEED_POWER;
 use crate::loadout::Fit;
 use crate::math::{Vec2, ticks};
 use crate::player::{Action, AttackState, Move, Player};
 use crate::skill::SkillId;
 use crate::strike::Blow;
-use crate::world::{DOSE_PACE, DOSE_POWER, Event, World};
+use crate::world::{Echo, Event, World};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ModId {
@@ -67,31 +67,64 @@ impl ModId {
 const FAN_POWER: f32 = 0.75;
 const FAN_RANGE: f32 = 2.0 / 3.0;
 const FAN_SPREAD: f32 = 0.30;
-const RETURN_POWER: f32 = 0.55;
+const RETURN_POWER: f32 = 0.50;
 const RETURN_RANGE: f32 = 0.70;
 const FUSE_POWER: f32 = 1.30;
 pub const FUSE_S: f32 = 3.0;
-const DIRECT_POWER: f32 = 0.70;
-const EMBER_SHARE: f32 = 0.50;
-const VENOM_DOSES: u8 = 2;
+/// De quantos em quantos passos um efeito fere.
+const PULSE_EVERY: u32 = 30;
 const BLOOD_PRICE: f32 = 0.05;
+
+/// O que um modificador de efeito faz com um golpe: quanto fica do dano direto, quanto do dano vira
+/// efeito e em quantos pulsos.
+struct Lingers {
+    direct: f32,
+    share: f32,
+    pulses: u32,
+}
+
+/// Uma parte do dano da skill, e não um valor da arma: rende igual em golpe grande ou em estocadas.
+fn lingers(effect: ModId) -> Lingers {
+    let (direct, share, pulses) = match effect {
+        ModId::Brasa => (0.70, 0.40, 5),
+        ModId::Peconha => (0.70, 0.45, 10),
+        ModId::Sangria => (1.0, 0.20, 6),
+        _ => (1.0, 0.0, 0),
+    };
+    Lingers {
+        direct,
+        share,
+        pulses,
+    }
+}
 
 /// As cópias do golpe compartilham o encaixe, não o estado dos alvos. Assim, clonar
 /// o mundo para uma simulação não muda quem foi atingido na partida.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Modifiers(Option<Arc<Fit>>);
+pub(crate) struct Modifiers {
+    fit: Option<Arc<Fit>>,
+    /// Se o disparo já está voltando.
+    back: bool,
+}
 
 impl Modifiers {
     pub fn new(fit: Fit) -> Self {
-        Self((fit != Fit::default()).then(|| Arc::new(fit)))
+        Self {
+            fit: (fit != Fit::default()).then(|| Arc::new(fit)),
+            back: false,
+        }
     }
 
     pub fn form(&self) -> Option<ModId> {
-        self.0.as_ref()?.form
+        self.fit.as_ref()?.form
     }
 
     pub fn effect(&self) -> Option<ModId> {
-        self.0.as_ref()?.effect
+        self.fit.as_ref()?.effect
+    }
+
+    pub fn turn_back(&mut self) {
+        self.back = true;
     }
 
     pub fn pay(&self, player: &mut Player) {
@@ -112,85 +145,107 @@ impl Modifiers {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Marks {
     // Um segundo uso pode chegar antes de o primeiro voltar ou estilhaçar.
-    seen: Vec<Weak<Fit>>,
-    pub embers: Option<Embers>,
+    seen: Vec<(Weak<Fit>, bool)>,
+    wounds: Vec<Wound>,
+}
+
+/// O que um efeito ainda vai tirar de um inimigo.
+#[derive(Clone, Debug)]
+struct Wound {
+    effect: ModId,
+    sword: SwordId,
+    left: f32,
+    pulses: u32,
+    wait: u32,
 }
 
 impl Marks {
-    fn first(&mut self, cast: &Arc<Fit>) -> bool {
-        self.seen.retain(|id| id.strong_count() > 0);
+    /// Se é o primeiro acerto deste uso nesta passagem.
+    fn first(&mut self, cast: &Arc<Fit>, back: bool) -> bool {
+        self.seen.retain(|(id, _)| id.strong_count() > 0);
         let id = Arc::downgrade(cast);
-        if self.seen.iter().any(|old| old.ptr_eq(&id)) {
+        if self.seen.iter().any(|(old, b)| old.ptr_eq(&id) && *b == back) {
             return false;
         }
-        self.seen.push(id);
+        self.seen.push((id, back));
         true
     }
-}
 
-#[derive(Clone, Debug)]
-pub(crate) struct Embers {
-    cast: Weak<Fit>,
-    left: f32,
-}
+    /// Junta mais dano a um efeito e recomeça o tempo dele, sem perder o que faltava.
+    fn linger(&mut self, effect: ModId, amount: f32, pulses: u32, sword: SwordId) {
+        if let Some(wound) = self.wounds.iter_mut().find(|w| w.effect == effect) {
+            wound.left += amount;
+            (wound.pulses, wound.sword) = (pulses, sword);
+            return;
+        }
+        self.wounds.push(Wound {
+            effect,
+            sword,
+            left: amount,
+            pulses,
+            wait: PULSE_EVERY,
+        });
+    }
 
-impl Embers {
-    // Divide só o que falta, sem arredondar cada estocada ou cobrar um pulso duas vezes.
-    pub fn pulse(&mut self, pulses: u32) -> i32 {
-        let amount = (self.left / pulses as f32).round();
-        self.left -= amount;
-        amount as i32
+    pub fn suffers(&self, effect: ModId) -> bool {
+        self.wounds.iter().any(|w| w.effect == effect)
+    }
+
+    /// Tira de uma vez o veneno que faltava.
+    pub fn burst_venom(&mut self) -> i32 {
+        let at = self.wounds.iter().position(|w| w.effect == ModId::Peconha);
+        at.map_or(0, |i| self.wounds.swap_remove(i).left.round() as i32)
+    }
+
+    /// Um passo de cada efeito. Devolve os pulsos deste passo.
+    pub fn pulse(&mut self) -> Vec<((i32, SwordId), Echo)> {
+        let mut out = Vec::new();
+        for wound in &mut self.wounds {
+            wound.wait -= 1;
+            if wound.wait > 0 {
+                continue;
+            }
+            // Divide só o que falta, para o arredondamento não se perder.
+            let amount = (wound.left / wound.pulses as f32).round();
+            wound.left -= amount;
+            wound.pulses -= 1;
+            wound.wait = PULSE_EVERY;
+            if amount > 0.0 {
+                let echo = match wound.effect {
+                    ModId::Brasa => Echo::Ember,
+                    ModId::Peconha => Echo::Venom,
+                    _ => Echo::Blood,
+                };
+                out.push(((amount as i32, wound.sword), echo));
+            }
+        }
+        self.wounds.retain(|w| w.pulses > 0);
+        out
     }
 }
 
 impl Blow {
+    /// O dano deste acerto com os modificadores, ou `None` se ele não vale neste inimigo.
     pub fn modified_hit(&self, enemy: &mut Enemy) -> Option<i32> {
         let mut hit = DamageInput {
             posture_broken: enemy.stunned(),
             ..self.damage
         };
-        let Some(cast) = &self.mods.0 else {
+        let Some(cast) = &self.mods.fit else {
             return Some(damage(&hit));
         };
-        let first = !(cast.form == Some(ModId::Leque) || cast.effect == Some(ModId::Peconha))
-            || enemy.marks.first(cast);
         hit.mv *= match cast.form {
-            Some(ModId::Leque) if !first => return None,
+            Some(ModId::Leque) if !enemy.marks.first(cast, self.mods.back) => return None,
             Some(ModId::Leque) => FAN_POWER,
             Some(ModId::Retorno) => RETURN_POWER,
             Some(ModId::Pavio) => FUSE_POWER,
             _ => 1.0,
         };
-        // A Presa e a Espinho da Rainha têm o mesmo tempo de golpe leve.
-        let pulse = |power| {
-            self.offshoot(power * DOSE_PACE / self.light_s, 0.0, 0.0, self.dir)
-                .amount()
-        };
-        match cast.effect {
-            Some(ModId::Brasa) => {
-                let id = Arc::downgrade(cast);
-                let mut fire = enemy
-                    .marks
-                    .embers
-                    .take()
-                    .filter(|fire| fire.cast.ptr_eq(&id))
-                    .unwrap_or(Embers {
-                        cast: id,
-                        left: 0.0,
-                    });
-                fire.left += damage(&hit) as f32 * EMBER_SHARE;
-                enemy.ignite(1, self.sword);
-                enemy.marks.embers = Some(fire);
-                hit.mv *= DIRECT_POWER;
-            }
-            Some(ModId::Peconha) => {
-                if first {
-                    enemy.dose(VENOM_DOSES, pulse(DOSE_POWER), self.sword);
-                }
-                hit.mv *= DIRECT_POWER;
-            }
-            Some(ModId::Sangria) => enemy.cut_open(1, pulse(BLEED_POWER), self.sword),
-            _ => {}
+        if let Some(effect) = cast.effect {
+            let rule = lingers(effect);
+            let amount = damage(&hit) as f32 * rule.share;
+            enemy.marks.linger(effect, amount, rule.pulses, self.sword);
+            hit.mv *= rule.direct;
         }
         Some(damage(&hit))
     }
