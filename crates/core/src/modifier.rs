@@ -297,7 +297,11 @@ impl World {
     ) {
         self.clear_fuse(events);
         let mark = FuseMark {
-            pos: self.player.pos,
+            pos: if skill == SkillId::ChuvaDeFlechas {
+                self.rain_mark(attack.aim)
+            } else {
+                self.player.pos
+            },
             dir: blow.dir,
             skill,
             effect: blow.mods.effect(),
@@ -330,6 +334,10 @@ impl World {
         let fuse = *self.fuse.take().unwrap();
         let mark = fuse.mark;
         events.push(Event::FuseFired(mark));
+        if mark.skill == SkillId::ChuvaDeFlechas {
+            self.start_rain(mark.pos, fuse.attack, fuse.blow, events);
+            return;
+        }
         self.open_area(mark.skill, mark.pos, mark.dir, events);
         // O fio da esquiva e o Bastião valem só quando a marca sai, como em um disparo que acerta.
         let blow = fuse.blow.sharpened(&self.player).braced(&self.player);

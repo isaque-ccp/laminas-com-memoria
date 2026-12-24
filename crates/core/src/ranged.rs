@@ -121,6 +121,7 @@ impl Wave {
         match (self.flight(), self.kind) {
             (Some(Flight::Blast), WaveKind::Orb) => BIG_ORB_RADIUS,
             (_, WaveKind::Orb) => ORB_RADIUS,
+            (_, WaveKind::Kunai) => crate::field::KUNAI_RADIUS,
             _ => ARROW_RADIUS,
         }
     }

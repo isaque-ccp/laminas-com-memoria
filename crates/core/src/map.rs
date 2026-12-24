@@ -549,7 +549,7 @@ impl Map {
         })
     }
 
-    fn blocked(&self, pos: Vec2, half: Vec2) -> bool {
+    pub(crate) fn blocked(&self, pos: Vec2, half: Vec2) -> bool {
         // Encostar na borda de um bloco não é entrar nele.
         const EDGE: f32 = 0.001;
         let first = |v: f32| ((v + EDGE) / TILE).floor() as i32;

@@ -861,6 +861,10 @@ impl Session {
             | Event::Drank { .. }
             | Event::Transition { .. }
             | Event::Skill(_)
+            | Event::ShadowVanished { .. }
+            | Event::ShadowAppeared { .. }
+            | Event::RainMarked { .. }
+            | Event::RainPulse { .. }
             | Event::FuseVanished(_)
             | Event::Charged(_)
             | Event::Glint

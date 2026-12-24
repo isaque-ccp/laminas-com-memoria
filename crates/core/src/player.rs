@@ -736,6 +736,7 @@ impl Player {
         let shielded = matches!(&self.action, Action::Attack(a)
         if a.phase() != Phase::Recovery
             && match a.mv {
+                Move::Skill(SkillId::PassoSombrio) => a.phase() == Phase::Windup,
                 Move::Skill(id) => id.protects(),
                 mv => mv == Move::Finisher,
             });
@@ -961,6 +962,9 @@ impl Player {
             let mut attack = AttackState::new(Move::Skill(id), sword, self.facing.vec());
             attack.cast = cast;
             self.begin(attack);
+        }
+        if id == SkillId::PassoSombrio {
+            events.push(Event::ShadowVanished { pos: self.pos });
         }
         events.push(Event::Skill(id));
     }

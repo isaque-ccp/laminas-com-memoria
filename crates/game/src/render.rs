@@ -1320,7 +1320,7 @@ impl Canvas {
                     continue;
                 }
                 // Provisórios até a tarefa 8 desenhar a flecha e o orbe.
-                WaveKind::Arrow => {
+                WaveKind::Arrow | WaveKind::Kunai => {
                     let (from, to) = (wave.pos - wave.dir * 9.0, wave.pos);
                     draw_line(from.x, from.y - 5.0, to.x, to.y - 5.0, 1.5, PALE);
                     continue;

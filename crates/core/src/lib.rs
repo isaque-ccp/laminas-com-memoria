@@ -1,5 +1,6 @@
 //! Regras do jogo, sem tela, relógio ou arquivos.
 
+mod aim;
 mod akane;
 mod area;
 pub mod blades;
@@ -27,12 +28,14 @@ pub mod modifier;
 pub mod murasaki;
 pub mod player;
 pub mod progress;
+mod rain;
 pub mod ranged;
 pub mod relic;
 pub mod rules;
 pub mod save;
 pub mod seen;
 pub mod soul;
+mod shadow;
 mod strike;
 pub mod skill;
 pub mod trial;

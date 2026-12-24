@@ -271,14 +271,21 @@ fn every_allowed_pair_changes_the_hit() {
                 striking_skeleton(&mut w, 1., 3);
                 w.enemies[0].hp = 100_000.;
             } else {
-                dummy(&mut w, vec2(if skill == MareRubra { 36. } else { 16. }, 0.));
+                // De perto a Kunai some no primeiro passo, antes de contarmos o Leque.
+                let far = matches!(skill, MareRubra | Kunai);
+                dummy(&mut w, vec2(if far { 36. } else { 16. }, 0.));
             }
             w.step(&SKILL);
             let mut shots = 0;
             let mut fired = false;
             let mut lowest_hp = w.player.hp;
             let mut cuts = Vec::new();
-            for _ in 0..if modifier == Pavio { 210 } else { 75 } {
+            let steps = match (modifier, skill) {
+                (Pavio, ChuvaDeFlechas) => 270,
+                (Pavio, _) => 210,
+                _ => 75,
+            };
+            for _ in 0..steps {
                 let events = w.step(&NONE);
                 lowest_hp = lowest_hp.min(w.player.hp);
                 fired |= events
@@ -292,7 +299,7 @@ fn every_allowed_pair_changes_the_hit() {
             let changed = match modifier {
                 Leque => shots == 3 && cuts.len() == if skill == Crescente { 2 } else { 1 },
                 Retorno => shots == 1 && cuts.len() == 2,
-                Pavio => fired && cuts.len() == 1,
+                Pavio => fired && cuts.len() == if skill == ChuvaDeFlechas { 5 } else { 1 },
                 Brasa | Peconha => enemy.suffers(modifier),
                 Sangria => enemy.suffers(modifier) && lowest_hp <= 95.,
             };

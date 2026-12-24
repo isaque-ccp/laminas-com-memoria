@@ -30,6 +30,9 @@ const RETURNED_RANGE: f32 = 220.0;
 
 /// Quanto a flecha e o orbe das skills voam, no total e por passo, e o tamanho de cada um. Os das
 /// armas estão em `ranged.rs`.
+const KUNAI_RANGE: f32 = 170.0;
+const KUNAI_SPEED: f32 = 10.0;
+pub(crate) const KUNAI_RADIUS: f32 = 2.0;
 const ARROW_RANGE: f32 = 150.0;
 const ARROW_SPEED: f32 = 6.0;
 pub(crate) const ARROW_RADIUS: f32 = 4.0;
@@ -80,6 +83,7 @@ pub enum WaveKind {
     Tide,
     /// A Presa viva, que procura quem morder.
     Serpent,
+    Kunai,
     /// A flecha do arco e o orbe do cajado.
     Arrow,
     Orb,
@@ -127,6 +131,16 @@ impl Wave {
         }
     }
 
+    fn turn_back(&mut self, speed: f32) {
+        self.returning = true;
+        self.blow.mods.turn_back();
+        if let WaveKind::Crescent { back } = &mut self.kind {
+            *back = true;
+        }
+        self.left = RETURN_STEPS * speed;
+        self.hit.clear();
+    }
+
     /// O modificador de efeito que foi com este disparo.
     pub fn effect(&self) -> Option<ModId> {
         self.blow.mods.effect()
@@ -146,6 +160,7 @@ impl Wave {
             WaveKind::Shard => SHARD_RADIUS,
             WaveKind::Serpent => SERPENT_RADIUS,
             WaveKind::Crescent { .. } | WaveKind::Returned => WAVE_RADIUS,
+            WaveKind::Kunai => KUNAI_RADIUS,
             WaveKind::Arrow => ARROW_RADIUS,
             WaveKind::Orb => ORB_RADIUS,
         };
@@ -193,7 +208,8 @@ impl World {
                 self.shatter(blow.dir, events);
                 self.raise_rampart(blow, events);
             }
-            Move::Skill(SkillId::Kunai | SkillId::TiroRecuado) => {
+            Move::Skill(SkillId::Kunai) => self.launch(WaveKind::Kunai, KUNAI_RANGE, blow),
+            Move::Skill(SkillId::TiroRecuado) => {
                 self.launch(WaveKind::Arrow, ARROW_RANGE, blow);
             }
             Move::Skill(SkillId::BolaDeFogo | SkillId::PalmaDeVento) => {
@@ -235,6 +251,7 @@ impl World {
                 WaveKind::Returned => RETURNED_SPEED,
                 WaveKind::Tide => TIDE_SPEED,
                 WaveKind::Serpent => SERPENT_SPEED,
+                WaveKind::Kunai => KUNAI_SPEED,
                 WaveKind::Arrow => ARROW_SPEED,
                 WaveKind::Orb => ORB_SPEED,
             };
@@ -255,6 +272,7 @@ impl World {
                 wave.dir = (hand - wave.pos).normalized();
                 wave.blow.dir = wave.dir;
             }
+            let from = wave.pos;
             let next = wave.pos + wave.dir * speed;
             wave.left -= speed;
             if wave.returning {
@@ -270,13 +288,7 @@ impl World {
                 let turns = matches!(wave.kind, WaveKind::Crescent { .. })
                     || wave.blow.mods.form() == Some(ModId::Retorno);
                 if turns && (wall || wave.left <= 0.0) {
-                    wave.returning = true;
-                    wave.blow.mods.turn_back();
-                    if let WaveKind::Crescent { back } = &mut wave.kind {
-                        *back = true;
-                    }
-                    wave.left = RETURN_STEPS * speed;
-                    wave.hit.clear();
+                    wave.turn_back(speed);
                     continue;
                 }
                 if wall {
@@ -289,13 +301,43 @@ impl World {
                     continue;
                 }
             }
+            let single = matches!(wave.kind, WaveKind::Kunai | WaveKind::Arrow);
+            // Depois de acertar na volta, só falta chegar à mão.
+            if single && !wave.hit.is_empty() {
+                continue;
+            }
+            let first = if single {
+                self.enemies
+                    .iter()
+                    .filter(|e| e.hp > 0.0 && !e.airborne())
+                    .filter_map(|enemy| {
+                        let size = self.data.foe(enemy).size;
+                        let touch = enemy.touched(size, from, |at, size| {
+                            // O kunai pode atravessar um alvo pequeno entre dois passos.
+                            let along = (at - from).dot(wave.dir).clamp(0.0, speed);
+                            (at - (from + wave.dir * along)).length() <= wave.radius() + size
+                        })?;
+                        Some((enemy.id, touch))
+                    })
+                    .min_by(|(_, a), (_, b)| {
+                        (a.at - from).length().total_cmp(&(b.at - from).length())
+                    })
+            } else {
+                None
+            };
             for enemy in &mut self.enemies {
                 let def = self.data.foe(enemy);
-                // A maré é larga, mas não atravessa paredes pelas pontas.
-                let touch = enemy.touched(def.size, wave.pos, |at, size| {
-                    wave.touches(at, size)
-                        && (wave.kind != WaveKind::Tide || self.map.clear(wave.pos, at))
-                });
+                let touch = if single {
+                    first
+                        .filter(|(id, _)| *id == enemy.id)
+                        .map(|(_, touch)| touch)
+                } else {
+                    // A maré é larga, mas não atravessa paredes pelas pontas.
+                    enemy.touched(def.size, wave.pos, |at, size| {
+                        wave.touches(at, size)
+                            && (wave.kind != WaveKind::Tide || self.map.clear(wave.pos, at))
+                    })
+                };
                 let free = !enemy.airborne() && !wave.hit.contains(&enemy.id) && wave.rest == 0;
                 // O último passo ainda corta; só a serpente some na última mordida.
                 let alive = wave.kind != WaveKind::Serpent || wave.left > 0.0;
@@ -311,6 +353,12 @@ impl World {
                     }
                     if let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events)
                     {
+                        if wave.kind == WaveKind::Kunai && !enemy.elite() {
+                            enemy.rooted = ticks(1.0);
+                            if !enemy.stunned() {
+                                enemy.state = EnemyState::Recover { left: enemy.rooted };
+                            }
+                        }
                         if wave.kind == WaveKind::Serpent {
                             let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
                             let pulse = blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
@@ -325,6 +373,16 @@ impl World {
                             wave.drunk += life;
                             drunk += life;
                         }
+                    }
+                    if single {
+                        if !wave.returning && wave.blow.mods.form() == Some(ModId::Retorno) {
+                            // A volta sai do alvo, mesmo quando a ida só roçou a borda dele.
+                            wave.pos = touch.at;
+                            wave.turn_back(speed);
+                        } else if !wave.returning {
+                            wave.left = 0.0;
+                        }
+                        break;
                     }
                 }
             }

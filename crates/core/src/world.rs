@@ -69,6 +69,10 @@ pub enum Event {
         pos: Vec2,
         kind: EnemyKind,
     },
+    ShadowVanished { pos: Vec2 },
+    ShadowAppeared { pos: Vec2 },
+    RainMarked { pos: Vec2, radius: f32 },
+    RainPulse { pos: Vec2, radius: f32 },
     /// Um salto caiu no chão.
     Landed {
         pos: Vec2,
@@ -382,6 +386,7 @@ pub struct World {
     pub enemies: Vec<Enemy>,
     /// Crescentes e estilhaços em pleno voo.
     pub waves: Vec<Wave>,
+    pub(crate) rains: Vec<crate::rain::Rain>,
     pub(crate) fuse: Option<Box<Fuse>>,
     /// O sangue no chão do Jardim.
     pub blood: Blood,
@@ -463,6 +468,7 @@ impl World {
             player,
             enemies: Vec::new(),
             waves: Vec::new(),
+            rains: Vec::new(),
             fuse: None,
             blood: Blood::default(),
             venom: Venom::default(),
@@ -598,6 +604,7 @@ impl World {
     pub(crate) fn populate(&mut self) {
         self.trial = None;
         self.enemies.clear();
+        self.rains.clear();
         self.waves.clear();
         self.shots.clear();
         self.blood.clear();
@@ -838,6 +845,7 @@ impl World {
         self.player_hits(&mut events);
         self.bow_shove(&mut events);
         self.tick_fuse(&mut events);
+        self.tick_rain(&mut events);
         self.waves_fly(&mut events);
         self.wash_under_waves(&mut events);
         if !self.slowed() {
@@ -932,6 +940,9 @@ impl World {
         if attack.phase() != Phase::Active {
             return;
         }
+        if attack.mv == Move::Skill(SkillId::PassoSombrio) && attack.just_opened() {
+            self.shadow_step(attack.aim, events);
+        }
         let dir = self.heading(&attack);
         let sword = self.data.sword(attack.sword);
         let blow = blow_of(&attack, &self.player, sword, dir);
@@ -946,6 +957,12 @@ impl World {
         {
             if attack.just_opened() {
                 self.arm_fuse(skill, attack, blow, events);
+            }
+            return;
+        }
+        if attack.mv == Move::Skill(SkillId::ChuvaDeFlechas) {
+            if attack.just_opened() {
+                self.start_rain(self.rain_mark(attack.aim), attack, blow, events);
             }
             return;
         }
@@ -987,12 +1004,20 @@ impl World {
                     coil: None,
                 }),
                 None => enemy.touched(def.size, from, |at, size| {
+                    // A chuva cai sobre quem está dentro da marca no chão.
+                    let size = if attack.mv == Move::Skill(SkillId::ChuvaDeFlechas) {
+                        0.0
+                    } else {
+                        size
+                    };
                     shape.reaches(from, dir, at, size)
                 }),
             };
             let free = !enemy.airborne() && !attack.hit.contains(&enemy.id);
-            // A onda do cajado é longa o bastante para passar por uma parede fina.
-            let walled = attack.mv == Move::Branch(Branch::Nova) && !self.map.clear(from, enemy.pos);
+            let walled = matches!(
+                attack.mv,
+                Move::Branch(Branch::Nova) | Move::Skill(SkillId::PassoSombrio)
+            ) && !self.map.clear(from, enemy.pos);
             let Some(touch) = touch.filter(|_| free && !walled) else {
                 continue;
             };
@@ -1094,7 +1119,8 @@ impl World {
         if echoing == Some(true) {
             self.echoes.extend(landed);
         }
-        if blow.mods.form() != Some(ModId::Pavio)
+        if attack.mv != Move::Skill(SkillId::ChuvaDeFlechas)
+            && blow.mods.form() != Some(ModId::Pavio)
             && let Action::Attack(attack) = &mut self.player.action
         {
             attack.hit.extend(reached);

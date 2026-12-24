@@ -81,8 +81,7 @@ pub const LAMINA_RUBRA_RADIUS: f32 = 12.0;
 pub const LAMINA_RUBRA_SPEED: f32 = 3.5;
 pub const LAMINA_RUBRA_COST: f32 = 0.06;
 
-/// Os alcances provisórios das skills novas que cortam em volta.
-const CHUVA_RADIUS: f32 = 40.0;
+pub const CHUVA_RADIUS: f32 = 30.0;
 const PRISAO_RADIUS: f32 = 40.0;
 
 /// Quantas estocadas têm os Mil Pontos, e de quantos em quantos passos.
@@ -221,6 +220,7 @@ impl SkillId {
     pub(crate) fn marks(self) -> (u32, u32) {
         match self {
             SkillId::MilPontos => (STAB_WINDUP, STAB_WINDUP + STABS * STAB_EVERY),
+            SkillId::PassoSombrio => (ticks(0.15), ticks(0.27)),
             // A Machadada salta na preparação e cai no primeiro passo do corte.
             SkillId::Machadada => (ticks(0.25), ticks(0.37)),
             // O corte sai depressa, mas a recuperação é longa.
@@ -243,6 +243,7 @@ impl SkillId {
     pub(crate) fn leap(self) -> f32 {
         match self {
             SkillId::Machadada => MACHADADA_LEAP,
+            SkillId::TiroRecuado => -40.0,
             _ => 0.0,
         }
     }
@@ -264,7 +265,7 @@ impl SkillId {
         match self {
             SkillId::MilPontos => 1.0,
             SkillId::SerpenteViva => 2.0,
-            SkillId::Investida | SkillId::Desafio => 0.0,
+            SkillId::Investida | SkillId::Desafio | SkillId::ChuvaDeFlechas => 0.0,
             SkillId::LaminaRubra => 12.0,
             _ => 8.0,
         }
@@ -289,7 +290,6 @@ impl SkillId {
             SkillId::MilPontos => Some(Shape::Thrust { reach: 36.0 }),
             Self::Roda => around(RODA_RADIUS),
             Self::Machadada => around(MACHADADA_RADIUS),
-            // Até as tarefas 5 e 6, um corte simples.
             Self::PassoSombrio => Some(Shape::Thrust { reach: 26.0 }),
             Self::ChuvaDeFlechas => around(CHUVA_RADIUS),
             Self::PrisaoDeGelo => around(PRISAO_RADIUS),
