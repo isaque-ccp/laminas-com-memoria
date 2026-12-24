@@ -197,7 +197,15 @@ pub struct AttackState {
     /// Se o Eco já contou este golpe, e se o repete.
     pub(crate) echoing: Option<bool>,
     /// Quanto o jogador anda na preparação e no corte.
-    advance: [Vec2; 2],
+    pub(crate) advance: [Vec2; 2],
+    /// Cortes de um golpe das adagas, se ele atira uma delas e se já acertou.
+    pub cuts: u8,
+    pub throws: bool,
+    pub(crate) landed: bool,
+    /// Se o fio da esquiva perfeita vale também para os cortes seguintes.
+    pub(crate) sharp: bool,
+    /// Para onde quem golpeia olha quando termina.
+    pub(crate) turns: Option<Vec2>,
     queued: Option<Queued>,
 }
 
@@ -249,6 +257,11 @@ impl AttackState {
             swap_power: 1.0,
             echoing: None,
             advance,
+            cuts: 1,
+            throws: false,
+            landed: false,
+            sharp: false,
+            turns: None,
             queued: None,
         }
     }
@@ -270,6 +283,9 @@ impl AttackState {
 
     /// Se neste passo uma nova estocada começa e pode acertar os mesmos alvos.
     fn repeats(&self) -> bool {
+        if self.cuts_again() {
+            return true;
+        }
         match self.mv {
             Move::Skill(id) => id.repeats(self.t),
             Move::Branch(branch) => {
@@ -320,6 +336,10 @@ impl AttackState {
 
     /// Multiplicador de dano do golpe.
     pub(crate) fn power(&self) -> f32 {
+        self.share() * self.move_power()
+    }
+
+    fn move_power(&self) -> f32 {
         match self.mv {
             Move::Light(3) | Move::Counter => 1.5,
             Move::Light(_) => 1.0,
@@ -336,6 +356,9 @@ impl AttackState {
 
     /// Quanto o golpe empurra, em pixels.
     pub(crate) fn push(&self) -> f32 {
+        if let Some(push) = self.family_push() {
+            return push;
+        }
         match self.mv {
             Move::Heavy if matches!(self.gift, Gift::Oath(_)) => 30.0,
             Move::Heavy | Move::Finisher => 14.0,
@@ -352,6 +375,9 @@ impl AttackState {
 
     /// Se o golpe leva o jogador por cima do que estiver no caminho.
     pub(crate) fn dashes(&self) -> bool {
+        if self.mv == Move::Branch(Branch::PoleVault) && self.phase() == Phase::Windup {
+            return true;
+        }
         (self.phase() == Phase::Active && self.advance[1] != Vec2::ZERO)
             || (self.mv == Move::Skill(SkillId::Machadada) && self.phase() == Phase::Windup)
     }
@@ -362,6 +388,9 @@ impl AttackState {
     }
 
     pub(crate) fn posture(&self, sword: &SwordDef) -> PostureHit {
+        if let Some(points) = self.family_posture(sword) {
+            return PostureHit::Points(points);
+        }
         match self.mv {
             Move::Heavy => PostureHit::Points(
                 sword.posture
@@ -424,6 +453,12 @@ impl AttackState {
             | Gift::Glint
             | Gift::Candles => {}
         }
+        if let (Move::Light(_) | Move::Heavy | Move::Transition, Some(shape)) =
+            (self.mv, self.family_shape(reach))
+        {
+            // A adaga atirada sai em `unleash`.
+            return (!self.throws).then_some(shape);
+        }
         Some(match (self.mv, self.kind) {
             (Move::Skill(id), _) => return id.shape(),
             // O disparo sai em `unleash`. O chute, a onda e o golpe final chegam perto.
@@ -452,11 +487,8 @@ impl AttackState {
             },
             (Move::Heavy, SwordKind::Lance) => Shape::Thrust { reach: reach + 6.0 },
             (_, SwordKind::Lance) => Shape::Thrust { reach },
-            // Cortes simples até a tarefa 3.
-            (_, SwordKind::Daggers | SwordKind::Fists) => Shape::Arc { reach, cos: 0.5 },
-            (_, SwordKind::Pole) => Shape::Arc { reach, cos: 0.2 },
-            // Não chega aqui: o que não é disparo já saiu acima.
-            (_, SwordKind::Bow | SwordKind::Staff) => Shape::Arc { reach, cos: 0.5 },
+            // Não chega aqui: os golpes das outras famílias já saíram acima.
+            (_, _) => Shape::Arc { reach, cos: 0.5 },
         })
     }
 }
@@ -680,6 +712,7 @@ impl Player {
         if self.alive() {
             self.action = Action::Free;
         }
+        self.soul.thrown = false;
         self.relic_follows(before);
         true
     }
@@ -725,6 +758,7 @@ impl Player {
         self.face(way);
         self.action = Action::Free;
         self.push = Push::default();
+        self.soul.thrown = false;
     }
 
     pub fn alive(&self) -> bool {
@@ -837,6 +871,7 @@ impl Player {
             return;
         }
         self.active = other;
+        self.soul.thrown = false;
         self.end_relic();
         if matches!(self.action, Action::Dodge { .. }) {
             return;
@@ -850,7 +885,11 @@ impl Player {
             .map(|n| n - self.pos)
             .filter(|d| d.length() <= LUNGE_SEEK);
         let mut attack = AttackState::new(Move::Transition, sword, self.facing.vec());
-        if let (SwordKind::Rapier, Some(to)) = (sword.kind, to_target) {
+        let lunges = matches!(
+            sword.kind,
+            SwordKind::Rapier | SwordKind::Daggers | SwordKind::Fists
+        );
+        if let (true, Some(to)) = (lunges, to_target) {
             self.face(to);
             attack.advance[0] = to.normalized() * (to.length() - LUNGE_STOP).max(0.0);
         }
@@ -892,6 +931,7 @@ impl Player {
             self.action = Action::Dodge { t: 0, dir };
             self.rewarded = false;
             self.rule_dodge();
+            self.hone(sword);
             events.push(Event::Dodged);
             return;
         }
@@ -1018,6 +1058,17 @@ impl Player {
         attack
     }
 
+    fn strong_branch(
+        &mut self,
+        branch: Branch,
+        sword: &SwordDef,
+        nearest: Option<Vec2>,
+    ) -> AttackState {
+        let mut attack = self.strong_attack(Move::Branch(branch), sword);
+        self.aim_branch(&mut attack, nearest);
+        attack
+    }
+
     /// Cria um golpe pesado, depois de `held` passos de carga. Ele gasta o que a espada guardou,
     /// mesmo se errar.
     fn heavy_attack(&mut self, sword: &SwordDef, held: u32) -> AttackState {
@@ -1037,6 +1088,7 @@ impl Player {
             _ => {}
         }
         self.drawn(&mut attack, held);
+        self.wound_up(&mut attack, held);
         attack
     }
 
@@ -1061,7 +1113,7 @@ impl Player {
         }
         self.face(stick);
         // Com as velas cheias, o orbe grande sai sem carregar.
-        let holds = sword.kind == SwordKind::Katana
+        let holds = matches!(sword.kind, SwordKind::Katana | SwordKind::Fists)
             || sword.id == SwordId::QuebraMuro
             || (sword.kind.shoots() && !self.candles_full());
         if holds {
@@ -1069,7 +1121,7 @@ impl Player {
             return;
         }
         let attack = match self.branch(sword, lights) {
-            Some(branch) => self.strong_attack(Move::Branch(branch), sword),
+            Some(branch) => self.strong_branch(branch, sword, around.nearest),
             None => self.heavy_attack(sword, 0),
         };
         self.begin(attack);
@@ -1126,7 +1178,7 @@ impl Player {
                     let (held, lights) = (*t, *lights);
                     let branch = self.branch(sword, lights).filter(|_| held <= TAP);
                     let mut attack = match branch {
-                        Some(branch) => self.strong_attack(Move::Branch(branch), sword),
+                        Some(branch) => self.strong_branch(branch, sword, around.nearest),
                         None => self.heavy_attack(sword, held),
                     };
                     attack.t = 1;
@@ -1157,7 +1209,10 @@ impl Player {
                         self.next_link(link, stick, sword, around.nearest, events);
                     }
                 } else if attack.t >= attack.total {
-                    let (queued, mv) = (attack.queued, attack.mv);
+                    let (queued, mv, turns) = (attack.queued, attack.mv, attack.turns);
+                    if let Some(at) = turns {
+                        self.face(at - self.pos);
+                    }
                     self.action = Action::Free;
                     let combo = if let Move::Light(n) = mv {
                         n % 3 + 1
@@ -1247,6 +1302,7 @@ impl Player {
         // O contra-ataque e o que volta de uma defesa não passam por aqui: foram eles que
         // concederam o Bastião, e não o levam.
         attack.stamp = self.next_stamp();
+        self.ready_melee(&mut attack);
         if self.pointing != Vec2::ZERO {
             attack.aim = self.pointing;
         } else {
@@ -1320,6 +1376,7 @@ impl Player {
         match sword {
             SwordId::VentoRaso => self.soul.blow_wind(),
             SwordId::LuaPartida if first && mv == Move::Light(3) => self.soul.wax(),
+            SwordId::MaosVazias if first => self.soul.warm(1),
             _ => {}
         }
     }

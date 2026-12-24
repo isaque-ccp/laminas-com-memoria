@@ -1331,6 +1331,13 @@ impl Canvas {
                     draw_circle(x, y, 2.0, PALE);
                     continue;
                 }
+                // Provisório até a tarefa 8: a adaga girando no ar.
+                WaveKind::Dagger => {
+                    let (dx, dy) = (spin.cos() * 4.0, spin.sin() * 4.0);
+                    let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
+                    draw_line(x - dx, y - dy, x + dx, y + dy, 1.5, PALE);
+                    continue;
+                }
                 WaveKind::Shard => {
                     let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
                     aura::icon(&self.sprites, aura::SHARD, x, y, 0.8, spin, 1.0);

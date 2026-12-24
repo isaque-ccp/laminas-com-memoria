@@ -175,7 +175,7 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::ThornsRose { .. } => Sfx::Roots,
         Event::Emerged { .. } | Event::PoolBroken { .. } => Sfx::Burst,
         Event::Drank { .. } => Sfx::Rise,
-        Event::Returned { .. } => Sfx::Return,
+        Event::Returned { .. } | Event::Thrown { .. } => Sfx::Return,
         Event::Landed { .. } | Event::ShotBroken { .. } => Sfx::Hit,
         Event::Charged(_) => Sfx::Charge,
         Event::SoulReady(_) | Event::Glint => Sfx::Ready,

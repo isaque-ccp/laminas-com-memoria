@@ -147,7 +147,11 @@ impl World {
                 self.player.soul.candles = MAX_CANDLES;
                 self.finish_of_realm(realm, (id, pos, pace), blow, events);
             }
-            // As outras seguem o reino delas. As do viajante de perto ganham o seu na tarefa 3.
+            SwordId::DuasIrmas | SwordId::CaminhoLongo | SwordId::MaosVazias => {
+                self.melee_finish((id, pos), blow, events);
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            // As outras seguem o reino delas.
             _ => self.finish_of_realm(realm, (id, pos, pace), blow, events),
         }
     }

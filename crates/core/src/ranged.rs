@@ -159,7 +159,7 @@ impl Player {
         };
         match self.sword() {
             Some(SwordId::FimDeTarde) => self.bow_glints(t),
-            Some(SwordId::QuebraMuro | SwordId::VelaDeOsso) | None => false,
+            Some(SwordId::QuebraMuro | SwordId::VelaDeOsso | SwordId::MaosVazias) | None => false,
             Some(_) => on_glint(t),
         }
     }
@@ -172,6 +172,7 @@ impl Player {
         let full = match self.sword()? {
             SwordId::FimDeTarde => self.glint_from(),
             SwordId::VelaDeOsso => ticks(STAFF_FULL_S),
+            SwordId::MaosVazias => crate::melee::punch_full(),
             _ => return None,
         };
         Some((t as f32 / full as f32).min(1.0))
@@ -227,6 +228,9 @@ impl Player {
                 }
             }
             SwordKind::Staff if held == ticks(STAFF_FULL_S) => events.push(Event::Charged(3)),
+            SwordKind::Fists if held == crate::melee::punch_full() => {
+                events.push(Event::Charged(3));
+            }
             _ => {}
         }
     }

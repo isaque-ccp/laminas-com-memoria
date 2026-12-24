@@ -35,6 +35,18 @@ pub enum Branch {
     Orbit,
     /// Cajado: uma onda em volta.
     Nova,
+    /// Adagas: um salto por cima do alvo, que cai atrás dele.
+    Vault,
+    /// Adagas: um giro com as duas.
+    Whirl,
+    /// Bastão: um salto com a vara, que cai batendo.
+    PoleVault,
+    /// Bastão: um giro que acerta várias vezes e segura quem cerca.
+    Windmill,
+    /// Punhos: uma joelhada que avança.
+    Knee,
+    /// Punhos: quatro socos seguidos.
+    Flurry,
 }
 
 impl Branch {
@@ -53,13 +65,12 @@ impl Branch {
             (SwordKind::Bow, 2) => Branch::Fan,
             (SwordKind::Staff, 1) => Branch::Orbit,
             (SwordKind::Staff, 2) => Branch::Nova,
-            // Os golpes mais parecidos de hoje, até a tarefa 3.
-            (SwordKind::Daggers, 1) => Branch::Leap,
-            (SwordKind::Daggers, 2) => Branch::Spin,
-            (SwordKind::Pole, 1) => Branch::Leap,
-            (SwordKind::Pole, 2) => Branch::Sweep,
-            (SwordKind::Fists, 1) => Branch::Shoulder,
-            (SwordKind::Fists, 2) => Branch::Triple,
+            (SwordKind::Daggers, 1) => Branch::Vault,
+            (SwordKind::Daggers, 2) => Branch::Whirl,
+            (SwordKind::Pole, 1) => Branch::PoleVault,
+            (SwordKind::Pole, 2) => Branch::Windmill,
+            (SwordKind::Fists, 1) => Branch::Knee,
+            (SwordKind::Fists, 2) => Branch::Flurry,
             _ => return None,
         })
     }
@@ -80,6 +91,15 @@ impl Branch {
             // De cada vez que o orbe parado acerta.
             Branch::Orbit => 0.5,
             Branch::Nova => 1.6,
+            Branch::Vault => 1.8,
+            // De cada lâmina.
+            Branch::Whirl => 1.0,
+            Branch::PoleVault => 2.3,
+            // De cada volta.
+            Branch::Windmill => 0.8,
+            Branch::Knee => 1.5,
+            // De cada soco.
+            Branch::Flurry => 0.5,
         }
     }
 
@@ -94,14 +114,20 @@ impl Branch {
             Branch::Fan => 6.0,
             Branch::Orbit => 2.0,
             Branch::Nova => 20.0,
+            Branch::Vault | Branch::Windmill => 0.0,
+            Branch::Flurry => 1.0,
+            Branch::Whirl => 5.0,
+            Branch::PoleVault => 16.0,
+            Branch::Knee => 12.0,
         }
     }
 
     /// Multiplica a postura que a espada tira.
     pub(crate) fn posture(self) -> f32 {
         match self {
-            Branch::Shoulder => 2.5,
-            Branch::Triple => 1.0,
+            Branch::Shoulder | Branch::Knee => 2.5,
+            Branch::Triple | Branch::Whirl | Branch::Windmill => 1.0,
+            Branch::Flurry => 0.5,
             Branch::Orbit => 0.5,
             _ => 2.0,
         }
@@ -115,6 +141,11 @@ impl Branch {
             Branch::Sweep | Branch::Fan | Branch::Orbit => 1.2,
             Branch::Spin | Branch::Leap | Branch::Retreat | Branch::Skewer | Branch::Nova => 1.5,
             Branch::Triple => 2.0,
+            Branch::Vault | Branch::Whirl => 2.0,
+            Branch::PoleVault => 1.6,
+            Branch::Windmill => 2.0,
+            Branch::Knee => 1.4,
+            Branch::Flurry => 2.4,
         }
     }
 
@@ -127,7 +158,14 @@ impl Branch {
             Branch::Retreat => [Vec2::ZERO, dir * -26.0],
             Branch::Skewer => [Vec2::ZERO, dir * 40.0],
             Branch::Kick => [dir * 6.0, Vec2::ZERO],
-            Branch::Fan | Branch::Orbit | Branch::Nova => [Vec2::ZERO; 2],
+            // O salto das adagas é mirado em `aim_branch`.
+            Branch::Vault => [Vec2::ZERO, dir * 36.0],
+            Branch::PoleVault => [dir * 44.0, Vec2::ZERO],
+            Branch::Knee => [Vec2::ZERO, dir * 30.0],
+            Branch::Flurry => [dir * 6.0, Vec2::ZERO],
+            Branch::Fan | Branch::Orbit | Branch::Nova | Branch::Whirl | Branch::Windmill => {
+                [Vec2::ZERO; 2]
+            }
         }
     }
 
@@ -164,6 +202,19 @@ impl Branch {
                 reach: NOVA_RADIUS,
                 cos: -1.1,
             },
+            Branch::Vault | Branch::Whirl => Shape::Arc {
+                reach: reach + 6.0,
+                cos: -1.1,
+            },
+            Branch::PoleVault | Branch::Windmill => Shape::Arc { reach, cos: -1.1 },
+            Branch::Knee => Shape::Arc {
+                reach: reach + 4.0,
+                cos: 0.2,
+            },
+            Branch::Flurry => Shape::Arc {
+                reach: reach + 2.0,
+                cos: 0.3,
+            },
             // Saem como disparos: não cortam de perto.
             Branch::Fan | Branch::Orbit => Shape::Thrust { reach: 0.0 },
         }
@@ -171,6 +222,12 @@ impl Branch {
 
     /// Se uma nova estocada começa a `since` passos do início do corte.
     pub(crate) fn repeats(self, since: u32) -> bool {
-        self == Branch::Triple && since.is_multiple_of(STAB_EVERY)
+        match self {
+            Branch::Triple => since.is_multiple_of(STAB_EVERY),
+            Branch::Whirl => since == 6,
+            Branch::Windmill => since > 0 && since.is_multiple_of(5) && since <= 10,
+            Branch::Flurry => since > 0 && since.is_multiple_of(2) && since <= 6,
+            _ => false,
+        }
     }
 }

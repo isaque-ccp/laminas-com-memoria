@@ -316,6 +316,13 @@ pub enum Event {
     Shoved {
         pos: Vec2,
     },
+    /// Uma das adagas saiu da mão, e voltou.
+    Thrown {
+        pos: Vec2,
+    },
+    Caught {
+        pos: Vec2,
+    },
     /// Brasas de um aparo, com o conjunto da Forja completo.
     Sparks {
         pos: Vec2,
@@ -980,6 +987,7 @@ impl World {
             }
         }
         let blow = blow.sharpened(&self.player).braced(&self.player);
+        let blow = self.keep_edge(&attack, blow);
         self.melee(attack, self.player.pos, blow, events);
     }
 
@@ -1037,8 +1045,11 @@ impl World {
             let mut local;
             let around = matches!(
                 attack.mv,
-                Move::Skill(SkillId::Roda | SkillId::Machadada) | Move::Branch(Branch::Nova)
-            );
+                Move::Skill(SkillId::Roda | SkillId::Machadada)
+                    | Move::Branch(
+                        Branch::Nova | Branch::Whirl | Branch::PoleVault | Branch::Windmill
+                    )
+            ) || attack.mv == Move::Transition && sword.kind == SwordKind::Pole;
             let blow = if around {
                 local = blow.clone();
                 local.dir = (touch.at - from).normalized();
@@ -1057,8 +1068,14 @@ impl World {
                 enemy.freeze();
             }
             landed.push((enemy.id, amount));
+            // O giro do bastão segura quem não é de elite.
+            if attack.mv == Move::Branch(Branch::Windmill) && !enemy.elite() {
+                enemy.stagger(def);
+            }
             let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
-            brand((realm, sword.id), enemy, blow, sword.light_s);
+            if !attack.again() {
+                brand((realm, sword.id), enemy, blow, sword.light_s);
+            }
             if sword.id == SwordId::Presa {
                 let burst = blow.offshoot(DOSE_BURST, 0.0, 0.0, dir).amount();
                 match enemy.doses {
@@ -1117,7 +1134,10 @@ impl World {
             let life = self.player.soul.sip() * self.player.max_hp;
             self.player.heal(life, events);
         }
-        for n in 0..landed.len() {
+        let had_edge = self.player.focus > 0;
+        // O segundo corte das adagas não conta de novo.
+        let counted = if attack.again() { 0 } else { landed.len() };
+        for n in 0..counted {
             // Arco e cajado enchem a carga uma vez por ataque, também no chute e na onda.
             let fills = !sword.kind.shoots() || (n == 0 && attack.hit.is_empty());
             self.player
@@ -1142,6 +1162,8 @@ impl World {
             && blow.mods.form() != Some(ModId::Pavio)
             && let Action::Attack(attack) = &mut self.player.action
         {
+            attack.sharp |= had_edge && counted > 0;
+            attack.landed |= counted > 0;
             attack.hit.extend(reached);
             attack.echoing = echoing;
         }

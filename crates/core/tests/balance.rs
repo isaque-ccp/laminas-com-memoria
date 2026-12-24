@@ -27,6 +27,10 @@ fn real_arena(sword: SwordId) -> World {
 
 /// O que um bom jogador aperta agora com esta espada.
 fn play(w: &World, sword: SwordId) -> Input {
+    // O Caminho Longo pede leve e pesado alternados, que é o que o ritmo dele premia.
+    if sword == SwordId::CaminhoLongo {
+        return repeat(w, 1);
+    }
     let soul = &w.player.soul;
     let foe = &w.enemies[0];
     if let Action::Charge { t, .. } = w.player.action {

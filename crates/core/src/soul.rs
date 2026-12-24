@@ -11,6 +11,12 @@ pub const MAX_STRING: u8 = 5;
 const STRING_HASTE: f32 = 0.05;
 /// Vela de Osso: velas que os orbes acendem. Com todas, o pesado sai sem carregar.
 pub const MAX_CANDLES: u8 = 3;
+/// Caminho Longo: passos de ritmo. Mãos Vazias: calor, quanto cada ponto encurta o leve e quanto
+/// duram sem acertar.
+pub const MAX_PACE: u8 = 4;
+pub const MAX_HEAT: u8 = 5;
+const HEAT_HASTE: f32 = 0.05;
+const HEAT_S: f32 = 2.0;
 /// Fases da lua até a cheia.
 pub const FULL_MOON: u8 = 3;
 pub const MAX_ROSES: u8 = 3;
@@ -48,6 +54,15 @@ pub struct Soul {
     pub string: u8,
     /// Vela de Osso: velas acesas.
     pub candles: u8,
+    /// Duas Irmãs: uma delas no ar, e o fio que a esquiva deu.
+    pub thrown: bool,
+    pub honed: bool,
+    /// Caminho Longo: o ritmo, e se o último golpe foi pesado.
+    pub pace: u8,
+    pub(crate) last_heavy: Option<bool>,
+    /// Mãos Vazias: o calor dos punhos.
+    pub heat: u8,
+    heat_left: u32,
 }
 
 impl Soul {
@@ -61,6 +76,16 @@ impl Soul {
         if self.drops_left == 0 {
             (self.drops, self.owed) = (0, 0.0);
         }
+        self.heat_left = self.heat_left.saturating_sub(1);
+        if self.heat_left == 0 {
+            self.heat = 0;
+        }
+    }
+
+    /// Acertos esquentam os punhos.
+    pub(crate) fn warm(&mut self, heat: u8) {
+        self.heat = self.heat.saturating_add(heat).min(MAX_HEAT);
+        self.heat_left = ticks(HEAT_S);
     }
 
     /// Guarda a vida que as gotas vão trazer: a que foi gasta e um pouco mais. A gasta se soma à que
@@ -146,6 +171,7 @@ impl Soul {
         match sword {
             SwordId::VentoRaso => 1.0 - WIND_SWING * f32::from(self.wind),
             SwordId::FimDeTarde => 1.0 - STRING_HASTE * f32::from(self.string),
+            SwordId::MaosVazias => 1.0 - HEAT_HASTE * f32::from(self.heat),
             _ => 1.0,
         }
     }
@@ -161,6 +187,9 @@ impl Soul {
             SwordId::UltimaGota => f32::from(self.drops) / f32::from(MAX_DROPS),
             SwordId::FimDeTarde => f32::from(self.string) / f32::from(MAX_STRING),
             SwordId::VelaDeOsso => f32::from(self.candles) / f32::from(MAX_CANDLES),
+            SwordId::DuasIrmas => f32::from(u8::from(self.honed)),
+            SwordId::CaminhoLongo => f32::from(self.pace) / f32::from(MAX_PACE),
+            SwordId::MaosVazias => f32::from(self.heat) / f32::from(MAX_HEAT),
             _ => 0.0,
         }
     }

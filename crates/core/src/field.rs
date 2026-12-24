@@ -1,5 +1,6 @@
 //! O que as técnicas deixam no mundo: cortes que voam, o muro, o fio e quem é arrastado.
 
+use crate::branch::Branch;
 use crate::combat::{Push, Shape};
 use crate::data::{EnemyDef, SwordId};
 use crate::enemy::{Enemy, EnemyState, EntityId};
@@ -43,6 +44,7 @@ const GUST_PUSH: f32 = 48.0;
 const GUST_SPEED: f32 = 4.0;
 pub(crate) const ORB_SPEED: f32 = 3.0;
 pub(crate) const ORB_RADIUS: f32 = 6.0;
+pub(crate) const DAGGER_RADIUS: f32 = 5.0;
 
 /// Até onde a Presa viva enxerga, quanto vira por passo e quantos passos entre uma mordida e outra.
 const SERPENT_SIGHT: f32 = 170.0;
@@ -92,6 +94,8 @@ pub enum WaveKind {
     /// A flecha do arco e o orbe do cajado.
     Arrow,
     Orb,
+    /// A adaga atirada, que voa por `daggers_fly`.
+    Dagger,
 }
 
 /// Algo que voa e corta por onde passa.
@@ -102,14 +106,14 @@ pub struct Wave {
     pub kind: WaveKind,
     /// Pixels que ainda faltam voar.
     pub(crate) left: f32,
-    returning: bool,
+    pub(crate) returning: bool,
     pub(crate) hit: Vec<EntityId>,
     pub(crate) blow: Blow,
     /// Vida que a Maré Rubra já devolveu.
     drunk: f32,
     /// Mordidas que a Presa viva já deu, e passos até a próxima.
-    bites: u8,
-    rest: u32,
+    pub(crate) bites: u8,
+    pub(crate) rest: u32,
     /// Só os disparos do arco e do cajado: voam por `shafts_fly`.
     pub(crate) shaft: Option<Shaft>,
 }
@@ -176,6 +180,7 @@ impl Wave {
             WaveKind::Kunai => KUNAI_RADIUS,
             WaveKind::Arrow => ARROW_RADIUS,
             WaveKind::Orb => ORB_RADIUS,
+            WaveKind::Dagger => DAGGER_RADIUS,
         };
         to.length() <= radius + size
     }
@@ -262,7 +267,15 @@ impl World {
             {
                 self.loose(mv, blow, events);
             }
-            Move::Heavy | Move::Branch(_) if blow.sword == SwordId::Agulha => {
+            Move::Heavy | Move::Branch(Branch::PoleVault) => {
+                if blow.sword == SwordId::Agulha {
+                    let blow = blow.sharpened(&self.player).braced(&self.player);
+                    self.burst(&blow, events);
+                } else {
+                    self.melee_unleash(mv, blow, events);
+                }
+            }
+            Move::Branch(_) if blow.sword == SwordId::Agulha => {
                 let blow = blow.sharpened(&self.player).braced(&self.player);
                 self.burst(&blow, events);
             }
@@ -281,10 +294,14 @@ impl World {
 
     pub(crate) fn waves_fly(&mut self, events: &mut Vec<Event>) {
         self.shafts_fly(events);
+        self.daggers_fly(events);
         let hand = self.player.pos;
         let (mut landed, mut drunk) = (Vec::new(), 0.0);
         let mut player = self.player.clone();
         for wave in self.waves.iter_mut().filter(|w| w.shaft.is_none()) {
+            if wave.kind == WaveKind::Dagger {
+                continue;
+            }
             let speed = match wave.kind {
                 WaveKind::Crescent { .. } => WAVE_SPEED,
                 WaveKind::Risco => RISCO_SPEED,
@@ -297,6 +314,7 @@ impl World {
                 WaveKind::Kunai => KUNAI_SPEED,
                 WaveKind::Arrow => ARROW_SPEED,
                 WaveKind::Orb => ORB_SPEED,
+                WaveKind::Dagger => 0.0,
             };
             if wave.kind == WaveKind::Serpent {
                 wave.rest = wave.rest.saturating_sub(1);

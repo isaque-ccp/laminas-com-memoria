@@ -870,6 +870,8 @@ impl Session {
             | Event::Glint
             | Event::Rooted { .. }
             | Event::Pulled { .. }
+            | Event::Thrown { .. }
+            | Event::Caught { .. }
             | Event::Died => {}
         }
     }
