@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -5,16 +6,24 @@ use serde::{Deserialize, Serialize};
 use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
+use crate::gear::{Gear, GearId};
 use crate::lands::{Lands, Place, Realm};
-use crate::loot::{CharmKind, WORN};
+use crate::loot::{CharmKind, LootDef, Rarity, WORN};
+use crate::math::Rng;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::technique::TechniqueId;
-use crate::workshop::Workshop;
+use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-/// A partir da 3, cada bioma é um mundo com mapa próprio.
-pub const SAVE_VERSION: u32 = 3;
+/// A partir da 3, cada bioma é um mundo com mapa próprio. A partir da 4, cada arma guardada é uma
+/// peça com status.
+pub const SAVE_VERSION: u32 = 4;
 const WORLDS_SPLIT: u32 = 3;
+const PIECES: u32 = 4;
+/// De um save antigo, quantas cópias de cada arma viram peças.
+const KEPT_COPIES: u32 = 20;
+/// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
+const LAST_GEAR: GearId = u32::MAX / 2;
 
 /// Por que um jogo salvo não pôde ser aberto.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,15 +52,21 @@ struct Header {
     version: u32,
 }
 
+/// A versão de um jogo salvo, sem abrir o resto.
+pub fn version_of(text: &str) -> Option<u32> {
+    ron::from_str::<Header>(text).ok().map(|h| h.version)
+}
+
 #[derive(Serialize, Deserialize)]
 struct SavedSword {
     id: SwordId,
     level: u32,
     xp: u32,
-    /// Quantas tem, por raridade. As de antes das raridades viram raras.
-    #[serde(default = "one_rare")]
-    #[serde(deserialize_with = "read_counts")]
-    copies: [u32; 7],
+    /// Só nos saves de antes das peças: quantas tinha, por raridade. Quem vem de antes das
+    /// raridades não tem a lista, e a arma vale uma rara.
+    #[serde(default, skip_serializing)]
+    #[serde(deserialize_with = "read_old_copies")]
+    copies: Option<[u32; 7]>,
 }
 
 // Os saves originais tinham apenas comum, raro e lendário.
@@ -68,9 +83,11 @@ fn read_counts<'de, D: serde::Deserializer<'de>>(de: D) -> Result<[u32; 7], D::E
     })
 }
 
-fn one_rare() -> [u32; 7] {
-    [0, 0, 1, 0, 0, 0, 0]
+fn read_old_copies<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<[u32; 7]>, D::Error> {
+    read_counts(de).map(Some)
 }
+
+const ONE_RARE: [u32; 7] = [0, 0, 1, 0, 0, 0, 0];
 
 /// Quantos amuletos de um tipo, por raridade.
 #[derive(Serialize, Deserialize)]
@@ -120,6 +137,12 @@ struct SaveFile {
     beyond: Vec<(Place, Vec<String>)>,
     #[serde(default)]
     workshop: Workshop,
+    #[serde(default)]
+    gear: Vec<Gear>,
+    #[serde(default)]
+    in_use: Vec<(SwordId, GearId)>,
+    #[serde(default)]
+    next_gear: GearId,
 }
 
 pub fn to_text(world: &World) -> String {
@@ -139,12 +162,11 @@ pub fn to_text(world: &World) -> String {
             .iter()
             .map(|&id| {
                 let SwordProgress { level, xp } = p.memory(id);
-                let copies = p.blades[id as usize];
                 SavedSword {
                     id,
                     level,
                     xp,
-                    copies,
+                    copies: None,
                 }
             })
             .collect(),
@@ -172,6 +194,12 @@ pub fn to_text(world: &World) -> String {
             .iter()
             .filter_map(|&place| rows(place).map(|rows| (place, rows)))
             .collect(),
+        gear: p.gear.clone(),
+        in_use: SwordId::ALL
+            .into_iter()
+            .filter_map(|id| p.in_use[id as usize].map(|gear| (id, gear)))
+            .collect(),
+        next_gear: p.next_gear,
     };
     ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .expect("os dados do jogo sempre viram texto")
@@ -193,11 +221,18 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     }
     let lands = lands.into();
     check(&file, &lands).map_err(|why| SaveError::Unreadable(why.into()))?;
+    let mut melted = 0;
+    if version < PIECES {
+        melted = forge_pieces(&mut file, &data.loot);
+    } else {
+        check_gear(&file).map_err(|why| SaveError::Unreadable(why.into()))?;
+    }
 
     let mut world = World::new_game(data, lands, file.class, file.steps);
     world.flags = file.flags;
     world.last_campfire = file.last_campfire;
     world.doorstep = file.doorstep;
+    world.melted = melted;
     world.steps = file.steps;
     world.deaths = file.deaths;
     world.owed = file.tallies.is_none();
@@ -222,8 +257,12 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
             level: saved.level,
             xp: saved.xp,
         };
-        p.blades[saved.id as usize] = saved.copies;
     }
+    p.gear = file.gear;
+    for (sword, gear) in file.in_use {
+        p.in_use[sword as usize] = Some(gear);
+    }
+    p.next_gear = file.next_gear;
     p.equipped = file.equipped;
     p.active = usize::from(p.equipped[0].is_none() && p.equipped[1].is_some());
     p.pinned = file.pinned;
@@ -244,6 +283,97 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     world.player.revive(bed);
     world.seen.look(bed);
     Ok(world)
+}
+
+/// Transforma os contadores de um save antigo em peças, sempre as mesmas para o mesmo arquivo.
+/// Devolve quantas cópias passaram do limite e viraram fragmentos.
+fn forge_pieces(file: &mut SaveFile, loot: &LootDef) -> u32 {
+    file.gear.clear();
+    file.in_use.clear();
+    let mut next = 0;
+    let (mut melted, mut fragments) = (0u32, 0u32);
+    for sword in &file.swords {
+        let item = Item::Weapon(sword.id);
+        let mut counts = sword.copies.unwrap_or(ONE_RARE);
+        if counts == [0; 7] {
+            counts[Rarity::Common as usize] = 1;
+        }
+        let seed = file
+            .steps
+            .wrapping_mul(31)
+            .wrapping_add(file.class as u64)
+            .wrapping_mul(31)
+            .wrapping_add(sword.id as u64);
+        let mut rng = Rng::new(seed);
+        let favorite = file.workshop.favorites.contains(&item);
+        let mut room = KEPT_COPIES;
+        let first = next;
+        for rarity in Rarity::ALL.into_iter().rev() {
+            let count = counts[rarity as usize];
+            let kept = count.min(room);
+            room -= kept;
+            for _ in 0..kept {
+                let mut gear = Gear::roll(next, item, rarity, loot, &mut rng);
+                gear.favorite = favorite;
+                file.gear.push(gear);
+                next += 1;
+            }
+            let rest = count - kept;
+            melted = melted.saturating_add(rest);
+            fragments = fragments.saturating_add(rest.saturating_mul(rarity.value()));
+        }
+        // A primeira é a de maior grau.
+        file.in_use.push((sword.id, first));
+    }
+    file.next_gear = next;
+    file.workshop.fragments = file.workshop.fragments.saturating_add(fragments);
+    let amulet = |item: &Item| matches!(item, Item::Amulet(_));
+    file.workshop.favorites.retain(amulet);
+    melted
+}
+
+/// Recusa peças que o jogo nunca gravaria. Os limites são os do grau, e não os da tabela atual, para
+/// mudar as faixas depois não invalidar peças antigas.
+fn check_gear(file: &SaveFile) -> Result<(), &'static str> {
+    let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
+    rule(file.next_gear <= LAST_GEAR, "próximo número impossível")?;
+    let mut numbers = HashSet::new();
+    for gear in &file.gear {
+        rule(numbers.insert(gear.id), "número de peça repetido")?;
+        rule(gear.id < file.next_gear, "próximo número já usado")?;
+        let known = gear
+            .sword()
+            .is_some_and(|id| file.swords.iter().any(|s| s.id == id));
+        rule(known, "peça de arma que o jogador não tem")?;
+        rule(
+            gear.affixes.len() <= gear.rarity.affixes(),
+            "status demais para o grau",
+        )?;
+        for (i, affix) in gear.affixes.iter().enumerate() {
+            let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
+            rule(!again, "status repetido")?;
+            rule(
+                (1..=gear.rarity.top_tier()).contains(&affix.tier),
+                "tier acima do grau",
+            )?;
+            rule(
+                (1..=100).contains(&affix.value),
+                "valor de status impossível",
+            )?;
+        }
+        rule(
+            gear.effect.is_none() || gear.rarity >= Rarity::Mythic,
+            "efeito abaixo da mítica",
+        )?;
+    }
+    for &(sword, id) in &file.in_use {
+        let mut pieces = file.gear.iter();
+        rule(
+            pieces.any(|g| g.id == id && g.sword() == Some(sword)),
+            "peça em uso que não existe",
+        )?;
+    }
+    Ok(())
 }
 
 fn read<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, SaveError> {

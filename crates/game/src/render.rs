@@ -2,7 +2,6 @@ use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
 
-use laminas_core::blades::Blade;
 use laminas_core::blood::{Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
@@ -11,7 +10,7 @@ use laminas_core::dens::Den;
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::field::WaveKind;
 use laminas_core::lands::{Lands, Place};
-use laminas_core::loot::{Charm, CharmKind, Drop, ORB_STEPS, Prize, Rarity};
+use laminas_core::loot::{CharmKind, Drop, ORB_STEPS, Prize, Rarity};
 use laminas_core::map::{Map, Marker, TILE, Tile};
 use laminas_core::math::{Dir8, Vec2 as Pos, ticks, vec2 as pos};
 use laminas_core::player::{
@@ -438,10 +437,8 @@ impl Canvas {
             }
         }
         for drop in &world.drops {
-            match drop.prize {
-                Prize::Charm(Charm { rarity, .. }) | Prize::Blade(Blade { rarity, .. })
-                    if rarity > Rarity::Common =>
-                {
+            match drop.prize.equipment() {
+                Some((_, rarity)) if rarity > Rarity::Common => {
                     add(drop.pos, 44.0, rarity_color(rarity));
                 }
                 _ => {}

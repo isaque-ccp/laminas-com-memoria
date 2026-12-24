@@ -101,8 +101,8 @@ fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
         _ => None,
     });
     for drop in &w.drops {
-        match drop.prize {
-            Prize::Blade(b) => blade = Some(b.id),
+        match &drop.prize {
+            Prize::Blade(gear) => blade = gear.sword(),
             Prize::Charm(c) => charm = Some(c.kind),
             Prize::Orb => {}
         }

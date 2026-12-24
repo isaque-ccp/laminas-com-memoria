@@ -443,9 +443,6 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         if let Some(hand) = hand {
             font.draw(&(hand + 1).to_string(), at.x + 2.0, at.y - 1.0, GOLD);
         }
-        if player.forgeable_sword(id).is_some() {
-            font.draw("X", at.right() - 7.0, at.bottom() - 11.0, BREATH);
-        }
     }
 
     let points = if player.points == 1 {
@@ -521,7 +518,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let kind = kind_name(def.kind);
     font.draw(kind, X + font.width(&def.name) as f32 + 6.0, 16.0, SKY);
     font.draw(&text.owner, X, 27.0, FADED);
-    counts(font, player.stock(Item::Weapon(id)), 12.0, 151.0, 15.0);
+    counts(font, &player.stock(Item::Weapon(id)), 12.0, 151.0, 15.0);
     let grade = format!(
         "{} +{}%",
         blade_rarity(rarity),
@@ -566,16 +563,12 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
         true => "Enter mão 2",
         false => "Enter mão 1",
     };
-    let forge = match player.forgeable_sword(id) {
-        Some(to) => fuse_hint(to, blade_rarity(to)),
-        None => String::new(),
-    };
     let pin = if player.mastered(id) {
         "M fixar técnica   "
     } else {
         ""
     };
-    hint(font, &format!("{hand}   {forge}{pin}Tab amuletos"));
+    hint(font, &format!("{hand}   {pin}Tab amuletos"));
 }
 
 /// Onde procurar uma arma que ainda não veio.
@@ -675,9 +668,6 @@ fn charms(app: &App, font: &Font, sprites: &Sprites) {
                 }
                 None => font.centered("?", middle.x, middle.y - 6.0, FADED),
             }
-            if bag.forgeable(kind).is_some() {
-                font.draw("X", at.right() - 9.0, at.y, BREATH);
-            }
         }
     }
     font.draw(
@@ -726,7 +716,7 @@ fn charms(app: &App, font: &Font, sprites: &Sprites) {
         41.0,
         rarity_color(best),
     );
-    counts(font, player.stock(Item::Amulet(kind)), X + 9.0, 57.0, 23.0);
+    counts(font, &player.stock(Item::Amulet(kind)), X + 9.0, 57.0, 23.0);
     if kind == CharmKind::Luck {
         font.draw(
             &format!("+{} de Fortuna", best.coin_bonus()),
@@ -737,16 +727,12 @@ fn charms(app: &App, font: &Font, sprites: &Sprites) {
     }
     let y = font.paragraph(&text.text, X, 79.0, CHARM_W, PAPER);
     font.paragraph(&format!("De: {}", text.from), X, y, CHARM_W, FADED);
-    let forge = match bag.forgeable(kind) {
-        Some(to) => fuse_hint(to, rarity_name(to)),
-        None => String::new(),
-    };
     let wear = match (bag.wears(kind), used < WORN) {
         (true, _) => "Enter tirar   ",
         (false, true) => "Enter usar   ",
         _ => "Tire um para usar este   ",
     };
-    hint(font, &format!("{wear}{forge}M forja   Esc sair"));
+    hint(font, &format!("{wear}M forja   Esc sair"));
 }
 
 fn boon_icon(sprites: &Sprites, boon: Boon, (x, y): (f32, f32), scale: f32) {
@@ -817,14 +803,6 @@ fn victory(app: &App, font: &Font, sprites: &Sprites) {
     font.centered("Enter continuar explorando", MIDDLE, 142.0, FADED);
 }
 
-fn fuse_hint(to: Rarity, name: &str) -> String {
-    if to.fee() == 0 {
-        format!("X forjar {name}   ")
-    } else {
-        format!("X {name} ({} frag.)   ", to.fee())
-    }
-}
-
 fn counts(font: &Font, stock: &[u32; 7], x: f32, y: f32, step: f32) {
     for (r, n) in Rarity::ALL.into_iter().zip(stock) {
         let x = x + step * r as usize as f32;
@@ -860,7 +838,8 @@ fn item_icon(sprites: &Sprites, item: Item, x: f32, y: f32) {
 }
 
 fn backpack(app:&App,font:&Font,sprites:&Sprites) {
-    use crate::backpack::{List,PAGE,COLS,FILTERS};
+    use laminas_core::workshop::Piece;
+    use crate::backpack::{List,PAGE,COLS,FILTERS,look};
     let Some(s)=&app.session else{return};
     let p=&s.world.player;
     let bag=&app.backpack;
@@ -882,18 +861,19 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let rect=Rect::new(x,y,23.0,23.0);
         sprites.frame(SLOT,rect,Color{a:0.52,..WHITE});
         let Some(piece)=list.get(at) else {continue};
-        let c=rarity_color(piece.rarity);
+        let Some((item,rarity))=look(p,piece) else {continue};
+        let c=rarity_color(rarity);
         let marked=bag.marked.contains(&piece);
         let tint=if marked {BREATH}else{c};
         draw_rectangle(x,y,23.0,23.0,Color{a:if marked {0.27}else{0.11},..tint});
         draw_rectangle_lines(x+0.5,y+0.5,22.0,22.0,1.3,Color{a:0.8,..tint});
         draw_rectangle(x+4.0,y+21.0,15.0,1.5,c);
-        match piece.item{
+        match item{
             Item::Weapon(id)=>sword_icon(sprites,id as u32,x+11.0,y+11.0,0.64),
             Item::Amulet(k)=>charm_icon(sprites,k,(x+11.5,y+11.5),1.08,WHITE),
         }
         if p.protected(piece) {
-            let lock=if p.favorite(piece.item){GOLD}else{PAPER};
+            let lock=if p.favorite(piece){GOLD}else{PAPER};
             draw_rectangle(x+1.0,y+1.0,7.0,8.0,DARK);
             draw_rectangle_lines(x+2.8,y+2.0,3.4,4.0,1.4,lock);
             draw_rectangle(x+2.0,y+4.5,5.0,3.5,lock);
@@ -911,9 +891,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
     }
     font.centered(&format!("Q  ←    {} / {}    →  R",page+1,pages),87.0,126.0,FADED);
     let mid=246.0;
-    if let Some(piece)=list.get(bag.index) {
-        let item=piece.item;
-        let r=piece.rarity;
+    if let Some(piece)=list.get(bag.index) && let Some((item,r))=look(p,piece) {
         let c=rarity_color(r);
         let y=45.0+(app.clock as f32/18.0).sin()*1.3;
         draw_circle(mid,45.0,19.0,Color{a:0.09,..c});
@@ -930,9 +908,10 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         };
         font.centered(&stats,mid,91.0,FADED);
         let protected=p.protected(piece);
-        let worn=match item {Item::Weapon(id)=>p.equipped.contains(&Some(id)),Item::Amulet(k)=>p.bag.wears(k)};
-        let status=if p.favorite(item) {"Favorito protegido"}
+        let worn=match piece {Piece::Gear(id)=>p.in_hand(id),Piece::Charm{kind,..}=>p.bag.wears(kind)};
+        let status=if p.favorite(piece) {"Favorito protegido"}
         else if protected && worn {"Em uso  /  protegida"}
+        else if protected && matches!(item,Item::Weapon(_)) {"Única cópia protegida"}
         else if protected {"Melhor cópia protegida"}
         else if bag.marked.contains(&piece) {"Marcada para reciclar"} else {"Disponível"};
         font.centered(status,mid,105.0,if protected {GOLD}else{BREATH});
@@ -954,7 +933,9 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         font.centered("Reciclar a seleção?",MIDDLE,33.0,GOLD);
         font.centered(&format!("{} peças   →   {} fragmentos",result.copies,result.fragments),MIDDLE,49.0,SKY);
         let mut totals=[0;7];
-        for piece in &bag.marked{totals[piece.rarity as usize]+=1;}
+        for &piece in &bag.marked{
+            if let Some((_,rarity))=look(p,piece) {totals[rarity as usize]+=1;}
+        }
         counts(font,&totals,57.0,68.0,34.0);
         font.centered("Inclui as marcações de todos os filtros.",MIDDLE,86.0,PAPER);
         font.centered("Não dá para desfazer.",MIDDLE,100.0,ORANGE);
@@ -983,27 +964,31 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
     });
     let mut copy = String::from("Escolha uma arma");
     if let Some(item) = selected {
-        let r = p.highest(item).unwrap_or(Rarity::Common);
+        let piece = p.current(item);
+        let r = match item {
+            Item::Weapon(id) => p.rarity(id),
+            Item::Amulet(kind) => p.bag.best(kind).unwrap_or(Rarity::Common),
+        };
         let col = rarity_color(r);
         font.centered(&format!("←  {}  →", item_name(app, item)), 78.0, 23.0, col);
         sprites.frame(SLOT_CHOSEN, Rect::new(13.0, 39.0, 32.0, 32.0), WHITE);
         item_icon(sprites, item, 29.0, 55.0);
         font.draw(grade(item, r), 51.0, 40.0, col);
-        let locked = p.favorite(item);
+        let locked = piece.is_some_and(|piece| p.favorite(piece));
         font.draw(
             if locked { "Favorito" } else { "X  Proteger" },
             51.0,
             55.0,
             if locked { GOLD } else { PAPER },
         );
-        counts(font, p.stock(item), 19.0, 76.0, 20.0);
+        counts(font, &p.stock(item), 19.0, 76.0, 20.0);
         font.centered(
             &format!("Item {} de {}", app.work_item + 1, items.len()),
             78.0,
             92.0,
             FADED,
         );
-        if let Some((r, cost)) = p.upgrade_price(item) {
+        if let Some((r, cost)) = piece.and_then(|piece| p.upgrade_price(piece.into())) {
             upgrade = format!("{} por {cost}", grade(item, r));
         }
         if matches!(item, Item::Weapon(_)) {
@@ -1050,9 +1035,9 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
         font.draw(value, 177.0, y + 11.0, if chosen { SKY } else { FADED });
     }
     let notes = [
-        "Guarda a melhor de cada tipo e todos os favoritos.",
+        "Armas até raras. Protegidas sempre ficam.",
         "Pode subir o grau de cada prêmio uma vez.",
-        "Melhora a melhor cópia e mantém o domínio.",
+        "Melhora a peça em uso e mantém o domínio.",
         "Só cria armas que você já encontrou.",
         "Ouça o que o ferreiro tem a dizer.",
     ];
@@ -1086,14 +1071,19 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
             SKY,
         );
         let mut extra = [0u32; 7];
-        for item in items {
-            for (n, take) in extra.iter_mut().zip(p.surplus(item)) {
+        for piece in p.leftovers() {
+            if let Some((_, rarity)) = crate::backpack::look(p, piece) {
+                extra[rarity as usize] += 1;
+            }
+        }
+        for kind in CharmKind::ALL {
+            for (n, take) in extra.iter_mut().zip(p.surplus(kind)) {
                 *n = n.saturating_add(take);
             }
         }
         counts(font, &extra, 57.0, 66.0, 34.0);
         font.centered(
-            "A melhor de cada tipo e os favoritos ficam.",
+            "Protegidas e armas épicas ou melhores ficam.",
             MIDDLE,
             85.0,
             PAPER,

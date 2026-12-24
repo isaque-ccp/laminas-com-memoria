@@ -228,6 +228,10 @@ impl Session {
             session.sounds.extend(sound_for(&event, sword));
             session.react(event, texts);
         }
+        let melted = session.world.melted;
+        if melted > 0 {
+            session.toast(format!("{melted} cópias antigas viraram fragmentos"));
+        }
         // Quem já tem espada e ainda não saiu da vila acorda sabendo por onde se sai.
         let world = &session.world;
         if !world.player.owned.is_empty() && !Place::WORLDS.into_iter().any(|to| world.visited(to))
@@ -693,7 +697,7 @@ impl Session {
                 self.reveals.push(Reveal{item,rarity,pos,age:0,automatic,collected:false,new:false});
             }
             Event::Looted(charm) => self.picked(Item::Amulet(charm.kind),charm.rarity,false),
-            Event::Armed{blade,new}=> self.picked(Item::Weapon(blade.id),blade.rarity,new),
+            Event::Armed{blade,new,..}=> self.picked(Item::Weapon(blade.id),blade.rarity,new),
             Event::BossDefeated => {
                 // A tela de vitória é só da primeira vez.
                 if self.world.tallies[0].wins <= 1 {

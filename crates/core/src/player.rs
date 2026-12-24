@@ -4,10 +4,11 @@ use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
 use crate::finish;
+use crate::gear::{Gear, GearId};
 use crate::input::Input;
 use crate::loot::{Bag, Bonus};
 use crate::map::Map;
-use crate::math::{Dir8, TICK_RATE, Vec2, ticks, vec2};
+use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::technique::TechniqueId;
@@ -459,8 +460,13 @@ pub struct Player {
     pub pinned: Option<TechniqueId>,
     pub(crate) memories: [SwordProgress; SwordId::ALL.len()],
     pub workshop: crate::workshop::Workshop,
-    /// Quantas tem de cada arma, por raridade.
-    pub(crate) blades: [[u32; 7]; SwordId::ALL.len()],
+    /// Cada peça guardada.
+    pub(crate) gear: Vec<Gear>,
+    /// A peça em uso de cada arma. O jogo lembra mesmo quando ela sai das mãos.
+    pub(crate) in_use: [Option<GearId>; SwordId::ALL.len()],
+    pub(crate) next_gear: GearId,
+    /// Os sorteios dos status, separados dos do mundo.
+    pub(crate) dice: Rng,
     pub bag: Bag,
     /// O que os amuletos em uso somam.
     pub bonus: Bonus,
@@ -516,7 +522,10 @@ impl Player {
             pinned: None,
             memories: Default::default(),
             workshop: Default::default(),
-            blades: Default::default(),
+            gear: Vec::new(),
+            in_use: [None; SwordId::ALL.len()],
+            next_gear: 0,
+            dice: Rng::new(0),
             bag: Bag::default(),
             bonus: Bonus::default(),
             boons: Vec::new(),

@@ -2,13 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blades::EDGE;
 use crate::data::{GameData, SwordId};
 use crate::loot::{LootDef, Rarity};
 use crate::math::Rng;
 use crate::workshop::Item;
-
-/// Quanto o grau da peça multiplica o dano.
-pub const PIECE_EDGE: [f32; 7] = [1.0, 1.03, 1.06, 1.10, 1.15, 1.20, 1.25];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AffixKind {
@@ -40,7 +38,7 @@ impl AffixKind {
     ];
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Affix {
     pub kind: AffixKind,
     /// De 1 a 5.
@@ -87,7 +85,7 @@ pub struct EffectDef {
 
 pub type GearId = u32;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gear {
     pub id: GearId,
     pub item: Item,
@@ -176,7 +174,7 @@ impl Gear {
         self.sword().map_or(0.0, |id| {
             let sword = data.sword(id);
             let edge = 1.0 + self.value(AffixKind::Edge) as f32 / 100.0;
-            sword.base / sword.light_s * PIECE_EDGE[self.rarity as usize] * edge
+            sword.base / sword.light_s * EDGE[self.rarity as usize] * edge
         })
     }
 }
@@ -211,9 +209,9 @@ pub struct Comparison {
 }
 
 pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData) -> Comparison {
-    let before = old.map_or(0.0, |gear| gear.pace(data));
-    let pace = if before > 0.0 {
-        ((new.pace(data) / before - 1.0) * 100.0).round() as i32
+    let (now, before) = (new.pace(data), old.map_or(0.0, |gear| gear.pace(data)));
+    let pace = if now > 0.0 && before > 0.0 {
+        ((now / before - 1.0) * 100.0).round() as i32
     } else {
         0
     };

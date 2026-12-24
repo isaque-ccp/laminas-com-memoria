@@ -1,12 +1,13 @@
 //! Os covis: em cada mundo, três esconderijos com um campeão que guarda um baú. Descansar traz os
 //! dois de volta.
 
-use crate::blades::{Blade, rarity_of};
+use crate::blades::rarity_of;
 use crate::data::{EnemyKind, SwordId};
 use crate::enemy::Enemy;
 use crate::loot::{Charm, CharmKind, Prize};
 use crate::map::Marker;
 use crate::math::{Vec2, vec2};
+use crate::workshop::Item;
 use crate::world::{Event, World};
 
 /// As chances de cada peça de um baú de covil: rara ou épica, e lendária ou melhor.
@@ -89,7 +90,8 @@ impl World {
             let id = weapons[self.luck.below(weapons.len())];
             let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
             let rarity = self.lucky_grade(rarity, fortune, events);
-            self.let_fall(Prize::Blade(Blade { id, rarity }), at + vec2(-9.0, 15.0));
+            let gear = self.roll_gear(Item::Weapon(id), rarity);
+            self.let_fall(Prize::Blade(gear), at + vec2(-9.0, 15.0));
         }
         let kind = charms[self.luck.below(charms.len())];
         let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);

@@ -3,7 +3,7 @@ use std::{fs, io};
 
 use laminas_core::data::GameData;
 use laminas_core::lands::Lands;
-use laminas_core::save::from_text;
+use laminas_core::save::{SAVE_VERSION, from_text, version_of};
 use laminas_core::world::World;
 use serde::{Deserialize, Serialize};
 
@@ -47,7 +47,28 @@ pub fn erase(dir: &Path, slot: usize) -> io::Result<()> {
 
 /// Grava em um arquivo temporário e só então troca o antigo, para nunca perder os dois.
 pub fn store(dir: &Path, slot: usize, text: &str) -> io::Result<()> {
+    keep_old(dir, slot)?;
     replace(dir, &file(slot), text)
+}
+
+/// Antes de gravar por cima de um save de versão anterior, guarda o original ao lado. Sem a cópia,
+/// nada é gravado.
+fn keep_old(dir: &Path, slot: usize) -> io::Result<()> {
+    let bytes = match fs::read(dir.join(file(slot))) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    let Ok(old) = String::from_utf8(bytes) else {
+        return Ok(());
+    };
+    match version_of(&old) {
+        Some(version) if version < SAVE_VERSION => {
+            let base = format!("{}.versao-{version}", stem(slot));
+            replace(dir, &free_name(dir, &base), &old)
+        }
+        _ => Ok(()),
+    }
 }
 
 fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
@@ -72,7 +93,7 @@ pub fn load(dir: &Path, slot: usize, data: &GameData, lands: &Lands) -> LoadOutc
             },
         },
     };
-    let backup = free_backup(dir, slot);
+    let backup = dir.join(free_name(dir, &format!("{}.danificado", stem(slot))));
     let copied = fs::copy(&path, &backup).is_ok();
     LoadOutcome::Damaged {
         backup: copied.then_some(backup),
@@ -81,12 +102,11 @@ pub fn load(dir: &Path, slot: usize, data: &GameData, lands: &Lands) -> LoadOutc
 }
 
 /// Um nome de cópia que ainda não existe, para uma cópia nunca apagar outra.
-fn free_backup(dir: &Path, slot: usize) -> PathBuf {
-    let stem = stem(slot);
-    let numbered = (2..).map(|n| dir.join(format!("{stem}.danificado-{n}.ron")));
-    std::iter::once(dir.join(format!("{stem}.danificado.ron")))
+fn free_name(dir: &Path, base: &str) -> String {
+    let numbered = (2..).map(|n| format!("{base}-{n}.ron"));
+    std::iter::once(format!("{base}.ron"))
         .chain(numbered)
-        .find(|path| !path.exists())
+        .find(|name| !dir.join(name).exists())
         .expect("sempre há um número livre")
 }
 
@@ -207,6 +227,34 @@ mod tests {
             fs::read_to_string(dir.0.join("save.ron")).unwrap(),
             "antigo"
         );
+    }
+
+    #[test]
+    fn an_old_save_is_copied_before_it_is_replaced() {
+        let dir = Folder::new("versao");
+        let (_, _, new) = game();
+        let old = include_str!("../../core/tests/saves/v3.ron");
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("save.ron"), old).unwrap();
+        store(&dir.0, 0, &new).unwrap();
+        let read = |name: &str| fs::read_to_string(dir.0.join(name)).unwrap();
+        assert_eq!(read("save.versao-3.ron"), old);
+        assert_eq!(read("save.ron"), new);
+        // Sobre a versão de agora não há o que guardar.
+        store(&dir.0, 0, &new).unwrap();
+        assert!(!dir.0.join("save.versao-3-2.ron").exists());
+        assert!(!dir.0.join("save.versao-4.ron").exists());
+
+        // Outra cópia nunca apaga a primeira.
+        fs::write(dir.0.join("save.ron"), old).unwrap();
+        store(&dir.0, 0, &new).unwrap();
+        assert_eq!(read("save.versao-3-2.ron"), old);
+
+        // Uma pasta no lugar do temporário da cópia faz a cópia falhar.
+        fs::write(dir.0.join("save.ron"), old).unwrap();
+        fs::create_dir(dir.0.join("save.versao-3-3.ron.tmp")).unwrap();
+        assert!(store(&dir.0, 0, &new).is_err());
+        assert_eq!(read("save.ron"), old);
     }
 
     #[test]

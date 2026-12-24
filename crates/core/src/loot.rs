@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::{Blade, boss_index, rarity_of};
 use crate::data::SwordId;
 use crate::data::{EnemyKind, GameData};
-use crate::gear::{AffixDef, EffectDef};
+use crate::gear::{AffixDef, EffectDef, Gear};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
@@ -14,8 +14,6 @@ use crate::world::{Event, World};
 
 /// Quantos amuletos dá para usar ao mesmo tempo.
 pub const WORN: usize = 3;
-/// Quantos iguais viram um da raridade seguinte.
-pub const FORGE: u32 = 3;
 /// Passos até o jogador poder pegar o que acabou de cair.
 const POP: u32 = 22;
 /// Uma gota de vida some depois disto. Amuletos ficam até serem pegos.
@@ -74,7 +72,7 @@ impl CharmKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Rarity {
     Common,
     Uncommon,
@@ -148,24 +146,6 @@ impl LootDef {
     }
 }
 
-/// A raridade que três iguais dão agora, da mais baixa para a mais alta.
-pub(crate) fn forgeable_in(counts: &[u32; 7]) -> Option<Rarity> {
-    let below = Rarity::ALL.into_iter();
-    below
-        .zip(Rarity::ALL.into_iter().skip(1))
-        .find(|(from, _)| counts[*from as usize] >= FORGE)
-        .map(|(_, to)| to)
-}
-
-/// Troca três iguais por um da raridade seguinte.
-pub(crate) fn forge_in(counts: &mut [u32; 7], fragments: &mut u32) -> Option<Rarity> {
-    let rarity = forgeable_in(counts)?;
-    *fragments = fragments.checked_sub(rarity.fee())?;
-    counts[rarity as usize - 1] -= FORGE;
-    counts[rarity as usize] = counts[rarity as usize].saturating_add(1);
-    Some(rarity)
-}
-
 /// Os amuletos do jogador. De cada tipo, vale sempre o de maior raridade.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Bag {
@@ -199,7 +179,7 @@ impl Bag {
     }
 
     /// Guarda um amuleto. O primeiro de um tipo já vai para um espaço livre.
-    fn add(&mut self, charm: Charm) {
+    pub(crate) fn add(&mut self, charm: Charm) {
         let new = self.best(charm.kind).is_none();
         let count = &mut self.counts[charm.kind as usize][charm.rarity as usize];
         *count = count.saturating_add(1);
@@ -222,16 +202,6 @@ impl Bag {
             }
             None => false,
         }
-    }
-
-    /// A raridade que dá para forjar agora, da mais baixa para a mais alta.
-    pub fn forgeable(&self, kind: CharmKind) -> Option<Rarity> {
-        forgeable_in(&self.counts[kind as usize])
-    }
-
-    fn forge(&mut self, kind: CharmKind, fragments: &mut u32) -> Option<Charm> {
-        let rarity = forge_in(&mut self.counts[kind as usize], fragments)?;
-        Some(Charm { kind, rarity })
     }
 }
 
@@ -306,17 +276,18 @@ impl Player {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Prize {
     Orb,
     Charm(Charm),
-    Blade(Blade),
+    /// A arma do chão já é a peça final, com os status sorteados.
+    Blade(Gear),
 }
 
 impl Prize {
-    pub fn equipment(self)->Option<(Item,Rarity)> {
+    pub fn equipment(&self)->Option<(Item,Rarity)> {
         match self {
-            Self::Blade(b)=>Some((Item::Weapon(b.id),b.rarity)),
+            Self::Blade(g)=>Some((g.item,g.rarity)),
             Self::Charm(c)=>Some((Item::Amulet(c.kind),c.rarity)),
             Self::Orb=>None,
         }
@@ -334,7 +305,7 @@ pub struct Treasure {
 }
 
 /// Algo caído no chão, à espera do jogador.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Drop {
     pub pos: Vec2,
     pub prize: Prize,
@@ -407,14 +378,16 @@ impl World {
             let base = rarity_of(0.55, 0.12, rng);
             let rarity = promote(base, fortune, rng);
             let item = if rng.below(2) == 0 {
-                let id = weapons[rng.below(weapons.len())];
-                self.player.receive_blade(Blade { id, rarity });
-                Item::Weapon(id)
+                Item::Weapon(weapons[rng.below(weapons.len())])
             } else {
-                let kind = CharmKind::of(realm).nth(rng.below(3)).unwrap();
-                self.player.bag.add(Charm { kind, rarity });
-                Item::Amulet(kind)
+                Item::Amulet(CharmKind::of(realm).nth(rng.below(3)).unwrap())
             };
+            match item {
+                Item::Weapon(id) => {
+                    self.receive_blade(Blade { id, rarity });
+                }
+                Item::Amulet(kind) => self.player.bag.add(Charm { kind, rarity }),
+            }
             items.push((item, rarity, rarity != base));
         }
         self.player.dress(&self.data);
@@ -453,7 +426,8 @@ impl World {
                 self.collect_blade(blade, events);
             } else {
                 let aside = Vec2 { x: 0.0, y: -7.0 };
-                self.let_fall(Prize::Blade(blade), pos + aside);
+                let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
+                self.let_fall(Prize::Blade(gear), pos + aside);
             }
         }
         let feast = if self.player.bonus.feast { FEAST } else { 0.0 };
@@ -490,7 +464,7 @@ impl World {
             if alive && drop.age > POP && (hurt || !orb) {
                 let way = at - drop.pos;
                 if way.length() <= PICK_REACH {
-                    taken.push(drop.prize);
+                    taken.push(drop.prize.clone());
                     return false;
                 }
                 if way.length() <= PULL_REACH {
@@ -506,7 +480,7 @@ impl World {
                     self.player.heal(amount, events);
                 }
                 Prize::Charm(charm) => self.collect(charm, events),
-                Prize::Blade(blade) => self.collect_blade(blade, events),
+                Prize::Blade(gear) => self.collect_gear(gear, events),
             }
         }
     }
@@ -516,16 +490,6 @@ impl World {
         let done = self.player.bag.toggle(kind);
         self.player.dress(&self.data);
         done
-    }
-
-    /// Junta três amuletos iguais em um melhor.
-    pub fn forge_charm(&mut self, kind: CharmKind) -> Option<Charm> {
-        let made = self
-            .player
-            .bag
-            .forge(kind, &mut self.player.workshop.fragments);
-        self.player.dress(&self.data);
-        made
     }
 }
 

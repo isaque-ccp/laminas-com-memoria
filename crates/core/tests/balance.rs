@@ -135,7 +135,7 @@ fn swords_get_stronger_from_realm_to_realm() {
     }
     for pair in steps.windows(3) {
         let ((least, _), (_, best)) = (pair[0], pair[2]);
-        assert!(least * EDGE[2] < best, "{least} lendária contra {best}");
+        assert!(least * EDGE[4] < best, "{least} lendária contra {best}");
     }
 }
 

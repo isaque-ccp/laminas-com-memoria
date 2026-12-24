@@ -1,16 +1,18 @@
-//! As armas que caem: a raridade de cada uma, a forja e o que os chefes guardam.
+//! As armas que caem: a peça de cada uma, a que está em uso e o que os chefes guardam.
 
 use serde::{Deserialize, Serialize};
 
 use crate::data::{EnemyKind, SwordId};
+use crate::gear::{Gear, GearId};
 use crate::lands::Realm;
-use crate::loot::{Rarity, forge_in, forgeable_in, roll};
+use crate::loot::{Charm, Rarity, roll};
 use crate::math::Rng;
 use crate::player::Player;
+use crate::workshop::Item;
 use crate::world::{Event, World};
 
 /// Quanto cada raridade multiplica o dano da arma.
-pub const EDGE: [f32; 7] = [1.0, 1.05, 1.12, 1.20, 1.30, 1.42, 1.55];
+pub const EDGE: [f32; 7] = [1.0, 1.03, 1.06, 1.10, 1.15, 1.20, 1.25];
 
 /// Uma arma com a raridade dela.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,42 +40,73 @@ pub fn boss_index(kind: EnemyKind) -> Option<usize> {
 }
 
 impl Player {
-    pub fn copies(&self, id: SwordId, rarity: Rarity) -> u32 {
-        self.blades[id as usize][rarity as usize]
+    /// Todas as peças guardadas.
+    pub fn gear(&self) -> &[Gear] {
+        &self.gear
     }
 
-    /// A raridade que vale: a maior que o jogador tem.
+    pub fn gear_by(&self, id: GearId) -> Option<&Gear> {
+        self.gear.iter().find(|g| g.id == id)
+    }
+
+    /// A peça desta arma que vale: a em uso. Se ela sumiu, a de maior grau.
+    pub fn gear_of(&self, sword: SwordId) -> Option<&Gear> {
+        let used = self.in_use[sword as usize].and_then(|id| self.gear_by(id));
+        used.filter(|g| g.sword() == Some(sword))
+            .or_else(|| self.best_gear(sword))
+    }
+
+    /// A de maior grau; entre iguais, a mais antiga.
+    pub(crate) fn best_gear(&self, sword: SwordId) -> Option<&Gear> {
+        let mine = self.gear.iter().filter(|g| g.sword() == Some(sword));
+        mine.min_by_key(|g| std::cmp::Reverse(g.rarity))
+    }
+
+    /// Põe esta peça em um espaço. Devolve `false` se ela não existe ou não deu para equipar.
+    pub fn equip_gear(&mut self, slot: usize, id: GearId) -> bool {
+        let Some(sword) = self.gear_by(id).and_then(Gear::sword) else {
+            return false;
+        };
+        let done = self.equip(slot, sword);
+        if done {
+            self.in_use[sword as usize] = Some(id);
+        }
+        done
+    }
+
+    pub fn copies(&self, sword: SwordId, rarity: Rarity) -> u32 {
+        let mine = self.gear.iter().filter(|g| g.sword() == Some(sword));
+        mine.filter(|g| g.rarity == rarity).count() as u32
+    }
+
+    /// O grau da peça que vale.
     pub fn rarity(&self, id: SwordId) -> Rarity {
-        let mut rarities = Rarity::ALL.into_iter().rev();
-        let best = rarities.find(|r| self.copies(id, *r) > 0);
-        best.unwrap_or(Rarity::Common)
+        self.gear_of(id).map_or(Rarity::Common, |g| g.rarity)
     }
 
-    /// Quanto a raridade multiplica o dano desta arma.
+    /// Quanto o grau da peça que vale multiplica o dano desta arma.
     pub fn edge(&self, id: SwordId) -> f32 {
         EDGE[self.rarity(id) as usize]
     }
 
-    /// A raridade que dá para forjar agora com as armas iguais a esta.
-    pub fn forgeable_sword(&self, id: SwordId) -> Option<Rarity> {
-        forgeable_in(&self.blades[id as usize])
-    }
-
-    /// Junta três iguais em uma melhor. O domínio continua.
-    pub fn forge_sword(&mut self, id: SwordId) -> Option<Blade> {
-        let rarity = forge_in(&mut self.blades[id as usize], &mut self.workshop.fragments)?;
-        Some(Blade { id, rarity })
-    }
-
-    /// Guarda uma arma, e a equipa se houver espaço. Devolve se é a primeira desse tipo.
-    pub(crate) fn receive_blade(&mut self, blade: Blade) -> bool {
-        let count = &mut self.blades[blade.id as usize][blade.rarity as usize];
-        *count = count.saturating_add(1);
-        let new = !self.owned.contains(&blade.id);
+    /// Guarda uma peça de arma, e equipa a arma se ela é nova e há espaço. Devolve se é a primeira
+    /// desse tipo. A peça em uso nunca é trocada por uma que chega.
+    fn receive_gear(&mut self, sword: SwordId, gear: Gear) -> bool {
+        if self.best_gear(sword).is_none() {
+            self.in_use[sword as usize] = Some(gear.id);
+        }
+        self.gear.push(gear);
+        let new = !self.owned.contains(&sword);
         if new {
-            self.take_in_hand(blade.id);
+            self.take_in_hand(sword);
         }
         new
+    }
+
+    fn fresh_id(&mut self) -> GearId {
+        let id = self.next_gear;
+        self.next_gear = id.saturating_add(1);
+        id
     }
 }
 
@@ -92,10 +125,47 @@ pub(crate) fn rarity_of(rare: f32, legendary: f32, luck: &mut Rng) -> Rarity {
 }
 
 impl World {
+    /// Sorteia os status de uma peça nova. Usa o sorteio das peças, para não deslocar o do mundo.
+    pub fn roll_gear(&mut self, item: Item, rarity: Rarity) -> Gear {
+        let id = self.player.fresh_id();
+        Gear::roll(id, item, rarity, &self.data.loot, &mut self.player.dice)
+    }
+
+    /// Guarda uma peça que o jogador pegou.
+    pub fn collect_gear(&mut self, mut gear: Gear, events: &mut Vec<Event>) {
+        match gear.item {
+            Item::Weapon(id) => {
+                if self.player.gear_by(gear.id).is_some() {
+                    gear.id = self.player.fresh_id();
+                }
+                let next = gear.id.saturating_add(1);
+                self.player.next_gear = self.player.next_gear.max(next);
+                let (rarity, number) = (gear.rarity, gear.id);
+                let new = self.player.receive_gear(id, gear);
+                events.push(Event::Armed {
+                    blade: Blade { id, rarity },
+                    new,
+                    gear: number,
+                });
+            }
+            // Os amuletos ainda são contadores por grau.
+            Item::Amulet(kind) => {
+                let rarity = gear.rarity;
+                self.collect(Charm { kind, rarity }, events);
+            }
+        }
+    }
+
+    /// Sorteia a peça de uma arma e a guarda, sem anunciar. Devolve se é a primeira desse tipo.
+    pub(crate) fn receive_blade(&mut self, blade: Blade) -> bool {
+        let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
+        self.player.receive_gear(blade.id, gear)
+    }
+
     /// Guarda uma arma que caiu.
     pub fn collect_blade(&mut self, blade: Blade, events: &mut Vec<Event>) {
-        let new = self.player.receive_blade(blade);
-        events.push(Event::Armed { blade, new });
+        let gear = self.roll_gear(Item::Weapon(blade.id), blade.rarity);
+        self.collect_gear(gear, events);
     }
 
     /// A arma que um inimigo deixa. Fora dos reinos, só cópias das que o jogador já conquistou: as da

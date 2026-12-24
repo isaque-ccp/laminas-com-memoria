@@ -232,6 +232,8 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
     // sem sair dele, esquece esse inimigo por vinte.
     let (mut stood, mut since) = (Vec2::ZERO, 0);
     let (mut shunned, mut shuns_until) = (None, 0);
+    // E um do outro lado de uma parede o faz andar de um lado a outro sem nunca acertar.
+    let mut hit_at = 0;
     // Quem está caçando, para não ir e voltar entre dois à mesma distância.
     let mut prey: Option<EntityId> = None;
     for step in 0..130 * 60 * 60 {
@@ -249,9 +251,10 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
         }
         if (w.player.pos - stood).length() > 72.0 || w.arena_locked {
             (stood, since) = (w.player.pos, step);
-        } else if step - since > 600 {
+        }
+        if step - since > 600 || step - hit_at > 30 * 60 {
             shunned = threat(&w, None).map(|e| e.id).or(prey);
-            (since, shuns_until, prey) = (step, step + 1200, None);
+            (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
         }
         // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
         if step >= shuns_until || w.trial.is_some() {
@@ -338,6 +341,9 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
             }
         };
         for event in w.step(&input) {
+            if matches!(event, Event::Hit { .. }) {
+                hit_at = step;
+            }
             if matches!(event, Event::BossDefeated | Event::AkaneDefeated) {
                 lost = 0;
             }
@@ -350,8 +356,11 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
                     arm(&mut w);
                     format!("{id:?}")
                 }
-                Event::Armed { blade, .. } => {
-                    while w.player.forge_sword(blade.id).is_some() {}
+                Event::Armed { blade, gear, .. } => {
+                    // A peça nova não troca a da mão sozinha.
+                    if blade.rarity > w.player.rarity(blade.id) {
+                        assert!(w.player.equip_gear(0, gear));
+                    }
                     arm(&mut w);
                     format!("{:?} {:?}", blade.id, blade.rarity)
                 }

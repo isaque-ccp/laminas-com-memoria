@@ -125,6 +125,9 @@ fn loot_tables_that_break_the_ceiling_are_refused() {
     assert!(parse(&inverted).is_err(), "faixa invertida");
     let empty = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(0, 0), (4, 5), (6, 8)");
     assert!(parse(&empty).is_err(), "faixa vazia");
+    let twice = LOOT.replace("kind: Echo,", "kind: GhostCut,");
+    assert_ne!(twice, LOOT);
+    assert!(parse(&twice).is_err(), "efeito repetido");
     let missing = LOOT.replace("kind: Light,", "kind: Edge,");
     assert!(parse(&missing).is_err(), "tipo faltando ou repetido");
 }

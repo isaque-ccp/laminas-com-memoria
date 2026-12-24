@@ -1,4 +1,4 @@
-//! Gotas de vida, amuletos, raridades e a forja.
+//! Gotas de vida, amuletos e raridades.
 
 mod common;
 
@@ -32,7 +32,7 @@ fn harvest(kind: EnemyKind, count: usize, lucky: bool) -> Vec<Prize> {
         w.enemies.last_mut().unwrap().hp = 0.0;
         w.step(&NONE);
     }
-    w.drops.iter().map(|d| d.prize).collect()
+    w.drops.iter().map(|d| d.prize.clone()).collect()
 }
 
 fn charms(prizes: &[Prize]) -> Vec<Charm> {
@@ -155,23 +155,6 @@ fn only_three_charms_fit_and_only_owned_ones() {
     assert!(!w.wear_charm(CharmKind::Luck), "não cabe");
     assert!(w.wear_charm(CharmKind::Fang));
     assert!(w.wear_charm(CharmKind::Luck));
-}
-
-#[test]
-fn three_equal_charms_become_a_better_one() {
-    let mut w = arena(SwordId::VentoRaso);
-    give(&mut w, CharmKind::Heart, Rarity::Common, 2);
-    assert_eq!(w.forge_charm(CharmKind::Heart), None);
-    give(&mut w, CharmKind::Heart, Rarity::Common, 7);
-    for _ in 0..3 {
-        let made = Some(charm(CharmKind::Heart, Rarity::Uncommon));
-        assert_eq!(w.forge_charm(CharmKind::Heart), made);
-    }
-    let made = Some(charm(CharmKind::Heart, Rarity::Rare));
-    assert_eq!(w.forge_charm(CharmKind::Heart), made);
-    assert_eq!(w.player.max_hp, 126.0, "o que está em uso melhora junto");
-    give(&mut w, CharmKind::Heart, Rarity::Celestial, 5);
-    assert_eq!(w.forge_charm(CharmKind::Heart), None);
 }
 
 #[test]

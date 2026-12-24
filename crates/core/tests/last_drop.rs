@@ -6,7 +6,6 @@ use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::field::WaveKind;
-use laminas_core::map::Marker;
 use laminas_core::math::vec2;
 use laminas_core::save::{from_text, to_text};
 use laminas_core::technique::TechniqueId;
@@ -203,12 +202,8 @@ fn akane_leaves_one_weapon_of_the_blood() {
 
 #[test]
 fn who_beat_akane_when_her_sword_was_certain_receives_it_on_opening() {
-    let mut w = game(ClassId::Knight, 1);
-    use_marker(&mut w, Marker::Chest(0));
-    beat_trial(&mut w);
-    w.flags.akane = true;
-    let hands = w.player.equipped;
-    let mut old = from_text(&before_rarities(&to_text(&w)), data(), all_lands()).unwrap();
+    let hands = [Some(SwordId::VentoRaso), Some(SwordId::Agulha)];
+    let mut old = from_text(OLD_NO_GRADES, data(), all_lands()).unwrap();
     assert!(!old.player.owned.contains(&SwordId::UltimaGota));
     let events = old.claim_rewards();
     assert_eq!(events, [Event::SwordFound(SwordId::UltimaGota)]);

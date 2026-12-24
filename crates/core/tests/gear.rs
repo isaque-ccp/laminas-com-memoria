@@ -148,6 +148,11 @@ fn raising_keeps_what_the_piece_had() {
                 }
                 assert_eq!(now, old, "{rarity:?}");
             }
+            if rarity == Rarity::Celestial {
+                let changed = before.iter().filter(|old| !gear.affixes.contains(old));
+                let had_five = before.iter().any(|a| a.tier == 5);
+                assert!(changed.count() <= usize::from(!had_five), "{before:?}");
+            }
             assert!(gear.affixes.iter().all(|a| a.tier <= rarity.top_tier()));
             if rarity < Rarity::Mythic {
                 assert_eq!(gear.effect, None);
@@ -251,4 +256,12 @@ fn comparison_rows_list_only_what_either_piece_has() {
     assert_eq!(found.pace, 1);
     // Sem a peça atual não há porcentagem a mostrar.
     assert_eq!(compare(&new, None, &data).pace, 0);
+    // Amuleto não tem dano por segundo, de um lado nem do outro.
+    let amulet = Gear::plain(
+        3,
+        Item::Amulet(laminas_core::loot::CharmKind::Fang),
+        Rarity::Epic,
+    );
+    assert_eq!(compare(&amulet, Some(&old), &data).pace, 0);
+    assert_eq!(compare(&new, Some(&amulet), &data).pace, 0);
 }

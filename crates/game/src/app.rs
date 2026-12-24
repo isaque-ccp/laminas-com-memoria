@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use laminas_core::workshop::Upgrade;
 use laminas_core::blades::{Blade, exclusive_of};
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
@@ -486,6 +487,9 @@ impl App {
         }
         let rarity = Rarity::Rare;
         world.collect_blade(Blade { id: sword, rarity }, &mut Vec::new());
+        // Quem já tinha uma melhor treina com ela.
+        let mine = world.player.gear().iter().filter(|g| g.sword() == Some(sword));
+        let strongest = mine.max_by_key(|g| g.rarity).map(|g| g.id);
         world.flags.bragar = boss != EnemyKind::Bragar;
         world.flags.akane = boss == EnemyKind::Murasaki;
         world.flags.murasaki = false;
@@ -499,7 +503,9 @@ impl App {
         while player.memory(sword).level < best(player).unwrap_or(1) {
             player.gain_sword_xp(sword, 1);
         }
-        player.equip(0, sword);
+        if let Some(gear) = strongest {
+            player.equip_gear(0, gear);
+        }
         self.training = Some(to_text(&world));
         self.start_training()
     }
@@ -550,7 +556,7 @@ impl App {
         }
     }
 
-    /// Comandos do inventário: pôr na mão, forjar, fixar a técnica e gastar pontos.
+    /// Comandos do inventário: pôr na mão, fixar a técnica e gastar pontos.
     fn work(&mut self, action: MenuAction) {
         use laminas_core::workshop::Item;
         let Some(s) = &mut self.session else { return };
@@ -568,9 +574,11 @@ impl App {
             self.work_item = (self.work_item + step) % len;
             return;
         }
+        // A Forja age na peça em uso de cada arma, e no melhor amuleto de cada tipo.
+        let piece = item.and_then(|i| w.player.current(i));
         let done = if action == MenuAction::Erase {
-            let Some(item) = item else { return };
-            w.player.toggle_favorite(item);
+            let Some(piece) = piece else { return };
+            w.player.toggle_favorite(piece);
             "Proteção atualizada"
         } else {
             match self.cursor {
@@ -583,8 +591,8 @@ impl App {
                     return;
                 }
                 1 if w.buy_fortune() => "Fortuna permanente +25",
-                2 if item.is_some_and(|i| w.upgrade(i)) => "Grau melhorado",
-                3 if matches!(item,Some(Item::Weapon(id)) if w.player.craft_copy(id)) => {
+                2 if piece.is_some_and(|p| w.upgrade(Upgrade::from(p))) => "Grau melhorado",
+                3 if matches!(item,Some(Item::Weapon(id)) if w.craft_copy(id)) => {
                     "Cópia comum criada"
                 }
                 4 => {
@@ -619,7 +627,6 @@ impl App {
                 let hand = usize::from(player.equipped[0] == Some(id));
                 player.equip(hand, id).then_some(Sfx::Block)
             }
-            (Some(id), MenuAction::Erase) => player.forge_sword(id).map(|_| Sfx::LevelUp),
             (Some(id), MenuAction::Map) => {
                 let technique = TechniqueId::of(id);
                 let pinned = player.pinned == Some(technique);
@@ -638,7 +645,7 @@ impl App {
         }
     }
 
-    /// Comandos dos amuletos: pôr, tirar e forjar.
+    /// Comandos dos amuletos: pôr e tirar.
     fn sort_charms(&mut self, action: MenuAction) {
         let Some(session) = &mut self.session else {
             return;
@@ -646,7 +653,6 @@ impl App {
         let kind = shelf(self.cursor);
         let sound = match action {
             MenuAction::Confirm => session.world.wear_charm(kind).then_some(Sfx::Block),
-            MenuAction::Erase => session.world.forge_charm(kind).map(|_| Sfx::LevelUp),
             _ => None,
         };
         if sound.is_some() {
@@ -740,18 +746,25 @@ mod tests {
             world.collect_blade(
                 Blade {
                     id,
-                    rarity: Rarity::Epic,
+                    rarity: Rarity::Rare,
                 },
                 &mut vec![],
             );
         }
+        let amulet = laminas_core::loot::Charm {
+            kind: CharmKind::Shell,
+            rarity: Rarity::Epic,
+        };
+        world.collect(amulet, &mut vec![]);
+        world.collect(amulet, &mut vec![]);
         for a in [Inventory, Inventory, Map] {
             app.act(a);
         }
         assert_eq!(app.screen, Screen::Workshop);
+        // A favorita é a peça na mão; as sobras são as duas raras e um amuleto.
         app.act(Erase);
-        app.act(Confirm);
-        assert_eq!(app.screen, Screen::Workshop, "favorito");
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert!(player.gear_of(player.sword().unwrap()).unwrap().favorite);
         app.act(Erase);
         app.act(Confirm);
         assert_eq!(app.screen, Screen::Recycle);
@@ -773,9 +786,10 @@ mod tests {
         let mut again = open(&dir);
         again.act(Confirm);
         let p = &again.session.as_ref().unwrap().world.player;
-        assert_eq!(p.workshop.fragments, 6);
+        // Duas raras (10 cada) e um épico (30), menos a Fortuna (25).
+        assert_eq!(p.workshop.fragments, 25);
         assert_eq!(p.workshop.fortune, 25);
-        assert_eq!(p.copies(id, Rarity::Epic), 1);
+        assert_eq!(p.copies(id, Rarity::Rare), 0);
         assert_eq!(p.sword(), Some(id));
     }
 
@@ -1098,15 +1112,6 @@ mod tests {
         assert_eq!(hands(&app), [None, agulha]);
         app.act(MenuAction::Confirm);
         assert_eq!(hands(&app), [agulha, None]);
-        // Três iguais viram uma melhor.
-        let world = &mut app.session.as_mut().unwrap().world;
-        let (id, rarity) = (SwordId::Agulha, Rarity::Common);
-        for _ in 0..2 {
-            world.collect_blade(Blade { id, rarity }, &mut Vec::new());
-        }
-        app.act(MenuAction::Erase);
-        let player = &app.session.as_ref().unwrap().world.player;
-        assert_eq!(player.rarity(id), Rarity::Uncommon);
         for _ in 0..4 {
             app.act(MenuAction::Down);
         }
@@ -1118,16 +1123,14 @@ mod tests {
     }
 
     #[test]
-    fn the_second_page_wears_and_forges_charms() {
+    fn the_second_page_wears_charms() {
         use laminas_core::loot::Charm;
         let dir = folder("amuletos");
         let mut app = open(&dir);
         start(&mut app);
         let world = &mut app.session.as_mut().unwrap().world;
         let (kind, rarity) = (CharmKind::Shell, Rarity::Common);
-        for _ in 0..3 {
-            world.collect(Charm { kind, rarity }, &mut Vec::new());
-        }
+        world.collect(Charm { kind, rarity }, &mut Vec::new());
         app.act(MenuAction::Inventory);
         app.act(MenuAction::Inventory);
         assert_eq!(app.screen, Screen::Charms);
@@ -1136,10 +1139,6 @@ mod tests {
         assert!(bag(&app).wears(kind));
         app.act(MenuAction::Confirm);
         assert!(!bag(&app).wears(kind));
-        app.act(MenuAction::Erase);
-        assert_eq!(bag(&app).best(kind), Some(Rarity::Uncommon));
-        app.act(MenuAction::Erase);
-        assert_eq!(bag(&app).count(kind, Rarity::Uncommon), 1);
         app.act(MenuAction::Confirm);
         app.act(MenuAction::Back);
         app.tick(&mut Latch::default());
@@ -1178,6 +1177,23 @@ mod tests {
         let toasts = &third.session.as_ref().unwrap().toasts;
         assert_eq!(toasts.len(), 1);
         assert_eq!(toasts[0].0, third.texts.portals_here);
+    }
+
+    #[test]
+    fn an_old_save_full_of_copies_says_how_many_became_fragments() {
+        let dir = folder("derretidas");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let old = include_str!("../../core/tests/saves/v3.ron");
+        let old = old.replace("(4, 0, 0, 1, 0, 0, 0)", "(34, 0, 0, 1, 0, 0, 0)");
+        std::fs::write(dir.0.join("save.ron"), &old).unwrap();
+        let mut app = open(&dir);
+        app.act(MenuAction::Confirm);
+        let toasts = &app.session.as_ref().unwrap().toasts;
+        let said = |t: &str| toasts.iter().any(|toast| toast.0 == t);
+        assert!(said("15 cópias antigas viraram fragmentos"));
+        assert!(app.save());
+        let kept = std::fs::read_to_string(dir.0.join("save.versao-3.ron")).unwrap();
+        assert_eq!(kept, old);
     }
 
     #[test]

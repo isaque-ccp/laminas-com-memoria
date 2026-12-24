@@ -6,6 +6,7 @@ use common::*;
 use laminas_core::blades::{Blade, exclusive_of};
 use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::enemy::EnemyState;
+use laminas_core::gear::Gear;
 use laminas_core::lands::{Place, Realm};
 use laminas_core::loot::{Prize, Rarity};
 use laminas_core::map::Marker;
@@ -13,6 +14,7 @@ use laminas_core::math::vec2;
 use laminas_core::progress::lesson;
 use laminas_core::save::{from_text, to_text};
 use laminas_core::soul::SIP;
+use laminas_core::workshop::Item;
 use laminas_core::world::{Echo, Event, World};
 
 fn give(w: &mut World, id: SwordId, rarity: Rarity, times: u32) {
@@ -30,8 +32,11 @@ fn harvest(w: &mut World, kind: EnemyKind, count: usize) -> Vec<Blade> {
         w.enemies.last_mut().unwrap().hp = 0.0;
         w.step(&NONE);
     }
-    let blades = w.drops.iter().filter_map(|d| match d.prize {
-        Prize::Blade(blade) => Some(blade),
+    let blades = w.drops.iter().filter_map(|d| match &d.prize {
+        Prize::Blade(gear) => Some(Blade {
+            id: gear.sword().unwrap(),
+            rarity: gear.rarity,
+        }),
         _ => None,
     });
     blades.collect()
@@ -138,31 +143,13 @@ fn castle_guards_only_come_back_after_their_boss_falls() {
 fn a_better_rarity_hits_harder() {
     let hit = |rarity| {
         let mut w = arena(SwordId::QuebraMuro);
-        give(&mut w, SwordId::QuebraMuro, rarity, 1);
+        // Sem status, para medir só o grau.
+        let item = Item::Weapon(SwordId::QuebraMuro);
+        w.collect_gear(Gear::plain(1, item, rarity), &mut Vec::new());
         dummy(&mut w, vec2(15.0, 0.0));
         hits(&tap(&mut w, LIGHT, 60))[0]
     };
-    assert_eq!(Rarity::ALL.map(hit), [20, 21, 22, 24, 26, 28, 31]);
-}
-
-#[test]
-fn three_equal_weapons_become_a_better_one_and_keep_the_mastery() {
-    let mut w = arena(SwordId::VentoRaso);
-    give(&mut w, SwordId::Podadeira, Rarity::Common, 2);
-    w.player.gain_sword_xp(SwordId::Podadeira, 100);
-    let memory = w.player.memory(SwordId::Podadeira);
-    assert_eq!(w.player.forge_sword(SwordId::Podadeira), None);
-    give(&mut w, SwordId::Podadeira, Rarity::Common, 1);
-    let made = Blade {
-        id: SwordId::Podadeira,
-        rarity: Rarity::Uncommon,
-    };
-    assert_eq!(w.player.forgeable_sword(made.id), Some(Rarity::Uncommon));
-    assert_eq!(w.player.forge_sword(made.id), Some(made));
-    assert_eq!(w.player.rarity(made.id), Rarity::Uncommon);
-    assert_eq!(w.player.memory(made.id), memory);
-    let mine = w.player.owned.iter().filter(|id| **id == made.id);
-    assert_eq!(mine.count(), 1, "repetida não ocupa outro lugar");
+    assert_eq!(Rarity::ALL.map(hit), [20, 21, 21, 22, 23, 24, 25]);
 }
 
 #[test]
@@ -179,7 +166,7 @@ fn rarities_survive_the_save_and_old_swords_become_rare() {
         }
     }
     assert_eq!(again.tallies, w.tallies);
-    let old = from_text(&before_rarities(&text), data(), all_lands()).unwrap();
+    let old = from_text(OLD_NO_GRADES, data(), all_lands()).unwrap();
     assert_eq!(old.player.rarity(SwordId::VentoRaso), Rarity::Rare);
 }
 

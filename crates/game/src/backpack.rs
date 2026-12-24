@@ -3,6 +3,14 @@ use laminas_core::loot::Rarity;
 use laminas_core::player::Player;
 use laminas_core::workshop::{Item,Piece};
 
+/// O que é esta peça e de que grau.
+pub fn look(p:&Player,piece:Piece)->Option<(Item,Rarity)> {
+    match piece {
+        Piece::Gear(id)=>p.gear_by(id).map(|g|(g.item,g.rarity)),
+        Piece::Charm{kind,rarity,..}=>Some((Item::Amulet(kind),rarity)),
+    }
+}
+
 use crate::screens::MenuAction;
 
 pub const COLS:usize=6;
@@ -29,13 +37,25 @@ impl List {
         let collection=p.collection();
         for rarity in Rarity::ALL.into_iter().rev() {
             for &item in &collection {
-                if matches!((filter,item),(1,Item::Amulet(_))|(2,Item::Weapon(_))) {continue;}
-                let count=p.stock(item)[rarity as usize];
-                if count==0 {continue;}
-                let n=if filter==3 {p.surplus(item)[rarity as usize]} else {count};
-                if n>0 {
-                    list.len+=n as usize;
-                    list.runs.push((Piece{item,rarity,index:count-n},list.len));
+                match item {
+                    Item::Weapon(id) if filter!=2 => {
+                        let mine=p.gear().iter().filter(|g|g.sword()==Some(id)&&g.rarity==rarity);
+                        for gear in mine {
+                            let piece=Piece::Gear(gear.id);
+                            if filter==3 && p.protected(piece) {continue;}
+                            list.len+=1;
+                            list.runs.push((piece,list.len));
+                        }
+                    }
+                    Item::Amulet(kind) if filter!=1 => {
+                        let count=p.bag.count(kind,rarity);
+                        let n=if filter==3 {p.surplus(kind)[rarity as usize]} else {count};
+                        if n>0 {
+                            list.len+=n as usize;
+                            list.runs.push((Piece::Charm{kind,rarity,index:count-n},list.len));
+                        }
+                    }
+                    _=>{}
                 }
             }
         }
@@ -46,7 +66,7 @@ impl List {
         let i=self.runs.partition_point(|&(_,end)|end<=index);
         let (mut piece,_)=*self.runs.get(i)?;
         let start=if i==0 {0}else{self.runs[i-1].1};
-        piece.index+=(index-start) as u32;
+        if let Piece::Charm{index:first,..}=&mut piece {*first+=(index-start) as u32;}
         Some(piece)
     }
 }
@@ -74,15 +94,63 @@ impl Backpack {
             Confirm=>{
                 let piece=list.get(i).unwrap();
                 if p.protected(piece) {
-                    self.note=if p.favorite(piece.item) {"Favorito protegido na Forja"} else {"A melhor cópia fica protegida"}.into();
+                    self.note=if p.favorite(piece) {"Favorito protegido na Forja"}
+                        else {match piece {
+                            Piece::Gear(id) if p.in_hand(id)=>"A peça na mão fica protegida",
+                            Piece::Gear(_)=>"A única cópia fica protegida",
+                            Piece::Charm{..}=>"A melhor cópia fica protegida",
+                        }}.into();
                 }else if let Some(mark)=self.marked.iter().position(|&m|m==piece) {
                     self.marked.swap_remove(mark);
                 }else{
                     self.marked.push(piece);
+                    // Marcar todas as cópias de uma arma não dá: uma sempre fica.
+                    if p.preview_pieces(&self.marked).is_none() {
+                        self.marked.pop();
+                        self.note="Uma cópia de cada arma sempre fica".into();
+                    }
                 }
                 i
             }
             _=>i,
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use laminas_core::blades::Blade;
+    use laminas_core::data::{ClassId, SwordId};
+    use laminas_core::math::vec2;
+    use laminas_core::world::World;
+
+    use super::*;
+
+    #[test]
+    fn pieces_go_from_best_to_worst_and_one_of_each_weapon_is_never_marked() {
+        let data=crate::load_data(&crate::root()).unwrap();
+        let mut world=World::arena(data,ClassId::Ronin,SwordId::VentoRaso,1);
+        world.player.pos=vec2(0.0,0.0);
+        // Uma arma fora das mãos, com duas cópias.
+        for (id,rarity) in [
+            (SwordId::VentoRaso,Rarity::Common),
+            (SwordId::Agulha,Rarity::Common),
+            (SwordId::QuebraMuro,Rarity::Rare),
+            (SwordId::QuebraMuro,Rarity::Epic),
+        ] {
+            world.collect_blade(Blade{id,rarity},&mut Vec::new());
+        }
+        let p=&world.player;
+        let list=List::new(p,0);
+        let grades:Vec<_>=(0..list.len).map(|i|look(p,list.get(i).unwrap()).unwrap().1).collect();
+        assert_eq!(grades,[Rarity::Epic,Rarity::Rare,Rarity::Common,Rarity::Common]);
+
+        let mut bag=Backpack::default();
+        bag.navigate(p,MenuAction::Confirm);
+        assert_eq!(bag.marked.len(),1);
+        bag.navigate(p,MenuAction::Right);
+        bag.navigate(p,MenuAction::Confirm);
+        assert_eq!(bag.marked.len(),1);
+        assert_eq!(bag.note,"Uma cópia de cada arma sempre fica");
     }
 }

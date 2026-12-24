@@ -122,23 +122,29 @@ pub fn armed(events: &[Event]) -> Vec<Blade> {
     blades.collect()
 }
 
-/// O texto de um jogo salvo de antes das raridades.
-pub fn before_rarities(text: &str) -> String {
-    let (from, to) = (text.find("    tallies:"), text.find("    seen:"));
-    let mut old = format!("{}{}", &text[..from.unwrap()], &text[to.unwrap()..]);
-    while let Some(at) = old.find("copies: (") {
-        let end = at + old[at..].find("),").unwrap() + 2;
-        old.replace_range(at..end, "");
-    }
-    old
+/// Jogos salvos por versões antigas do jogo, no formato em que foram gravados.
+pub const OLD_V3: &str = include_str!("../saves/v3.ron");
+pub const OLD_V2: &str = include_str!("../saves/v2.ron");
+/// Da versão 1, com os três graus originais.
+pub const OLD_THREE_GRADES: &str = include_str!("../saves/v1_tres_graus.ron");
+/// De antes das raridades: Bragar e Akane vencidos, sem a conta de vitórias.
+pub const OLD_NO_GRADES: &str = include_str!("../saves/v1_sem_graus.ron");
+
+/// Guarda uma peça e a deixa em uso no primeiro espaço.
+pub fn wield(w: &mut World, id: SwordId, rarity: Rarity) {
+    let mut events = Vec::new();
+    w.collect_blade(Blade { id, rarity }, &mut events);
+    let gear = events.iter().find_map(|e| match e {
+        Event::Armed { gear, .. } => Some(*gear),
+        _ => None,
+    });
+    assert!(w.player.equip_gear(0, gear.unwrap()));
 }
 
 /// Deixa o jogador no nível, com esta arma rara e dominada, e os pontos entre Força e Vigor.
 pub fn prepare(w: &mut World, level: u32, id: SwordId) {
     w.data = data();
-    let rarity = Rarity::Rare;
-    w.collect_blade(Blade { id, rarity }, &mut Vec::new());
-    assert!(w.player.equip(0, id));
+    wield(w, id, Rarity::Rare);
     while w.player.level < level {
         w.player.gain_xp(20);
     }

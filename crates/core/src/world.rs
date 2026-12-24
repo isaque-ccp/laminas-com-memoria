@@ -261,6 +261,7 @@ pub enum Event {
     Armed {
         blade: Blade,
         new: bool,
+        gear: crate::gear::GearId,
     },
     /// Passou por uma porta e está em outro lugar.
     Entered(Place),
@@ -284,6 +285,8 @@ pub enum Event {
     },
 }
 
+/// Separa a semente dos sorteios das peças da semente dos outros.
+const PIECE_DICE: u64 = 0x5EED_0F6E_A125;
 /// Força de cada dose da Presa em um pulso, e quando o pesado a gasta.
 pub(crate) const DOSE_POWER: f32 = 0.10;
 const DOSE_BURST: f32 = 0.55;
@@ -377,6 +380,8 @@ pub struct World {
     pub tallies: [Tally; Realm::ALL.len()],
     /// Se o jogo salvo é de quando a espada do chefe vinha com certeza.
     pub(crate) owed: bool,
+    /// Cópias que viraram fragmentos ao abrir um jogo salvo antigo.
+    pub melted: u32,
     pub arena_locked: bool,
     /// Existe durante a luta contra um chefe.
     pub boss: Option<Boss>,
@@ -414,7 +419,8 @@ impl World {
         world
     }
 
-    fn with(data: GameData, lands: Lands, player: Player, seed: u64) -> Self {
+    fn with(data: GameData, lands: Lands, mut player: Player, seed: u64) -> Self {
+        player.dice = Rng::new(seed ^ PIECE_DICE);
         let empty = Map::room(1, 1);
         let mut world = World {
             seen: Seen::new(&empty),
@@ -439,6 +445,7 @@ impl World {
             deaths: 0,
             tallies: Default::default(),
             owed: false,
+            melted: 0,
             arena_locked: false,
             boss: None,
             trial: None,
@@ -605,7 +612,7 @@ impl World {
         let allowed = self.player.owned.is_empty() && SwordId::STARTERS.contains(&id);
         if allowed {
             let rarity = Rarity::Common;
-            self.player.receive_blade(Blade { id, rarity });
+            self.receive_blade(Blade { id, rarity });
         }
         allowed
     }
@@ -726,7 +733,7 @@ impl World {
     /// Uma espada ganha do jeito difícil, que já vem rara.
     pub(crate) fn find_sword(&mut self, id: SwordId, events: &mut Vec<Event>) {
         let rarity = Rarity::Rare;
-        self.player.receive_blade(Blade { id, rarity });
+        self.receive_blade(Blade { id, rarity });
         events.push(Event::SwordFound(id));
     }
 

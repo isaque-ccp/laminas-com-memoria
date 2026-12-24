@@ -1,5 +1,5 @@
 // O que os inimigos deixam ao cair.
-// `powers`: a força do amuleto em cada grau, do comum ao celestial. Três iguais viram um do próximo.
+// `powers`: a força do amuleto em cada grau, do comum ao celestial.
 // `charm`: chance de deixar um amuleto. Dentro dela, `rare` e `legendary` incluem também épicos e míticos/celestiais, respectivamente.
 // `likes`: metade dos amuletos deste inimigo é deste tipo. A outra metade é do reino onde ele caiu.
 // `blade`: chance de deixar uma arma do reino e, dentro dela, a de ser rara e a de ser lendária. Fora

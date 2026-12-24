@@ -28,6 +28,7 @@ mod texts;
 use std::path::{Path, PathBuf};
 
 use laminas_core::blades::Blade;
+use laminas_core::workshop::Item;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
@@ -268,21 +269,22 @@ async fn play_script(
             Cue::Loot => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
-                    let mut fall = |prize, x: f32, y: f32| {
+                    let fall = |world: &mut laminas_core::world::World, prize, x: f32, y: f32| {
                         world.let_fall(prize, world.player.pos + laminas_core::math::vec2(x, y));
                     };
                     for (n, kind) in CharmKind::ALL.into_iter().enumerate() {
                         let rarity = Rarity::ALL[n % Rarity::ALL.len()];
                         let x = n as f32 * 26.0 - 65.0;
-                        fall(Prize::Charm(Charm { kind, rarity }), x, 50.0);
+                        fall(world, Prize::Charm(Charm { kind, rarity }), x, 50.0);
                     }
                     for (n, id) in SwordId::ALL.into_iter().skip(8).enumerate() {
                         let rarity = Rarity::ALL[n % Rarity::ALL.len()];
                         let x = n as f32 * 26.0 - 104.0;
-                        fall(Prize::Blade(Blade { id, rarity }), x, 26.0);
+                        let gear = world.roll_gear(Item::Weapon(id), rarity);
+                        fall(world, Prize::Blade(gear), x, 26.0);
                     }
-                    fall(Prize::Orb, -50.0, -46.0);
-                    fall(Prize::Orb, 48.0, -46.0);
+                    fall(world, Prize::Orb, -50.0, -46.0);
+                    fall(world, Prize::Orb, 48.0, -46.0);
                 }
             }
             Cue::Portal => {
