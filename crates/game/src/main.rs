@@ -7,6 +7,7 @@ mod aura;
 mod camera;
 mod capture;
 mod chest;
+mod class_fx;
 mod classpick;
 mod controls;
 mod emblem;

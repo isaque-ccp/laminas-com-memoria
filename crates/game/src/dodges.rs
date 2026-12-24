@@ -199,7 +199,7 @@ pub fn pose(sword: Option<SwordId>, t: u32) -> Pose {
             ghosts: (2, 8.0),
             ..still
         },
-        // As das armas novas são provisórias, até a tarefa 10.
+        // Rasteira, salto para trás, sumiço, salto com vara e rolamento.
         Some(SwordId::DuasIrmas) => Pose {
             col: RUN + 1,
             turn: 0.20 * arc(t),
@@ -543,12 +543,48 @@ pub fn wake(sword: Option<SwordId>, t: u32, at: Pos, dir: Pos, sprites: &Sprites
                 draw_circle(p.x, p.y, size, faded(scale, 0.95));
             }
         }
-        // Sem rastro próprio até a tarefa 10.
-        SwordId::DuasIrmas
-        | SwordId::FimDeTarde
-        | SwordId::VelaDeOsso
-        | SwordId::CaminhoLongo
-        | SwordId::MaosVazias => {}
+        SwordId::DuasIrmas => {
+            for sign in [-1.0, 1.0] {
+                let tip = at - vec2(0.0, 6.0) + side * sign * 3.0;
+                let tail = tip - dir * gone + side * sign * 6.0;
+                line(tail, tip, 3.0, faded(aura::NIGHT, fade));
+                line(tail, tip, 1.0, faded(color, 0.9));
+            }
+        }
+        SwordId::FimDeTarde => {
+            for i in 0..3 {
+                let p = at - dir * (i as f32 * 7.0 + 5.0) - vec2(0.0, 7.0 + arc(t) * 5.0);
+                for sign in [-1.0, 1.0] {
+                    let tail = p - dir * 5.0 + side * sign * 4.0;
+                    line(p, tail, 3.0, faded(aura::NIGHT, 0.8 * arc(t)));
+                    line(p, tail, 1.4, faded(aura::GOLDEN, arc(t)));
+                }
+            }
+        }
+        SwordId::VelaDeOsso => {
+            for i in 0..8 {
+                let p = start + dir * (gone * i as f32 / 8.0)
+                    + side * (i as f32 * 2.4).sin() * 7.0 - vec2(0.0, 12.0 * done(t));
+                draw_circle(p.x, p.y, 3.0, faded(aura::NIGHT, arc(t)));
+                draw_circle(p.x, p.y, 2.4, faded(aura::VIOLET, arc(t)));
+                draw_circle(p.x, p.y, 1.0, faded(WHITE, fade));
+            }
+        }
+        SwordId::CaminhoLongo => {
+            let pivot = start + dir * (DODGE_DISTANCE * 0.5);
+            for r in [4.0, 9.0] {
+                draw_circle_lines(pivot.x, pivot.y, r + done(t) * 5.0, 2.5, faded(aura::NIGHT, fade));
+                draw_circle_lines(pivot.x, pivot.y, r + done(t) * 5.0, 1.0, faded(color, arc(t)));
+            }
+        }
+        SwordId::MaosVazias => {
+            for i in 0..7 {
+                let p = at - dir * (gone * i as f32 / 7.0) + side * (i as f32 * 4.0).sin() * 5.0;
+                let r = 1.0 + (i % 3) as f32;
+                draw_circle(p.x, p.y, r + 0.8, faded(aura::NIGHT, fade));
+                draw_circle(p.x, p.y, r, faded(color, arc(t)));
+            }
+        }
     }
 }
 

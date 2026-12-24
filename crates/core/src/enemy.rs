@@ -613,6 +613,10 @@ impl Enemy {
         hit.min_by(|a, b| far(a).total_cmp(&far(b))).map(ring)
     }
 
+    pub fn ice_left(&self) -> u32 {
+        self.ice
+    }
+
     pub fn frozen(&self) -> bool {
         self.ice > 0
     }

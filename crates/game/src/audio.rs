@@ -130,7 +130,6 @@ impl Sfx {
             SwordId::LinguaBifida => Sfx::SwingTongue,
             SwordId::Mandibula => Sfx::SwingJaw,
             SwordId::CaudaLonga => Sfx::SwingTail,
-            // Sons emprestados de outras coisas até a tarefa 10.
             SwordId::DuasIrmas => Sfx::Dodge,
             SwordId::FimDeTarde => Sfx::Return,
             SwordId::VelaDeOsso => Sfx::Rise,
@@ -167,7 +166,23 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Swung(Move::Skill(SkillId::Desafio)) => Sfx::Charge,
         Event::Swung(Move::Skill(SkillId::Machadada)) => Sfx::SwingStone,
         Event::Swung(Move::Skill(SkillId::LaminaRubra)) => Sfx::SwingBlood,
+        Event::Swung(Move::Skill(SkillId::Kunai)) => Sfx::SwingNeedle,
+        Event::Swung(Move::Skill(SkillId::PassoSombrio)) => Sfx::SwingFang,
+        Event::Swung(Move::Skill(SkillId::ChuvaDeFlechas)) => Sfx::SwingShaft,
+        Event::Swung(Move::Skill(SkillId::TiroRecuado)) => Sfx::Return,
+        Event::Swung(Move::Skill(SkillId::BolaDeFogo)) => Sfx::SwingPoker,
+        Event::Swung(Move::Skill(SkillId::PrisaoDeGelo)) => Sfx::Shatter,
+        Event::Swung(Move::Skill(SkillId::PalmaDeVento)) => Sfx::SwingMoon,
+        Event::Swung(Move::Skill(SkillId::CemPunhos)) => Sfx::SwingJaw,
+        Event::ShadowVanished { .. } | Event::Skill(SkillId::TiroRecuado) => Sfx::Dodge,
+        Event::ShadowAppeared { .. } => Sfx::Hiss,
+        Event::RainMarked { .. } => Sfx::Ready,
+        Event::RainPulse { .. } => Sfx::SwingSting,
+        Event::Shoved { .. } => Sfx::Block,
         Event::Swung(Move::Skill(id)) => Sfx::swing(id.sword().or(sword)?),
+        Event::Swung(Move::Branch(laminas_core::branch::Branch::Kick)) => Sfx::Hit,
+        Event::Swung(Move::Branch(laminas_core::branch::Branch::Fan)) => Sfx::SwingShaft,
+        Event::Swung(Move::Branch(laminas_core::branch::Branch::Orbit)) => Sfx::SwingMoon,
         Event::Swung(_) => Sfx::swing(sword?),
         Event::PerfectDodge { .. } => Sfx::Perfect,
         Event::Finished { .. } => Sfx::Finish,
@@ -340,6 +355,23 @@ mod tests {
         });
         for (i, sound) in sounds.iter().enumerate() {
             assert!(!sounds[..i].contains(sound), "{sound:?} se repete");
+        }
+    }
+
+    #[test]
+    fn class_fx_cues_do_not_depend_on_the_equipped_weapon() {
+        let pos = laminas_core::math::vec2(1.0, 2.0);
+        for event in [
+            Event::ShadowVanished { pos }, Event::ShadowAppeared { pos },
+            Event::RainMarked { pos, radius: 30.0 }, Event::RainPulse { pos, radius: 30.0 },
+            Event::Shoved { pos },
+        ] {
+            assert!(sound_for(&event, None).is_some(), "{event:?}");
+        }
+        for skill in SkillId::ALL.into_iter().skip(14) {
+            let event = Event::Swung(Move::Skill(skill));
+            assert!(sound_for(&event, None).is_some(), "{skill:?}");
+            assert_eq!(sound_for(&event, None), sound_for(&event, Some(SwordId::Agulha)));
         }
     }
 }

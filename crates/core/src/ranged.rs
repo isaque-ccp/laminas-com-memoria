@@ -116,6 +116,15 @@ impl Wave {
         self.shaft.as_ref().map(|s| s.flight)
     }
 
+    /// A cor acompanha o disparo mesmo depois de trocar de arma.
+    pub fn shot_realm(&self) -> Option<Realm> {
+        self.shaft.as_ref()?.realm
+    }
+
+    pub fn strong_arrow(&self) -> bool {
+        self.kind == WaveKind::Arrow && (self.blow.heavy || self.flight() != Some(Flight::Straight))
+    }
+
     /// O raio de uma flecha ou de um orbe.
     pub fn radius(&self) -> f32 {
         match (self.flight(), self.kind) {

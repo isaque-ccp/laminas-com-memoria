@@ -272,6 +272,8 @@ pub fn area_radius(skill: SkillId) -> f32 {
         SkillId::Badalada => BADALADA_RADIUS,
         SkillId::Desafio => DESAFIO_RADIUS,
         SkillId::Machadada => MACHADADA_RADIUS,
+        SkillId::ChuvaDeFlechas => laminas_core::skill::CHUVA_RADIUS,
+        SkillId::PrisaoDeGelo => laminas_core::skill::PRISAO_RADIUS,
         _ => RODA_RADIUS,
     }
 }
@@ -280,6 +282,18 @@ pub fn area_radius(skill: SkillId) -> f32 {
 pub fn area(skill: SkillId, at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
     let radius = area_radius(skill);
     match skill {
+        SkillId::PrisaoDeGelo => {
+            let color = tinted(SKY, effect);
+            let center = vec2(at.x, at.y);
+            draw_circle_lines(at.x, at.y, radius, 2.0, faded(color, 1.0 - t));
+            for i in 0..24 {
+                let d = Vec2::from_angle(i as f32 * TAU / 24.0);
+                let p = center + d * radius;
+                let base = p - d * (4.0 + (i % 3) as f32 * 2.0) * (1.0 - t);
+                draw_triangle(p, base + d.perp() * 2.0, base - d.perp() * 2.0, faded(color, 1.0 - t));
+            }
+            mod_accents(center, radius, t, effect, 1.0 - t);
+        }
         SkillId::Badalada => badalada(at, dir, radius, t, effect),
         SkillId::Desafio => desafio(at, dir, t, effect),
         SkillId::Machadada => machadada(at, radius, t, effect),
@@ -1036,4 +1050,10 @@ pub fn rose_storm(at: Pos, t: u32, sprites: &Sprites) {
     }
     let ring = faded(LIFE, 0.6);
     draw_ellipse_lines(at.x, at.y - 5.0, 21.0, 15.0, 0.0, 0.5, ring);
+}
+
+#[test]
+fn class_fx_fuse_matches_damage_area() {
+    assert_eq!(area_radius(SkillId::ChuvaDeFlechas), 30.0);
+    assert_eq!(area_radius(SkillId::PrisaoDeGelo), 42.0);
 }

@@ -28,6 +28,7 @@ use crate::art;
 use crate::atlas::Atlas;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner, fit};
+use crate::class_fx;
 use crate::dodges;
 use crate::farewell::Farewell;
 use crate::font::Font;
@@ -252,8 +253,16 @@ impl Canvas {
         }
         // Efeitos do jogador ficam sempre abaixo dos avisos "!" / "!!" e dos círculos de perigo.
         aura::threads(&session.world, clock);
-        aura::around(&session.world.player, &self.sprites, clock);
-        aura::sickness(&session.world.player, clock);
+        if !class_fx::hidden(&world.player) {
+            aura::around(&world.player, &self.sprites, clock);
+            aura::sickness(&world.player, clock);
+            if world.player.alive() {
+                class_fx::equipment(&self.sprites, &world.player, hand(&world.player), clock);
+            }
+        }
+        for enemy in world.enemies.iter().filter(|e| e.frozen() && !e.submerged) {
+            class_fx::ice(&self.sprites, enemy.pos, enemy.ice_left());
+        }
         self.strikes(session);
         // Números e palavras ficam por cima dos clarões; efeitos voadores vêm antes dos avisos inimigos.
         let text = |fx: &&Fx| {
@@ -633,7 +642,9 @@ impl Canvas {
         if let Some(farewell) = &session.farewell {
             farewell.floor(&self.sprites);
         }
-        self.shadow(world.player.pos, 1.0);
+        if !class_fx::hidden(&world.player) {
+            self.shadow(world.player.pos, 1.0);
+        }
         let round = |e: &&Enemy| !e.submerged && e.kind != EnemyKind::Murasaki;
         for enemy in enemies().filter(round) {
             let wide = match enemy.kind {
@@ -833,8 +844,11 @@ impl Canvas {
         }
         // Os avisos de Murasaki voltam por cima só quando um golpe do jogador pode tapá-los.
         let casting = matches!(&world.player.action, Action::Attack(a) if matches!(a.mv, Move::Skill(_)));
-        let blast = |fx: &Fx| matches!(fx.kind, FxKind::Blast { .. } | FxKind::Quake { .. });
-        if casting || !world.waves.is_empty() || session.fx.iter().any(blast) {
+        let blast = |fx: &Fx| matches!(fx.kind, FxKind::Class(_) | FxKind::Blast { .. } | FxKind::Quake { .. });
+        let armed = matches!(world.player.sword(), Some(SwordId::FimDeTarde | SwordId::VelaDeOsso));
+        if casting || armed || world.enemies.iter().any(Enemy::frozen)
+            || !world.waves.is_empty() || session.fx.iter().any(blast)
+        {
             serpent::warnings(world, session.clock);
         }
         let Some(boss) = &world.boss else { return };
@@ -1235,6 +1249,7 @@ impl Canvas {
 
     fn player(&self, session: &Session) {
         let player = &session.world.player;
+        if class_fx::hidden(player) { return }
         let (mut view, mut flip_x) = view_of(player.facing);
         // A pirueta mostra o corpo por todos os lados.
         if let (Action::Dodge { t, .. }, Some(SwordId::EspinhoDaRainha)) =
@@ -1319,16 +1334,8 @@ impl Canvas {
                     self.crescent(wave.pos, wave.dir, ahead, id, WHITE);
                     continue;
                 }
-                // Provisórios até a tarefa 8 desenhar a flecha e o orbe.
-                WaveKind::Arrow | WaveKind::Kunai => {
-                    let (from, to) = (wave.pos - wave.dir * 9.0, wave.pos);
-                    draw_line(from.x, from.y - 5.0, to.x, to.y - 5.0, 1.5, PALE);
-                    continue;
-                }
-                WaveKind::Orb => {
-                    let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
-                    draw_circle(x, y, wave.radius() * 0.75, aura::VIOLET);
-                    draw_circle(x, y, 2.0, PALE);
+                WaveKind::Arrow | WaveKind::Kunai | WaveKind::Orb | WaveKind::Gust => {
+                    class_fx::wave(&self.sprites, wave, player, session.clock);
                     continue;
                 }
                 // Provisório até a tarefa 8: a adaga girando no ar.
@@ -1347,7 +1354,7 @@ impl Canvas {
                     serpent::living(wave.pos, wave.dir, session.clock, &self.sprites);
                     continue;
                 }
-                WaveKind::Tide | WaveKind::Gust => {
+                WaveKind::Tide => {
                     aura::tide(wave.pos, wave.dir, session.clock);
                     continue;
                 }
@@ -1428,7 +1435,8 @@ impl Canvas {
             Action::Attack(attack) => self.slash(session, attack),
             Action::Charge { .. } if player.glinting() => {
                 if let Some(angle) = sword_angle(player) {
-                    let tip = hand(player) + Vec2::from_angle(angle) * 27.0;
+                    let reach = if player.sword() == Some(SwordId::FimDeTarde) { 15.0 } else { 27.0 };
+                    let tip = hand(player) + Vec2::from_angle(angle) * reach;
                     let (x, y) = (tip.x - 8.0, tip.y - 8.0);
                     let look = Look {
                         scale: 1.5,
@@ -1562,12 +1570,19 @@ impl Canvas {
         if !(0.0..1.7).contains(&cut) || cut == 0.0 {
             return;
         }
+        if attack.mv == Move::Branch(Branch::Kick) {
+            return class_fx::kick(player, cut);
+        }
         // Um disparo não deixa rastro de corte.
-        if attack.shoots() {
+        if attack.shoots() || matches!(attack.mv, Move::Branch(Branch::Nova))
+            || (attack.mv == Move::Finisher && attack.kind.shoots())
+        {
             return;
         }
         if let Move::Skill(skill) = attack.mv {
             match skill {
+                SkillId::CemPunhos => return class_fx::fists(&self.sprites, player, attack),
+                SkillId::ChuvaDeFlechas | SkillId::PrisaoDeGelo => return,
                 SkillId::Risco
                 | SkillId::LaminaRubra
                 | SkillId::Kunai
@@ -1593,6 +1608,9 @@ impl Canvas {
             turn: angle,
             ..Look::default()
         };
+        if attack.mv == Move::Skill(SkillId::PassoSombrio) {
+            look.tint = aura::tinted(WHITE, attack.cast.effect());
+        }
         let trail = match (attack.mv, player.sword()) {
             (Move::Skill(id), _) => art::trail_row(id.sword().unwrap_or(attack.sword)),
             _ if attack.gift == Gift::FullMoon => SwordId::LuaPartida as u32,
@@ -1669,6 +1687,7 @@ impl Canvas {
         let (x, y) = (fx.pos.x - 8.0, fx.pos.y - 8.0);
         let rise = (fx.age as f32 * 0.6).min(10.0);
         match fx.kind {
+            FxKind::Class(flash) => flash.draw(&self.sprites, fx.pos, fx.age),
             FxKind::Spark => {
                 let half = Sheet::Hit.size() / 2.0;
                 let mut tint = fx.sword.map_or(WHITE, aura::color_of);
@@ -1928,7 +1947,9 @@ fn sword_angle(player: &Player) -> Option<f32> {
     // De um lado ao outro do corpo; o segundo golpe do combo volta pelo caminho contrário.
     let (from, to) = (-0.65 * PI, 0.45 * PI);
     match &player.action {
-        Action::Attack(a) if a.stabs() => Some(facing),
+        Action::Charge { .. } if player.draw().is_some() => Some(facing),
+        Action::Attack(a) if a.shoots() || a.stabs() => Some(facing),
+        Action::Attack(a) if a.mv == Move::Branch(Branch::Kick) => Some(facing - PI * 0.6),
         Action::Attack(a) => {
             let swing = (a.cut() + 0.15).clamp(0.0, 1.0);
             let angle = from + (to - from) * swing;

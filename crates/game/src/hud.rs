@@ -561,6 +561,8 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
     };
     let soul = &player.soul;
     match sword {
+        SwordId::FimDeTarde => row(soul.string, laminas_core::soul::MAX_STRING, 23),
+        SwordId::VelaDeOsso => row(soul.candles, laminas_core::soul::MAX_CANDLES, 25),
         SwordId::VentoRaso => row(soul.wind, MAX_WIND, aura::WIND),
         SwordId::EspinhoDaRainha => row(soul.roses, MAX_ROSES, aura::ROSE),
         SwordId::UltimaGota => row(soul.drops, MAX_DROPS, aura::BLOOD),

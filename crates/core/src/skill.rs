@@ -117,6 +117,14 @@ pub const SERPENT_SPEED: f32 = 3.6;
 pub const SERPENT_RADIUS: f32 = 7.0;
 pub const SERPENT_BITES: u8 = 3;
 
+impl crate::player::AttackState {
+    /// Número do soco e passos desde que ele saiu durante Cem Punhos.
+    pub fn fist_step(&self) -> (u32, u32) {
+        let step = self.t.saturating_sub(FIST_WINDUP + 1);
+        (step / FIST_EVERY, step % FIST_EVERY)
+    }
+}
+
 impl SkillId {
     pub const ALL: [SkillId; 22] = [
         SkillId::PassoCortante,

@@ -22,6 +22,7 @@ use crate::aura::{PINK, VENOM, VIOLET};
 use crate::controls::Latch;
 use crate::farewell::{self, Farewell};
 use crate::hud::{self, LIFE, SKY};
+use crate::class_fx::{self, Flash};
 use crate::moves;
 use crate::texts::Texts;
 
@@ -50,6 +51,7 @@ pub struct Fx {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FxKind {
+    Class(Flash),
     Spark,
     Dust,
     Number {
@@ -101,6 +103,7 @@ pub enum FxKind {
 impl FxKind {
     pub fn life(self) -> u32 {
         match self {
+            FxKind::Class(flash) => flash.life(),
             FxKind::Spark => 10,
             FxKind::Dust => 18,
             FxKind::Number { .. } => 36,
@@ -283,6 +286,12 @@ impl Session {
     }
 
     fn hear(&mut self, event: Event, texts: &Texts) {
+        if matches!(event, Event::Swung(Move::Skill(SkillId::PrisaoDeGelo | SkillId::ChuvaDeFlechas)))
+            && matches!(&self.world.player.action, laminas_core::player::Action::Attack(a) if a.cast.form() == Some(ModId::Pavio))
+        {
+            // A marca soa ao armar. O som e o desenho do golpe esperam o disparo.
+            return;
+        }
         let sword = self.world.player.sword();
         if let Event::Dropped{rarity,..} = event {
             self.chime = self.chime.max(Some(rarity));
@@ -346,6 +355,8 @@ impl Session {
         let input = latch.take();
         let before_charges = self.world.player.charges;
         let ready_to_try = self.world.player.alive() && self.world.player.sword().is_some();
+        // A onda já desapareceu quando chega o evento da explosão.
+        let orbs: Vec<_> = self.world.waves.iter().filter_map(class_fx::blast_source).collect();
         let events = self.world.step(&input);
         let cast = events
             .iter()
@@ -398,11 +409,22 @@ impl Session {
             }
             self.hear(event, texts);
         }
+        for fx in self.fx.iter_mut().filter(|f| f.age == 0) {
+            if let FxKind::Class(Flash::Blast(radius, color)) = &mut fx.kind
+                && *radius != laminas_core::branch::NOVA_RADIUS
+                && let Some((_, _, tint)) = orbs.iter()
+                    .filter(|(_, fire, _)| *fire == (*radius == laminas_core::skill::FIREBALL_RADIUS))
+                    .min_by(|a, b| (a.0 - fx.pos).length().total_cmp(&(b.0 - fx.pos).length()))
+            {
+                *color = *tint;
+            }
+        }
         if fell && self.falling() {
             // O golpe que derruba um chefe para tudo por um instante.
             self.frozen = farewell::STOP;
         }
         if self.world.place != place {
+            self.fx.retain(|f| !matches!(f.kind, FxKind::Class(_)));
             self.release(texts);
             self.farewell = None;
         }
@@ -498,6 +520,10 @@ impl Session {
                 self.shake = SHAKE;
             }
             Event::FuseArmed(mark) => self.show(FxKind::Dust, mark.pos),
+            Event::FuseFired(mark) if mark.skill == SkillId::ChuvaDeFlechas => {
+                let color = crate::aura::tinted(hud::GOLD, mark.effect);
+                self.show(FxKind::Class(Flash::Rain(laminas_core::skill::CHUVA_RADIUS, color)), mark.pos);
+            }
             Event::FuseFired(mark) => {
                 let (skill, dir, effect) = (mark.skill, mark.dir, mark.effect);
                 self.show(FxKind::Blast { skill, dir, effect }, mark.pos);
@@ -513,7 +539,12 @@ impl Session {
                 self.frozen = PERFECT_STOP;
             }
             Event::Finished { pos, sword } => {
-                self.show(FxKind::Finish, pos);
+                if matches!(sword, SwordId::FimDeTarde | SwordId::VelaDeOsso) {
+                    let color = class_fx::realm_color(self.world.player.realm_of(sword), macroquad::color::WHITE);
+                    self.show(FxKind::Class(Flash::Finish(sword, color)), pos);
+                } else {
+                    self.show(FxKind::Finish, pos);
+                }
                 self.show(FxKind::Word(moves::finisher(sword)), pos);
                 if sword == SwordId::QuebraMuro {
                     let radius = WALL_RADIUS;
@@ -575,8 +606,41 @@ impl Session {
                 self.show(FxKind::Word("Firme!"), player);
                 self.frozen = HIT_STOP;
             }
-            // Provisórios até a tarefa 8 desenhar os efeitos.
-            Event::Blast { pos, radius } => self.show(splash(radius, VIOLET), pos),
+            Event::Blast { pos, radius } => {
+                let color = if radius == laminas_core::skill::FIREBALL_RADIUS {
+                    crate::aura::tinted(hud::ORANGE, class_fx::cast(&self.world.player))
+                } else {
+                    class_fx::realm_color(self.world.player.realm_of(SwordId::VelaDeOsso), VIOLET)
+                };
+                self.show(FxKind::Class(Flash::Blast(radius, color)), pos);
+            }
+            Event::Skill(SkillId::TiroRecuado) => self.show(FxKind::Dust, player),
+            Event::ShadowVanished { pos } | Event::ShadowAppeared { pos } => {
+                let color = crate::aura::tinted(VIOLET, class_fx::cast(&self.world.player));
+                self.show(FxKind::Class(Flash::Smoke(color)), pos);
+            }
+            Event::RainMarked { pos, radius } => {
+                if !self.fx.iter().any(|f| f.age == 0 && f.pos == pos && matches!(f.kind, FxKind::Class(Flash::Rain(..)))) {
+                    let color = crate::aura::tinted(hud::GOLD, class_fx::cast(&self.world.player));
+                    self.show(FxKind::Class(Flash::Rain(radius, color)), pos);
+                }
+            }
+            Event::RainPulse { pos, radius } => {
+                let color = self.fx.iter().rev().find_map(|f| match f.kind {
+                    FxKind::Class(Flash::Rain(_, color)) if f.pos == pos => Some(color),
+                    _ => None,
+                }).unwrap_or(hud::GOLD);
+                self.show(FxKind::Class(Flash::Arrows(radius, color)), pos);
+            }
+            Event::Swung(Move::Skill(skill @ SkillId::PrisaoDeGelo)) => {
+                let p = &self.world.player;
+                if let laminas_core::player::Action::Attack(a) = &p.action
+                    && a.cast.form() != Some(ModId::Pavio)
+                {
+                    let (dir, effect) = (p.facing.vec(), a.cast.effect());
+                    self.show(FxKind::Blast { skill, dir, effect }, player);
+                }
+            }
             Event::Shoved { pos } => self.show(FxKind::Dust, pos),
             Event::Burst { pos, stitches } => {
                 self.show(FxKind::Burst { stitches }, pos);
@@ -861,10 +925,6 @@ impl Session {
             | Event::Drank { .. }
             | Event::Transition { .. }
             | Event::Skill(_)
-            | Event::ShadowVanished { .. }
-            | Event::ShadowAppeared { .. }
-            | Event::RainMarked { .. }
-            | Event::RainPulse { .. }
             | Event::FuseVanished(_)
             | Event::Charged(_)
             | Event::Glint
@@ -897,6 +957,26 @@ mod tests {
         world.spawn(EnemyKind::Slime, pos);
         world.enemies[0].state = EnemyState::Recover { left: 1000 };
         (Session::new(world), crate::load_texts(&root).unwrap())
+    }
+
+    #[test]
+    fn class_fx_pavio_ice_waits_for_the_fuse_even_with_sound() {
+        let (mut s, texts) = session();
+        let p = &mut s.world.player;
+        p.loadout.taught.push(SkillId::PrisaoDeGelo);
+        p.put_skill(0, Some(SkillId::PrisaoDeGelo));
+        p.charges = 3;
+        p.loadout.mods.push(ModId::Pavio);
+        assert!(s.world.fit(0, ModId::Pavio));
+        let mut latch = Latch::default();
+        latch.read(Input { skills: [true, false, false], ..Input::default() });
+        for _ in 0..20 { s.tick(&mut latch, &texts); }
+        assert!(s.world.fuse_mark().is_some());
+        assert!(!s.fx.iter().any(|f| matches!(f.kind, FxKind::Blast { .. })));
+        assert!(!s.sounds.contains(&Sfx::Shatter));
+        for _ in 0..175 { s.tick(&mut latch, &texts); }
+        assert!(s.fx.iter().any(|f| matches!(f.kind, FxKind::Blast { skill: SkillId::PrisaoDeGelo, .. })));
+        assert!(s.sounds.contains(&Sfx::Shatter));
     }
 
     fn light() -> Input {
