@@ -18,6 +18,7 @@ mod forge;
 mod glow;
 mod ground;
 mod hud;
+mod melee_fx;
 mod menus;
 mod outfit;
 mod moves;

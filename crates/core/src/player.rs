@@ -324,6 +324,28 @@ impl AttackState {
         (self.t as f32 - windup as f32) / (active - windup).max(1) as f32
     }
 
+    /// Para a tela: o que este golpe alcança de perto, igual ao que a regra usa para acertar.
+    pub fn area(&self, sword: &SwordDef) -> Option<Shape> {
+        self.shape(sword)
+    }
+
+    /// Para a tela: os passos em que a preparação e o corte terminam.
+    pub fn steps(&self) -> (u32, u32) {
+        self.marks()
+    }
+
+    /// Para a tela: os passos em que começa cada corte ou volta que pode acertar de novo.
+    pub fn strikes(&self) -> Vec<u32> {
+        let (windup, active) = self.marks();
+        let first = windup + 1;
+        let mut at = self.clone();
+        let again = (first + 1..=active).filter(|&t| {
+            at.t = t;
+            at.repeats()
+        });
+        std::iter::once(first).chain(again).collect()
+    }
+
     /// Quanto o jogador anda neste passo do golpe.
     fn movement(&self) -> Vec2 {
         let (windup, active) = self.marks();

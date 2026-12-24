@@ -5,7 +5,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use laminas_core::data::SwordId;
 use laminas_core::math::{Vec2 as Pos, ticks};
-use laminas_core::player::{DODGE_DISTANCE, DODGE_S};
+use laminas_core::player::{DODGE_DISTANCE, DODGE_S, Player};
 use macroquad::prelude::*;
 
 use crate::aura;
@@ -256,10 +256,11 @@ fn faded(color: Color, a: f32) -> Color {
     Color { a, ..color }
 }
 
-/// O que cada esquiva deixa no caminho. `at` é o pé do jogador, `dir` para onde ele vai.
-pub fn wake(sword: Option<SwordId>, t: u32, at: Pos, dir: Pos, sprites: &Sprites) {
+/// O que cada esquiva deixa no caminho, na cor da peça em uso. `dir` é para onde o jogador vai.
+pub fn wake(player: &Player, t: u32, dir: Pos, sprites: &Sprites) {
+    let (sword, at) = (player.sword(), player.pos);
     let Some(id) = sword else { return };
-    let color = aura::color_of(id);
+    let color = crate::melee_fx::color(player, id);
     let (at, dir) = (vec2(at.x, at.y), vec2(dir.x, dir.y));
     let side = vec2(-dir.y, dir.x);
     let gone = done(t) * DODGE_DISTANCE;

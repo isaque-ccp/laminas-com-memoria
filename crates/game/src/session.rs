@@ -98,6 +98,12 @@ pub enum FxKind {
     },
     /// O corte que atravessa a tela em um golpe final.
     Finish,
+    /// A adaga atirada chegando à mão.
+    Catch,
+    /// O que as adagas, o bastão e os punhos acrescentam ao golpe final.
+    Flourish {
+        sword: SwordId,
+    },
 }
 
 impl FxKind {
@@ -117,6 +123,8 @@ impl FxKind {
             FxKind::Heal { .. } => 40,
             FxKind::Hole => 170,
             FxKind::Finish => 24,
+            FxKind::Catch => 10,
+            FxKind::Flourish { .. } => 22,
         }
     }
 }
@@ -545,6 +553,12 @@ impl Session {
                 } else {
                     self.show(FxKind::Finish, pos);
                 }
+                if matches!(
+                    sword,
+                    SwordId::DuasIrmas | SwordId::CaminhoLongo | SwordId::MaosVazias
+                ) {
+                    self.show(FxKind::Flourish { sword }, pos);
+                }
                 self.show(FxKind::Word(moves::finisher(sword)), pos);
                 if sword == SwordId::QuebraMuro {
                     let radius = WALL_RADIUS;
@@ -554,6 +568,7 @@ impl Session {
                 self.shake = SHAKE;
             }
             Event::Trick { pos, .. } => self.show(FxKind::Dust, pos),
+            Event::Caught { pos } => self.show(FxKind::Catch, pos),
             Event::Landed { pos, radius } => {
                 self.show(FxKind::Quake { radius }, pos);
                 self.show(FxKind::Dust, pos);
@@ -597,6 +612,8 @@ impl Session {
                     SwordId::Juramento => "Juramento!",
                     SwordId::UltimaGota => "Sangue!",
                     SwordId::Presa => "Veneno!",
+                    SwordId::CaminhoLongo => "Ritmo!",
+                    SwordId::MaosVazias => "Em brasa!",
                     _ => return,
                 };
                 self.show(FxKind::Word(word), player);
@@ -931,7 +948,6 @@ impl Session {
             | Event::Rooted { .. }
             | Event::Pulled { .. }
             | Event::Thrown { .. }
-            | Event::Caught { .. }
             | Event::Died => {}
         }
     }

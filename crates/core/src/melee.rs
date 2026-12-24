@@ -36,9 +36,9 @@ const PUNCH_WEAK: f32 = 1.2;
 const PUNCH_FULL: f32 = 2.8;
 const PUNCH_PUSH: [f32; 2] = [16.0, 44.0];
 /// Raio do golpe em que a vara pousa, para a tela.
-const LANDING_RADIUS: f32 = 30.0;
+const LANDING_RADIUS: f32 = 34.0;
 /// Quanto os golpes finais do bastão e dos punhos jogam longe, e até onde o bastão alcança.
-const ROAD_RADIUS: f32 = 44.0;
+pub const ROAD_RADIUS: f32 = 44.0;
 const ROAD_PUSH: f32 = 30.0;
 const PALM_PUSH: f32 = 48.0;
 
@@ -63,6 +63,16 @@ pub(crate) fn punch_push(gift: Gift) -> f32 {
 }
 
 impl AttackState {
+    /// Para a tela: quanto o soco carregado juntou, de 0 a 1.
+    pub fn punch_strength(&self) -> Option<f32> {
+        match (self.mv, self.kind, self.gift) {
+            (Move::Heavy, SwordKind::Fists, Gift::Draw(power)) => {
+                Some(((power - PUNCH_WEAK) / (PUNCH_FULL - PUNCH_WEAK)).clamp(0.0, 1.0))
+            }
+            _ => None,
+        }
+    }
+
     /// Se o golpe sai em cortes das duas lâminas.
     fn paired(&self) -> bool {
         self.kind == SwordKind::Daggers && matches!(self.mv, Move::Light(_) | Move::Transition)

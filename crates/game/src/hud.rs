@@ -21,6 +21,7 @@ use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::Font;
+use crate::melee_fx;
 use crate::session::Session;
 use crate::sprites::{Look, Sheet, Sprites};
 
@@ -560,6 +561,11 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
         }
     };
     let soul = &player.soul;
+    // Antes dos reinos: uma peça nascida neles continua mostrando o que a arma guarda.
+    if let Some((count, most, full)) = melee_fx::kept(player, sword) {
+        row(count, most, full);
+        return;
+    }
     match sword {
         SwordId::FimDeTarde => row(soul.string, laminas_core::soul::MAX_STRING, 23),
         SwordId::VelaDeOsso => row(soul.candles, laminas_core::soul::MAX_CANDLES, 25),

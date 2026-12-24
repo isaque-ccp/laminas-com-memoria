@@ -24,7 +24,7 @@ pub mod loadout;
 pub mod loot;
 pub mod map;
 pub mod math;
-mod melee;
+pub mod melee;
 pub mod modifier;
 pub mod murasaki;
 pub mod player;

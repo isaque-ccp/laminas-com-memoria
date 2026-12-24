@@ -35,6 +35,7 @@ use crate::font::Font;
 use crate::glow::{self, Glow};
 use crate::ground::Ground;
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
+use crate::melee_fx;
 use crate::menus;
 use crate::scenery::{
     BOWL, BRAZIER, FIRE, Lamp, PALE, Region, SHRINE, SIGN, Scenery, Thing, gate, portal_light,
@@ -273,7 +274,7 @@ impl Canvas {
         };
         let flying = |fx: &&Fx| !text(fx) && fx.kind != FxKind::Hole;
         for fx in session.fx.iter().filter(flying) {
-            self.effect(fx);
+            self.effect(fx, &session.world.player);
         }
         self.warning_rings(session);
         for enemy in &session.world.enemies {
@@ -291,7 +292,7 @@ impl Canvas {
         crate::spoils::ground(session,&self.sprites,&self.font,view);
         self.gate_names(session, view);
         for fx in session.fx.iter().filter(text) {
-            self.effect(fx);
+            self.effect(fx, &session.world.player);
         }
     }
 
@@ -843,7 +844,10 @@ impl Canvas {
             aura::danger_ring(thorn.pos, thorn.radius, grown, color);
         }
         // Os avisos de Murasaki voltam por cima só quando um golpe do jogador pode tapá-los.
-        let casting = matches!(&world.player.action, Action::Attack(a) if matches!(a.mv, Move::Skill(_)));
+        // Os rastros do bastão, das adagas e dos punhos também chegam longe o bastante para tapar.
+        let casting = matches!(&world.player.action, Action::Attack(a)
+            if matches!(a.mv, Move::Skill(_))
+                || matches!(a.kind, SwordKind::Daggers | SwordKind::Pole | SwordKind::Fists));
         let blast = |fx: &Fx| matches!(fx.kind, FxKind::Class(_) | FxKind::Blast { .. } | FxKind::Quake { .. });
         let armed = matches!(world.player.sword(), Some(SwordId::FimDeTarde | SwordId::VelaDeOsso));
         if casting || armed || world.enemies.iter().any(Enemy::frozen)
@@ -1302,7 +1306,7 @@ impl Canvas {
             self.trail(player, attack, row + col, look);
         }
         if let Action::Dodge { t, dir } = &player.action {
-            dodges::wake(player.sword(), *t, player.pos, *dir, &self.sprites);
+            dodges::wake(player, *t, *dir, &self.sprites);
             self.ghosts(player, *t, row + col, look, y);
         }
         let sword = player.sword().zip(sword_angle(player));
@@ -1315,6 +1319,7 @@ impl Canvas {
         }
         if let (Some((_, angle)), 1..) = (sword, player.focus) {
             let hand = hand(player);
+            let angle = melee_fx::held(player, hand).map_or(angle, |(held, _)| held);
             let tip = hand + Vec2::from_angle(angle) * 27.0;
             aura::edge(hand, tip, player.focus, session.clock, &self.sprites);
         }
@@ -1338,11 +1343,8 @@ impl Canvas {
                     class_fx::wave(&self.sprites, wave, player, session.clock);
                     continue;
                 }
-                // Provisório até a tarefa 8: a adaga girando no ar.
                 WaveKind::Dagger => {
-                    let (dx, dy) = (spin.cos() * 4.0, spin.sin() * 4.0);
-                    let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
-                    draw_line(x - dx, y - dy, x + dx, y + dy, 1.5, PALE);
+                    melee_fx::flying_dagger(&self.sprites, player, wave, session.clock);
                     continue;
                 }
                 WaveKind::Shard => {
@@ -1445,6 +1447,9 @@ impl Canvas {
                     self.sprite(Sheet::Fx, GLINT_FRAME, x, y, look);
                 }
             }
+            Action::Charge { .. } => {
+                melee_fx::charging(&self.sprites, player, hand(player), session.clock);
+            }
             _ => {}
         }
     }
@@ -1481,14 +1486,15 @@ impl Canvas {
             Move::Branch(Branch::Shoulder | Branch::Skewer) => 1.0,
             Move::Branch(Branch::Retreat) => -1.0,
             Move::Finisher => 1.0,
+            _ if melee_fx::lunges(attack) => 1.0,
             _ => return,
         };
-        if attack.phase() != Phase::Active {
+        if attack.phase() != Phase::Active && !melee_fx::lunges(attack) {
             return;
         }
         let color = match attack.mv {
             Move::Skill(id) => aura::color_of(id.sword().unwrap_or(attack.sword)),
-            _ => player.sword().map_or(SKY, aura::color_of),
+            _ => player.sword().map_or(SKY, |id| melee_fx::color(player, id)),
         };
         let dir = player.facing.vec();
         for i in 1..=4 {
@@ -1502,7 +1508,7 @@ impl Canvas {
             };
             let back = i as f32 * 9.0 * way;
             let x = player.pos.x - 16.0 - dir.x * back;
-            let y = player.pos.y - 24.0 - dir.y * back;
+            let y = player.pos.y - 24.0 - dir.y * back - melee_fx::lift(attack);
             self.sprite(Sheet::Player, frame, x, y, ghost);
         }
     }
@@ -1514,7 +1520,7 @@ impl Canvas {
         };
         let (count, apart) = dodges::pose(player.sword(), t).ghosts;
         let gone = t as f32 / ticks(DODGE_S) as f32 * DODGE_DISTANCE;
-        let color = player.sword().map_or(SKY, aura::color_of);
+        let color = player.sword().map_or(SKY, |id| melee_fx::color(player, id));
         for i in (1..=count).rev() {
             let back = i as f32 * apart;
             if back > gone {
@@ -1549,16 +1555,25 @@ impl Canvas {
         };
         // O cabo está a 8 pixels do começo do desenho e o meio, a 12 da mão.
         let center = hand(player) + Vec2::from_angle(angle) * (12.0 + push);
+        // As adagas, o bastão e os punhos se movem de um jeito só deles.
+        let (angle, center) =
+            melee_fx::held(player, hand(player)).unwrap_or((angle, center));
+        // Com uma adaga no ar, a mão fica só com a outra.
+        let sunk = melee_fx::crop(player, id);
+        let flip_y = angle.cos() < -0.01;
         let look = Look {
             turn: angle,
-            flip_y: angle.cos() < 0.0,
+            flip_y,
+            sunk,
+            pivot: Some(vec2(snap(center.x - 20.0) + 20.0, snap(center.y - 8.0) + 8.0)),
             ..Look::default()
         };
         self.sprite(
             Sheet::Swords,
             art::sword_frame(id, player.realm_of(id)),
             center.x - 20.0,
-            center.y - 8.0,
+            // Espelhado, o pedaço cortado fica em cima.
+            center.y - 8.0 + if flip_y { sunk } else { 0.0 },
             look,
         );
     }
@@ -1566,6 +1581,11 @@ impl Canvas {
     /// O rastro do corte ou da estocada.
     fn slash(&self, session: &Session, attack: &AttackState) {
         let player = &session.world.player;
+        // As armas de perto do viajante contam o tempo do rastro por conta própria.
+        let area = attack.area(session.world.data.sword(attack.sword));
+        if melee_fx::slash(&self.sprites, player, area, attack) {
+            return;
+        }
         let cut = attack.cut();
         if !(0.0..1.7).contains(&cut) || cut == 0.0 {
             return;
@@ -1682,7 +1702,7 @@ impl Canvas {
         }
     }
 
-    fn effect(&self, fx: &Fx) {
+    fn effect(&self, fx: &Fx, player: &Player) {
         let step = |frames: u32| fx.age * frames / fx.kind.life();
         let (x, y) = (fx.pos.x - 8.0, fx.pos.y - 8.0);
         let rise = (fx.age as f32 * 0.6).min(10.0);
@@ -1690,7 +1710,7 @@ impl Canvas {
             FxKind::Class(flash) => flash.draw(&self.sprites, fx.pos, fx.age),
             FxKind::Spark => {
                 let half = Sheet::Hit.size() / 2.0;
-                let mut tint = fx.sword.map_or(WHITE, aura::color_of);
+                let mut tint = fx.sword.map_or(WHITE, |id| melee_fx::color(player, id));
                 // Só um toque da cor da espada, para o acerto continuar claro.
                 for part in [&mut tint.r, &mut tint.g, &mut tint.b] {
                     *part = 0.35 + *part * 0.65;
@@ -1804,7 +1824,7 @@ impl Canvas {
                 // Dois riscos atravessam o alvo e afinam até sumir.
                 let t = fx.age as f32 / fx.kind.life() as f32;
                 let center = vec2(fx.pos.x, fx.pos.y - 6.0);
-                let color = fx.sword.map_or(WHITE, aura::color_of);
+                let color = fx.sword.map_or(WHITE, |id| melee_fx::color(player, id));
                 let long = 26.0 + (1.0 - (1.0 - t).powi(4)) * 44.0;
                 for (angle, size) in [(-0.62, 1.0), (0.85, 0.7)] {
                     let ray = Vec2::from_angle(angle);
@@ -1819,6 +1839,15 @@ impl Canvas {
                         draw_triangle(ends[1], center + side * wide, center - side * wide, tint);
                     }
                 }
+            }
+            FxKind::Catch => {
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                melee_fx::catch(&self.sprites, player, vec2(fx.pos.x, fx.pos.y), t);
+            }
+            FxKind::Flourish { sword } => {
+                let t = fx.age as f32 / fx.kind.life() as f32;
+                let target = vec2(fx.pos.x, fx.pos.y);
+                melee_fx::flourish(&self.sprites, player, sword, target, t);
             }
             FxKind::Rubble => {
                 let look = Look {
@@ -1919,6 +1948,7 @@ fn lift(player: &Player) -> f32 {
             let done = (1.0 + a.cut()).clamp(0.0, 1.0);
             (done * PI).sin() * 11.0
         }
+        Action::Attack(a) => melee_fx::lift(a),
         _ => 0.0,
     }
 }
