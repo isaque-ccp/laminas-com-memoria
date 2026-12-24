@@ -66,11 +66,11 @@
         (0, 0, 15, 50, 35),
     ),
     effects: [
-        (kind: GhostCut, name: "Corte Fantasma", text: "A esquiva perfeita solta um corte em volta, com 80% do dano de um golpe leve"),
-        (kind: Echo, name: "Eco", text: "A cada cinco golpes leves que acertam, o quinto se repete com metade do dano"),
-        (kind: Ruin, name: "Ruína", text: "Quebrar a postura de um inimigo fere os outros em volta, com o dano de um golpe leve"),
-        (kind: Harvest, name: "Colheita", text: "Derrotar um inimigo dá 10% a mais de dano por 4 segundos"),
+        (kind: GhostCut, name: "Corte Fantasma", text: "Esquiva perfeita: corte em volta, com 80% de um leve"),
+        (kind: Echo, name: "Eco", text: "O quinto leve que acerta se repete com metade do dano"),
+        (kind: Ruin, name: "Ruína", text: "Postura quebrada: fere em volta como um golpe leve"),
+        (kind: Harvest, name: "Colheita", text: "Derrotar alguém dá +10% de dano por 4 segundos"),
         (kind: LastThread, name: "Último Fio", text: "Com menos de 30% da vida, 10% a mais de dano"),
-        (kind: Bastion, name: "Bastião", text: "Aparar ou bloquear um golpe dá 40% a mais de dano no próximo acerto, em até 4 segundos"),
+        (kind: Bastion, name: "Bastião", text: "Defender dá +40% no próximo acerto, por 4 segundos"),
     ],
 )

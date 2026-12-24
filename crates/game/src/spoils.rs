@@ -1,10 +1,18 @@
 //! A silhueta no chão e a ficha de saque usam o mesmo item e o mesmo grau.
 use std::f32::consts::{PI,TAU};
-use laminas_core::loot::Rarity;
+use laminas_core::data::GameData;
+use laminas_core::gear::{AffixKind, Effect, Gear, compare};
+use laminas_core::ground::{Focus, RECYCLE_HOLD};
+use laminas_core::loot::{CharmKind, Prize, Rarity};
+use laminas_core::map::TILE;
+use laminas_core::player::Player;
 use laminas_core::workshop::Item;
+use laminas_core::world::World;
 use macroquad::prelude::*;
+use crate::camera::{VIEW_H, VIEW_W, corner};
 use crate::font::Font;
-use crate::hud::{self, DARK,PAPER,GOLD,FADED};
+use crate::hud::{self, BREATH, DARK, EMPTY, FADED, GOLD, LIFE, PAPER};
+use crate::menus::power_text;
 use crate::session::Session;
 use crate::sprites::{Look, Sheet, Sprites};
 
@@ -183,7 +191,8 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
         let x=r.pos.x+dir*16.0*(r.age as f32/15.0).min(1.0);
         show(sprites,r.item,r.rarity,r.age,x,r.pos.y-(r.age.saturating_sub(55) as f32)*1.5,&bodies);
     }
-    if let Some((d,item,r))=nearest {
+    // A peça em foco já tem a ficha.
+    if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
         let (name,grade)=label(s,item,r);
         let text=format!("{name}  /  {grade}");
         let w=font.width(&text) as f32+9.0;
@@ -216,5 +225,582 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         font.draw(grade,x+35.0,y+15.0,c);
         let state=if r.new {"Nova!"}else if r.collected {"Guardado"}else{"No chão"};
         font.draw(state,x+w-4.0-font.width(state) as f32,y+15.0,if r.new {GOLD}else{FADED});
+    }
+}
+
+/// Passo entre as linhas da ficha: um pouco menor que o da fonte, para a ficha mais cheia caber.
+const STEP: f32 = 9.5;
+/// Margem da ficha nos lados.
+const SIDE: f32 = 4.0;
+/// Sobra em cima e embaixo, onde fica a barra de reciclar.
+const PAD: f32 = 8.0;
+/// Coluna dos valores dos status.
+const VALUE_AT: f32 = 60.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Name,
+    Grade,
+    New,
+    Rival,
+    Stat,
+    Effect,
+    /// O texto do efeito, que só entra se couber.
+    Detail,
+}
+
+/// Uma linha da ficha. `delta` é o ganho (ou a perda) em relação à peça comparada.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub text: String,
+    pub value: String,
+    pub delta: Option<i32>,
+    pub unit: &'static str,
+    /// O efeito da peça comparada que esta não tem.
+    pub lost: Option<String>,
+    pub tone: Tone,
+}
+
+fn line(tone: Tone, text: impl Into<String>) -> Line {
+    Line {
+        text: text.into(),
+        value: String::new(),
+        delta: None,
+        unit: "",
+        lost: None,
+        tone,
+    }
+}
+
+fn name_of(item: Item, data: &GameData) -> &str {
+    match item {
+        Item::Weapon(id) => &data.sword(id).name,
+        Item::Amulet(kind) => &data.loot.charm(kind).name,
+    }
+}
+
+/// O que a ficha diz de uma peça, comparada com `against`.
+pub fn lines(gear: &Gear, against: Option<&Gear>, data: &GameData) -> Vec<Line> {
+    let grade = match gear.item {
+        Item::Weapon(_) => hud::blade_rarity(gear.rarity),
+        Item::Amulet(_) => hud::rarity_name(gear.rarity),
+    };
+    let mut all = vec![
+        line(Tone::Name, name_of(gear.item, data)),
+        line(Tone::Grade, grade),
+    ];
+    match gear.item {
+        Item::Weapon(_) => weapon_lines(&mut all, gear, against, data),
+        Item::Amulet(kind) => amulet_lines(&mut all, kind, gear.rarity, against, data),
+    }
+    let of = |effect: Effect| data.loot.effects.iter().find(|e| e.kind == effect);
+    let mine = gear.effect.and_then(of);
+    // O efeito que se perde na troca também pesa na escolha.
+    let theirs = against.and_then(|old| old.effect);
+    let lost = theirs.filter(|e| gear.effect != Some(*e)).and_then(of);
+    if mine.is_some() || lost.is_some() {
+        all.push(Line {
+            lost: lost.map(|def| def.name.clone()),
+            ..line(Tone::Effect, mine.map_or("Sem efeito", |def| &def.name))
+        });
+    }
+    if let Some(def) = mine {
+        all.push(line(Tone::Detail, def.text.as_str()));
+    }
+    all
+}
+
+fn weapon_lines(all: &mut Vec<Line>, gear: &Gear, against: Option<&Gear>, data: &GameData) {
+    let change = compare(gear, against, data);
+    if let Some(old) = against {
+        let whose = if old.item == gear.item {
+            format!("contra a sua, {}", hud::blade_rarity(old.rarity))
+        } else {
+            format!("contra {}", name_of(old.item, data))
+        };
+        all.push(line(Tone::Rival, whose));
+        all.push(Line {
+            delta: Some(change.pace),
+            unit: "%",
+            ..line(Tone::Stat, "Dano por segundo")
+        });
+    }
+    for (kind, new, old) in change.rows {
+        // A Sede é em vida; o resto, em porcentagem.
+        let unit = if kind == AffixKind::Thirst { "" } else { "%" };
+        let value = if new > 0 {
+            format!("+{new}{unit}")
+        } else {
+            "–".into()
+        };
+        all.push(Line {
+            value,
+            delta: against.map(|_| new as i32 - old as i32),
+            unit,
+            ..line(Tone::Stat, data.loot.affixes[kind as usize].name.as_str())
+        });
+    }
+}
+
+fn amulet_lines(
+    all: &mut Vec<Line>,
+    kind: CharmKind,
+    rarity: Rarity,
+    against: Option<&Gear>,
+    data: &GameData,
+) {
+    let def = data.loot.charm(kind);
+    let power = def.powers[rarity as usize];
+    all.push(line(Tone::Stat, power_text(kind, power)));
+    let Some(old) = against else {
+        let male = matches!(kind, CharmKind::Heart | CharmKind::Thirst);
+        all.push(line(Tone::New, if male { "Novo!" } else { "Nova!" }));
+        return;
+    };
+    let best = def.powers[old.rarity as usize];
+    // Vida e fôlego são contados em pontos; os outros poderes, em frações.
+    let (scale, unit) = match kind {
+        CharmKind::Heart | CharmKind::Wind | CharmKind::Thirst => (1.0, ""),
+        _ => (100.0, "%"),
+    };
+    all.push(line(
+        Tone::Rival,
+        format!("o seu: {}", power_text(kind, best)),
+    ));
+    all.push(Line {
+        delta: Some(((power - best) * scale).round() as i32),
+        unit,
+        ..line(Tone::Stat, "diferença")
+    });
+}
+
+/// Com o que comparar uma peça: a mesma arma, se está em uma das mãos, ou a arma ativa. Um
+/// amuleto, com o melhor daquele tipo.
+pub fn rival(player: &Player, gear: &Gear) -> Option<Gear> {
+    match gear.item {
+        Item::Weapon(id) => {
+            let held = player.equipped.contains(&Some(id));
+            let sword = if held { Some(id) } else { player.sword() };
+            sword.and_then(|sword| player.gear_of(sword)).cloned()
+        }
+        Item::Amulet(kind) => {
+            let best = player.bag.best(kind);
+            best.map(|rarity| Gear::plain(0, gear.item, rarity))
+        }
+    }
+}
+
+/// Se a peça é de uma arma que o jogador nunca teve. Nos amuletos, quem avisa é `lines`.
+pub fn never_owned(player: &Player, gear: &Gear) -> bool {
+    gear.sword().is_some_and(|id| !player.owned.contains(&id))
+}
+
+/// Uma ficha a desenhar. O rodapé e a barra são de quem chama.
+pub struct Card<'a> {
+    pub gear: &'a Gear,
+    pub against: Option<&'a Gear>,
+    /// Mostra "Nova!" ao lado do grau.
+    pub new: bool,
+    pub footer: &'a [&'a str],
+    /// Quanto da barra de baixo está cheio.
+    pub progress: Option<f32>,
+}
+
+fn mark(line: &Line) -> String {
+    let unit = line.unit;
+    if let Some(lost) = &line.lost {
+        return format!("↓ {lost}");
+    }
+    match line.delta {
+        None => String::new(),
+        Some(0) => "igual".into(),
+        Some(d) if d > 0 => format!("↑ {d}{unit}"),
+        Some(d) => format!("↓ {}{unit}", -d),
+    }
+}
+
+/// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
+#[cfg(test)]
+fn row_width(font: &Font, line: &Line) -> u32 {
+    let mut width = font.width(&line.text);
+    if !line.value.is_empty() {
+        // O valor começa na coluna dele, ou depois de um nome mais largo que ela.
+        width = width.max(VALUE_AT as u32 - 4) + 4 + font.width(&line.value);
+    }
+    if line.delta.is_some() || line.lost.is_some() {
+        width += 4 + font.width(&mark(line));
+    }
+    width
+}
+
+/// As linhas já quebradas na largura de `area`, e a altura que a ficha ocupa.
+fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
+    let max = (area.w - 2.0 * SIDE) as u32;
+    let wrap = |from: Line| -> Vec<Line> {
+        // Linhas com valor ou diferença são curtas e ficam inteiras.
+        if from.delta.is_some() || from.lost.is_some() || !from.value.is_empty() {
+            return vec![from];
+        }
+        let parts = font.wrap(&from.text, max);
+        parts.into_iter().map(|p| line(from.tone, p)).collect()
+    };
+    let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, data)
+        .into_iter()
+        .partition(|l| l.tone == Tone::Detail);
+    let mut rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
+    let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
+    let tall = |n: usize| ((n + footer) as f32 * STEP + PAD).ceil();
+    let detail: Vec<Line> = detail.into_iter().flat_map(wrap).collect();
+    // O texto do efeito vale mais que dizer contra o quê, ou o grau, que a cor já mostra.
+    for spare in [Tone::Rival, Tone::Grade] {
+        let short = tall(rows.len() + detail.len()) > area.h;
+        if short && !detail.is_empty() && !(spare == Tone::Grade && card.new) {
+            rows.retain(|row| row.tone != spare);
+        }
+    }
+    if tall(rows.len() + detail.len()) <= area.h {
+        // O efeito é sempre o último, então o texto fica embaixo do nome dele.
+        rows.extend(detail);
+    }
+    let height = tall(rows.len());
+    (rows, height)
+}
+
+/// Desenha a ficha de uma peça no alto de `area`. Devolve a altura usada.
+pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
+    let (rows, height) = layout(card, data, font, area);
+    let grade = hud::rarity_color(card.gear.rarity);
+    let (x, w) = (area.x + SIDE, area.w - 2.0 * SIDE);
+    draw_rectangle(area.x, area.y, area.w, height, alpha(DARK, 0.93));
+    draw_rectangle(area.x, area.y, 1.5, height, grade);
+    let right = |text: &str, y: f32, color: Color| {
+        font.draw(text, x + w - font.width(text) as f32, y, color);
+    };
+    let mut y = area.y + 1.0;
+    for row in &rows {
+        let color = match row.tone {
+            Tone::Effect if row.text == "Sem efeito" => FADED,
+            Tone::Name | Tone::Grade | Tone::Effect => grade,
+            Tone::New => GOLD,
+            Tone::Rival | Tone::Detail => FADED,
+            Tone::Stat => PAPER,
+        };
+        font.draw(&row.text, x, y, color);
+        if !row.value.is_empty() {
+            font.draw(&row.value, x + VALUE_AT, y, PAPER);
+        }
+        // Seta e cor juntas: a diferença se lê mesmo sem distinguir as cores.
+        let change = match row.delta {
+            Some(d) if d > 0 => BREATH,
+            Some(d) if d < 0 => LIFE,
+            None if row.lost.is_some() => LIFE,
+            _ => FADED,
+        };
+        right(&mark(row), y, change);
+        if row.tone == Tone::Grade && card.new {
+            right("Nova!", y, GOLD);
+        }
+        y += STEP;
+    }
+    draw_rectangle(x, y + 0.5, w, 0.5, EMPTY);
+    for text in card.footer {
+        y = font.wrap(text, w as u32).iter().fold(y, |y, part| {
+            font.draw(part, x, y + 0.5, PAPER);
+            y + STEP
+        });
+    }
+    if let Some(part) = card.progress {
+        hud::bar(x, area.y + height - 5.0, w, 4.0, part, GOLD);
+    }
+    height
+}
+
+/// Onde a ficha de uma peça do chão pode ficar: à direita, ou à esquerda se o jogador, perto de
+/// uma borda do mundo, estiver desse lado. Nunca cobre a barra de vida.
+fn place(player: Vec2) -> Rect {
+    let right = Rect::new(VIEW_W - 138.0, 2.0, 136.0, VIEW_H - 4.0);
+    if player.x + 14.0 < right.x {
+        right
+    } else {
+        Rect::new(2.0, 36.0, 136.0, VIEW_H - 38.0)
+    }
+}
+
+/// A peça do chão que E alcança agora.
+pub fn in_focus(world: &World) -> Option<u32> {
+    if !world.player.alive() {
+        return None;
+    }
+    match (world.picking, world.focus()) {
+        (Some(picking), _) => Some(picking.drop),
+        (None, Some(Focus::Drop(id))) => Some(id),
+        _ => None,
+    }
+}
+
+/// A ficha da peça do chão em foco, encostada embaixo. Devolve onde ela ficou.
+pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
+    let world = &s.world;
+    let found = in_focus(world).and_then(|id| world.drops.iter().find(|d| d.id == id));
+    let drop = found?;
+    let gear = match &drop.prize {
+        Prize::Blade(gear) => gear.clone(),
+        Prize::Charm(c) => Gear::plain(0, Item::Amulet(c.kind), c.rarity),
+        Prize::Orb => return None,
+    };
+    let can_scrap = world.can_scrap(drop);
+    let scrap = format!("segure E  reciclar +{}", gear.rarity.value());
+    let footer = ["E  pegar", scrap.as_str()];
+    let against = rival(&world.player, &gear);
+    let held = world.picking.filter(|_| can_scrap).map(|p| p.held);
+    let card = Card {
+        gear: &gear,
+        against: against.as_ref(),
+        new: never_owned(&world.player, &gear),
+        footer: &footer[..if can_scrap { 2 } else { 1 }],
+        progress: held.map(|h| h as f32 / RECYCLE_HOLD as f32),
+    };
+    let at = world.player.pos;
+    let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
+    let (left, top) = corner((at.x, at.y), size);
+    let area = place(vec2(at.x - left, at.y - top));
+    let height = layout(&card, &world.data, font, area).1;
+    let low = Rect::new(area.x, area.bottom() - height, area.w, height);
+    sheet(&card, &world.data, font, low);
+    Some(low)
+}
+
+#[cfg(test)]
+mod tests {
+    use laminas_core::data::{ClassId, GameData, SwordId};
+    use laminas_core::gear::{Affix, AffixKind, Effect, Gear};
+    use laminas_core::loot::{CharmKind, Rarity};
+    use laminas_core::workshop::Item;
+    use laminas_core::world::World;
+
+    use super::*;
+    use crate::font::for_tests;
+
+    fn data() -> GameData {
+        crate::load_data(&crate::root()).unwrap()
+    }
+
+    fn world() -> World {
+        let root = crate::root();
+        World::new_game(data(), crate::load_lands(&root).unwrap(), ClassId::Ronin, 1)
+    }
+
+    fn weapon(id: u32, sword: SwordId, rarity: Rarity, affixes: &[(AffixKind, u32)]) -> Gear {
+        let mut gear = Gear::plain(id, Item::Weapon(sword), rarity);
+        gear.affixes = affixes
+            .iter()
+            .map(|&(kind, value)| Affix {
+                kind,
+                tier: 5,
+                value,
+            })
+            .collect();
+        gear
+    }
+
+    fn texts_of(lines: &[Line]) -> String {
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        texts.join("\n")
+    }
+
+    #[test]
+    fn the_sheet_compares_with_the_same_weapon_or_the_one_in_hand() {
+        let mut world = world();
+        let mut events = Vec::new();
+        for (id, sword) in [(1, SwordId::VentoRaso), (2, SwordId::Agulha)] {
+            world.collect_gear(weapon(id, sword, Rarity::Common, &[]), &mut events);
+        }
+        world.player.equipped = [Some(SwordId::VentoRaso), Some(SwordId::Agulha)];
+        world.player.active = 0;
+        let new = weapon(9, SwordId::Agulha, Rarity::Rare, &[]);
+        let against = rival(&world.player, &new).unwrap();
+        assert_eq!(against.sword(), Some(SwordId::Agulha));
+        assert!(texts_of(&lines(&new, Some(&against), &world.data)).contains("contra a sua, comum"));
+
+        // Fora das mãos, mesmo sendo do jogador, a comparação é com a arma ativa.
+        world.player.equipped = [Some(SwordId::VentoRaso), None];
+        let against = rival(&world.player, &new).unwrap();
+        assert_eq!(against.sword(), Some(SwordId::VentoRaso));
+        let text = texts_of(&lines(&new, Some(&against), &world.data));
+        assert!(text.contains("contra Vento Raso"), "{text}");
+        assert!(!never_owned(&world.player, &new));
+        assert!(never_owned(
+            &world.player,
+            &weapon(10, SwordId::Presa, Rarity::Common, &[])
+        ));
+
+        world.player.equipped = [None, None];
+        assert_eq!(rival(&world.player, &new), None);
+        let alone = lines(&new, None, &world.data);
+        assert!(alone.iter().all(|l| l.delta.is_none()));
+        assert!(!texts_of(&alone).contains("contra"));
+    }
+
+    #[test]
+    fn gains_and_losses_have_the_right_sign() {
+        let data = data();
+        let old = weapon(
+            1,
+            SwordId::Agulha,
+            Rarity::Rare,
+            &[(AffixKind::Edge, 4), (AffixKind::Rhythm, 6)],
+        );
+        let new = weapon(
+            2,
+            SwordId::Agulha,
+            Rarity::Epic,
+            &[(AffixKind::Edge, 7), (AffixKind::Keen, 3)],
+        );
+        let lines = lines(&new, Some(&old), &data);
+        let row = |name: &str| {
+            let found = lines.iter().find(|l| l.text == name);
+            let line = found.unwrap_or_else(|| panic!("falta {name}"));
+            (line.value.clone(), line.delta)
+        };
+        assert_eq!(row("Fio"), ("+7%".into(), Some(3)));
+        assert_eq!(row("Precisão"), ("+3%".into(), Some(3)));
+        assert_eq!(row("Ritmo"), ("–".into(), Some(-6)));
+        assert!(row("Dano por segundo").1.unwrap() > 0);
+    }
+
+    #[test]
+    fn an_effect_lost_in_the_trade_is_shown() {
+        let data = data();
+        let with = |effect| {
+            let mut gear = weapon(1, SwordId::Agulha, Rarity::Mythic, &[]);
+            gear.effect = effect;
+            gear
+        };
+        let told = |new, old| {
+            let found = lines(&with(new), Some(&with(old)), &data);
+            let row = found.into_iter().find(|l| l.tone == Tone::Effect);
+            row.map(|l| (l.text, l.lost))
+        };
+        let (echo, ruin) = (Some(Effect::Echo), Some(Effect::Ruin));
+        assert_eq!(told(echo, ruin), Some(("Eco".into(), Some("Ruína".into()))));
+        assert_eq!(told(echo, echo), Some(("Eco".into(), None)));
+        let gone = Some(("Sem efeito".into(), Some("Ruína".into())));
+        assert_eq!(told(None, ruin), gone);
+        assert_eq!(told(None, None), None);
+    }
+
+    #[test]
+    fn an_amulet_is_compared_with_the_best_of_its_kind() {
+        let data = data();
+        let charm = |kind, rarity| Gear::plain(0, Item::Amulet(kind), rarity);
+        let new = charm(CharmKind::Fang, Rarity::Rare);
+        let old = charm(CharmKind::Fang, Rarity::Common);
+        let compared = lines(&new, Some(&old), &data);
+        assert_eq!(compared.iter().find_map(|l| l.delta), Some(5));
+        assert!(texts_of(&compared).contains("o seu: +5% de dano"));
+        assert!(texts_of(&lines(&new, None, &data)).contains("Nova!"));
+        let heart = charm(CharmKind::Heart, Rarity::Common);
+        assert!(texts_of(&lines(&heart, None, &data)).contains("Novo!"));
+    }
+
+    /// Todas as peças que a ficha pode receber, com os status mais largos.
+    fn every_piece(data: &GameData) -> Vec<(Gear, Option<Gear>)> {
+        let wide = |kinds: &[AffixKind]| -> Vec<(AffixKind, u32)> {
+            let top = |kind| data.loot.affixes[kind as usize].tiers[4].1;
+            kinds.iter().map(|&k| (k, top(k))).collect()
+        };
+        let mine = wide(&AffixKind::ALL[..4]);
+        let theirs = wide(&AffixKind::ALL[3..]);
+        let mut all = Vec::new();
+        for sword in SwordId::ALL {
+            for rival in SwordId::ALL {
+                for effect in Effect::ALL {
+                    for rarity in [Rarity::Uncommon, Rarity::Celestial] {
+                        let mut new = weapon(2, sword, rarity, &mine);
+                        let mut old = weapon(1, rival, rarity, &theirs);
+                        old.effect = Some(effect);
+                        for own in Effect::ALL.map(Some).into_iter().chain([None]) {
+                            new.effect = own;
+                            all.push((new.clone(), Some(old.clone())));
+                        }
+                    }
+                }
+            }
+        }
+        for kind in CharmKind::ALL {
+            for rarity in Rarity::ALL {
+                let new = Gear::plain(0, Item::Amulet(kind), rarity);
+                let old = Gear::plain(0, Item::Amulet(kind), Rarity::Celestial);
+                all.push((new.clone(), Some(old)));
+                all.push((new, None));
+            }
+        }
+        all
+    }
+
+    #[test]
+    fn every_possible_sheet_fits() {
+        let (data, font) = (data(), for_tests());
+        let footer = ["E  pegar", "segure E  reciclar +1000"];
+        let pieces = every_piece(&data);
+        // Com o jogador no meio e encostado nas bordas do mundo.
+        for player in [
+            vec2(160.0, 90.0),
+            vec2(8.0, 8.0),
+            vec2(312.0, 172.0),
+            vec2(200.0, 90.0),
+        ] {
+            let area = place(player);
+            let screen = Rect::new(0.0, 0.0, VIEW_W, VIEW_H);
+            assert!(area.x >= screen.x && area.right() <= screen.w);
+            assert!(area.y >= screen.y && area.bottom() <= screen.h);
+            let body = Rect::new(player.x - 14.0, player.y - 24.0, 28.0, 32.0);
+            assert!(!area.overlaps(&body), "{area:?} cobre o jogador em {player}");
+            // A barra de vida vai até 163 pixels da borda e até a linha 34.
+            assert!(!area.overlaps(&Rect::new(0.0, 0.0, 163.0, 34.0)));
+            for (gear, against) in &pieces {
+                let card = Card {
+                    gear,
+                    against: against.as_ref(),
+                    new: false,
+                    footer: &footer,
+                    progress: Some(0.5),
+                };
+                let (rows, height) = layout(&card, &data, &font, area);
+                assert!(height <= area.h, "{gear:?}: {height} > {}", area.h);
+                let told = rows.iter().any(|row| row.tone == Tone::Detail);
+                assert_eq!(told, gear.effect.is_some(), "{gear:?} sem o texto do efeito");
+                for row in rows {
+                    let used = row_width(&font, &row);
+                    assert!(used as f32 <= area.w - 2.0 * SIDE, "{used}: {}", row.text);
+                    let all = format!("{}{}{}", row.text, row.value, mark(&row));
+                    for c in all.chars() {
+                        assert!(font.has(c), "falta '{c}' em {all}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_effect_text_shows_when_there_is_room() {
+        let (data, font) = (data(), for_tests());
+        let mut gear = weapon(1, SwordId::Agulha, Rarity::Mythic, &[]);
+        gear.effect = Some(Effect::Bastion);
+        let footer = ["E  pegar"];
+        let card = Card {
+            gear: &gear,
+            against: None,
+            new: false,
+            footer: &footer,
+            progress: None,
+        };
+        let detail = |height: f32| {
+            let area = Rect::new(0.0, 0.0, 136.0, height);
+            let (rows, _) = layout(&card, &data, &font, area);
+            rows.iter().any(|r| r.tone == Tone::Detail)
+        };
+        assert!(detail(152.0));
+        assert!(!detail(40.0));
     }
 }

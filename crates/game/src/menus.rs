@@ -591,7 +591,7 @@ fn unknown(app: &App, id: SwordId) -> String {
 }
 
 /// O que um amuleto faz, com o número dele.
-fn power_text(kind: CharmKind, power: f32) -> String {
+pub(crate) fn power_text(kind: CharmKind, power: f32) -> String {
     let percent = (power * 100.0).round();
     match kind {
         CharmKind::Fang => format!("+{percent}% de dano"),

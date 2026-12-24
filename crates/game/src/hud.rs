@@ -3,7 +3,7 @@ use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
 use laminas_core::gear::Effect;
-use laminas_core::ground::{Focus, RECYCLE_HOLD};
+use laminas_core::ground::Focus;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::map::Marker;
@@ -145,13 +145,20 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
     swords(player, font, sprites, texts);
     soul(&session.world, session.clock, sprites);
     boss(session, font);
+    // Antes dos avisos, que passam por cima dela por um instante.
+    let sheet = crate::spoils::focused(session, font);
 
     for (i, (text, age)) in session.toasts.iter().enumerate() {
         let alpha = ((170 - age) as f32 / 30.0).min(1.0);
         let color = Color { a: alpha, ..GOLD };
-        tag(font, sprites, text, 32.0 + i as f32 * 16.0, color);
+        // Com a ficha à direita, os avisos ficam no espaço que sobra ao lado dela.
+        let room = sheet.filter(|area| area.x > VIEW_W / 2.0).map_or(VIEW_W, |area| area.x);
+        tag_in(font, sprites, text, (room, 32.0 + i as f32 * 16.0), color);
     }
-    crate::spoils::cards(session,sprites,font);
+    // Os cartões ficam do mesmo lado da ficha e repetiriam o que ela diz.
+    if sheet.is_none() {
+        crate::spoils::cards(session,sprites,font);
+    }
     if session.celestial > 0 {
         tag(font, sprites, "Relíquia celestial!", 115.0, GOLD);
     }
@@ -164,13 +171,10 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
             "A fogueira guarda o seu progresso"
         };
         font.centered(bed, VIEW_W / 2.0, 91.0, PAPER);
-    } else if let Some(picking) = session.world.picking {
-        piece(&session.world, picking.drop, font, sprites);
-    } else if let Some(focus) = session.world.focus() {
-        match focus {
-            Focus::Marker(marker) => tag(font, sprites, prompt(marker), 132.0, PAPER),
-            Focus::Drop(id) => piece(&session.world, id, font, sprites),
-        }
+    } else if sheet.is_some() {
+        // A ficha toma o lugar dos avisos do botão.
+    } else if let Some(Focus::Marker(marker)) = session.world.focus() {
+        tag(font, sprites, prompt(marker), 132.0, PAPER);
     } else if session.world.seal_ahead().is_some() {
         tag(font, sprites, "E  Tocar a grade", 132.0, PAPER);
     } else if session.world.finishable().is_some() {
@@ -178,32 +182,21 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
     }
 }
 
-/// O que E faz com uma peça do chão, e quanto falta para reciclar.
-fn piece(world: &World, id: u32, font: &Font, sprites: &Sprites) {
-    let Some(drop) = world.drops.iter().find(|drop| drop.id == id) else {
-        return;
-    };
-    if !world.can_scrap(drop) {
-        tag(font, sprites, "E  pegar", 132.0, PAPER);
-        return;
-    }
-    tag(font, sprites, "E  pegar   segure E  reciclar", 132.0, PAPER);
-    if let Some(picking) = world.picking {
-        let part = picking.held as f32 / RECYCLE_HOLD as f32;
-        bar(VIEW_W / 2.0 - 40.0, 148.0, 80.0, 5.0, part, GOLD);
-    }
-}
-
 /// Texto centralizado sobre uma faixa, para ser lido em qualquer chão.
 fn tag(font: &Font, sprites: &Sprites, text: &str, y: f32, color: Color) {
+    tag_in(font, sprites, text, (VIEW_W, y), color);
+}
+
+/// Uma faixa no meio dos primeiros `room` pixels da tela.
+fn tag_in(font: &Font, sprites: &Sprites, text: &str, (room, y): (f32, f32), color: Color) {
     let w = font.width(text) as f32 + 18.0;
     let back = Color {
         a: 0.92 * color.a,
         ..WHITE
     };
-    let left = (VIEW_W / 2.0 - w / 2.0).round();
+    let left = (room / 2.0 - w / 2.0).round().max(1.0);
     sprites.frame(STRIP, Rect::new(left, y - 1.0, w, 15.0), back);
-    font.centered(text, VIEW_W / 2.0, y - 1.0, color);
+    font.centered(text, left + w / 2.0, y - 1.0, color);
 }
 
 /// Faixa escura atrás dos textos dos cantos.
