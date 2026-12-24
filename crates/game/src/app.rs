@@ -62,6 +62,8 @@ pub struct App {
     pub screen: Screen,
     pub cursor: usize,
     pub backpack: crate::backpack::Backpack,
+    /// O que está marcado no baú de chefe aberto.
+    pub chest: crate::chest::Choice,
     pub work_item: usize,
     pub work_note: String,
     pub session: Option<Session>,
@@ -95,6 +97,7 @@ impl App {
             screen: Screen::Title,
             cursor: 0,
             backpack:Default::default(),
+            chest: Default::default(),
             work_item: 0,
             work_note: String::new(),
             session: None,
@@ -207,6 +210,9 @@ impl App {
         if screen==Screen::Backpack && self.screen!=Screen::ConfirmPieces {
             self.backpack=Default::default();
         }
+        if matches!(screen, Screen::Chest(..)) {
+            self.chest = Default::default();
+        }
         // Segurar E em uma peça não atravessa um menu: o toque precisa começar no mundo.
         if !screen.runs_world() && let Some(session) = &mut self.session {
             session.world.picking = None;
@@ -223,11 +229,11 @@ impl App {
                 s.celestial = s.celestial.saturating_sub(1);
                 s.shake = s.shake.saturating_sub(1);
                 if age == 24 {
-                    if let Some(best) = t.items.iter().chain(&t.extra).map(|v| v.1).max() {
+                    if let Some(best) = t.rewards.iter().map(|r| r.rarity).max() {
                         s.celebrate(best);
                         self.sounds.push(crate::audio::prize_sound(best));
                     }
-                    if t.items.iter().chain(&t.extra).any(|v| v.2) {
+                    if t.rewards.iter().any(|r| r.lucky) {
                         self.sounds.push(Sfx::Return);
                     }
                 }
@@ -277,6 +283,17 @@ impl App {
         if let Screen::Chest(_, start) = self.screen
             && self.clock.wrapping_sub(start) < 45
         {
+            return;
+        }
+        if let Screen::Chest(t, _) = &self.screen {
+            let Some(session) = &mut self.session else { return };
+            let sound = self.chest.act(&mut self.cursor, t, &mut session.world, action);
+            self.sounds.extend(sound);
+            // As peças já são do jogador: sair só aplica as escolhas, e Esc guarda tudo.
+            if matches!(action, MenuAction::Confirm | MenuAction::Back) {
+                self.save();
+                self.go(Screen::Playing);
+            }
             return;
         }
         if self.screen==Screen::Backpack && !matches!(action,MenuAction::Back|MenuAction::Pause|MenuAction::Inventory|MenuAction::Map) {
@@ -736,6 +753,81 @@ mod tests {
         app.act(Confirm);
         assert!(matches!(app.screen, Screen::Dialog(_)));
         app.act(Confirm);
+    }
+
+    /// Uma partida nova parada no baú de um chefe, já gravada.
+    fn at_the_chest(dir: &Folder) -> (App, laminas_core::loot::Treasure) {
+        let mut app = open(dir);
+        start(&mut app);
+        let treasure = crate::chest::sample(&mut app.session.as_mut().unwrap().world);
+        assert!(app.save());
+        app.go(Screen::Chest(treasure.clone(), app.clock));
+        (app, treasure)
+    }
+
+    fn wait(app: &mut App) {
+        for _ in 0..45 {
+            app.tick(&mut Latch::default());
+        }
+    }
+
+    fn saved(dir: &Folder) -> (usize, u32) {
+        let mut app = open(dir);
+        app.act(MenuAction::Confirm);
+        let player = &app.session.as_ref().unwrap().world.player;
+        (player.gear().len(), player.workshop.fragments)
+    }
+
+    #[test]
+    fn the_chest_marks_with_x_and_concludes_with_e() {
+        use MenuAction::*;
+        let dir = folder("bau");
+        let (mut app, treasure) = at_the_chest(&dir);
+        let chest = app.screen.clone();
+        let (had, fragments) = saved(&dir);
+        for action in [Erase, Right, Confirm, Back] {
+            app.act(action);
+        }
+        assert_eq!((&app.screen, app.cursor), (&chest, 0), "cedo demais");
+        wait(&mut app);
+        app.act(Erase);
+        assert!(app.chest.refused.is_empty(), "{:?}", treasure.rewards[0]);
+        for action in [Right, Right, Right, Erase] {
+            app.act(action);
+        }
+        assert_eq!((app.cursor, app.chest.refused.clone()), (3, vec![3]));
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Playing);
+        assert_eq!(saved(&dir), (had - 1, fragments + 350));
+    }
+
+    #[test]
+    fn esc_leaves_the_chest_keeping_everything() {
+        use MenuAction::*;
+        let dir = folder("bau-esc");
+        let (mut app, _) = at_the_chest(&dir);
+        let before = saved(&dir);
+        wait(&mut app);
+        for action in [Right, Right, Right, Erase, Back] {
+            app.act(action);
+        }
+        assert_eq!(app.screen, Screen::Playing);
+        assert_eq!(saved(&dir), before);
+    }
+
+    #[test]
+    fn closing_on_the_chest_screen_keeps_everything() {
+        use MenuAction::*;
+        let dir = folder("bau-fechar");
+        let (mut app, _) = at_the_chest(&dir);
+        let before = saved(&dir);
+        wait(&mut app);
+        for action in [Right, Right, Right, Erase] {
+            app.act(action);
+        }
+        // Fechar a janela só grava, sem passar pela escolha.
+        assert!(app.save());
+        assert_eq!(saved(&dir), before);
     }
 
     #[test]

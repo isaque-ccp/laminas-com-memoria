@@ -434,7 +434,7 @@ fn row_width(font: &Font, line: &Line) -> u32 {
 }
 
 /// As linhas já quebradas na largura de `area`, e a altura que a ficha ocupa.
-fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
+pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
     let max = (area.w - 2.0 * SIDE) as u32;
     let wrap = |from: Line| -> Vec<Line> {
         // Linhas com valor ou diferença são curtas e ficam inteiras.

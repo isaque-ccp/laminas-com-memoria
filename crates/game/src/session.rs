@@ -1101,8 +1101,11 @@ mod tests {
             }
             s.tick(&mut Latch::default(), &texts);
             assert!(s.farewell.as_ref().unwrap().over());
-            assert!(matches!(s.moment.take(),Some(Moment::Chest(t)) if t.boss==kind));
-            assert!(s.reveals.iter().any(|r|r.item==Item::Weapon(sword) && r.collected && r.rarity>=Rarity::Rare));
+            // A arma é contada pelo baú, sem cartão no canto.
+            let chest = s.moment.take();
+            assert!(matches!(chest, Some(Moment::Chest(t)) if t.boss == kind
+                && t.rewards[0].item == Item::Weapon(sword) && t.rewards[0].rarity >= Rarity::Rare));
+            assert!(s.reveals.is_empty());
             for _ in 0..VICTORY_WAIT {
                 s.tick(&mut Latch::default(), &texts);
             }

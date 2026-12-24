@@ -5,7 +5,8 @@ use laminas_core::blades::{Blade, EDGE};
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::gear::GearId;
 use laminas_core::lands::Place;
-use laminas_core::loot::{Charm, CharmKind, Rarity};
+use laminas_core::lands::Realm;
+use laminas_core::loot::{Charm, CharmKind, Rarity, Reward, Treasure};
 use laminas_core::save::{from_text, to_text};
 use laminas_core::workshop::{Item, Piece, Salvage, Upgrade, promotion_chance};
 use laminas_core::world::{Event, World};
@@ -349,22 +350,233 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
             })
             .unwrap();
         assert_eq!(chest.boss, boss);
-        assert!(chest.extra.len() <= 2);
-        assert!((1..=3).contains(&chest.items.len()));
+        assert!((3..=7).contains(&chest.rewards.len()));
         assert!((12..=25).contains(&chest.fragments));
         let mut restored = from_text(&to_text(&w), data(), all_lands()).unwrap();
         assert_eq!(restored.player.workshop.fragments, chest.fragments);
-        for &(item, r, _) in chest.items.iter().chain(&chest.extra) {
+        for reward in &chest.rewards {
+            let (item, r) = (reward.item, reward.rarity);
             assert!(restored.player.stock(item)[r as usize] > 0, "{item:?}");
             match item {
                 Item::Weapon(id) => {
                     assert_eq!(id.realm(), place.realm());
-                    assert!(!id.exclusive());
+                    // Só a arma garantida do chefe pode ser a exclusiva.
+                    assert!(!id.exclusive() || reward.piece == chest.rewards[0].piece);
                 }
-                Item::Amulet(k) => assert_eq!(Some(k.realm()), place.realm()),
+                // O amuleto garantido é o preferido do chefe, que pode ser de outro reino.
+                Item::Amulet(k) if reward.piece != chest.rewards[1].piece => {
+                    assert_eq!(Some(k.realm()), place.realm());
+                }
+                Item::Amulet(_) => {}
             }
         }
         assert!(restored.claim_rewards().is_empty());
         assert_eq!(restored.player.workshop.fragments, chest.fragments);
     }
+}
+
+/// Derruba o chefe do castelo e devolve o mundo e o que aconteceu no passo da vitória.
+fn victory(place: Place, boss: EnemyKind, seed: u64) -> (World, Vec<Event>) {
+    let mut w = inside(place, ClassId::Knight, seed);
+    w.enemies.retain(|e| e.kind == boss);
+    w.enemies[0].hp = 0.0;
+    let events = w.step(&NONE);
+    (w, events)
+}
+
+fn chest_of(events: &[Event]) -> Treasure {
+    let found = events.iter().find_map(|e| match e {
+        Event::Treasure(t) => Some(t.clone()),
+        _ => None,
+    });
+    found.expect("um baú em cada vitória")
+}
+
+const BOSSES: [(Place, EnemyKind); 3] = [
+    (Place::Forge, EnemyKind::Bragar),
+    (Place::Palace, EnemyKind::Akane),
+    (Place::Nest, EnemyKind::Murasaki),
+];
+
+#[test]
+fn every_boss_prize_is_in_the_chest_and_already_saved() {
+    for (place, boss) in BOSSES {
+        for seed in 1..=12 {
+            let (w, events) = victory(place, boss, seed);
+            let chest = chest_of(&events);
+            let loose = |e: &Event| {
+                matches!(
+                    e,
+                    Event::Armed { .. }
+                        | Event::Looted(_)
+                        | Event::Dropped { .. }
+                        | Event::Promoted(_)
+                )
+            };
+            assert!(!events.iter().any(loose), "{boss:?}: {events:?}");
+            assert!((3..=7).contains(&chest.rewards.len()), "{chest:?}");
+            assert!(matches!(chest.rewards[0].item, Item::Weapon(_)));
+            assert!(matches!(chest.rewards[1].item, Item::Amulet(_)));
+            assert_eq!(w.player.workshop.fragments, chest.fragments);
+            let restored = from_text(&to_text(&w), data(), all_lands()).unwrap();
+            assert_eq!(restored.player.workshop.fragments, chest.fragments);
+            for reward in &chest.rewards {
+                match reward.piece {
+                    Piece::Gear(id) => {
+                        let gear = restored.player.gear_by(id).expect("a peça foi salva");
+                        assert_eq!((gear.item, gear.rarity), (reward.item, reward.rarity));
+                    }
+                    Piece::Charm {
+                        kind,
+                        rarity,
+                        index,
+                    } => {
+                        assert_eq!((Item::Amulet(kind), rarity), (reward.item, reward.rarity));
+                        assert!(index < restored.player.bag.count(kind, rarity));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Guarda peças comuns e amuletos celestiais de tudo que este reino dá, para nada ser novo nem o
+/// melhor que o jogador tem.
+fn already_had(w: &mut World, realm: Realm) {
+    for id in SwordId::of(realm) {
+        piece(w, id, Rarity::Common);
+    }
+    for kind in CharmKind::of(realm) {
+        let rarity = Rarity::Celestial;
+        w.collect(Charm { kind, rarity }, &mut Vec::new());
+    }
+}
+
+#[test]
+fn refusing_pays_the_value_of_each_piece_once() {
+    for (place, boss) in BOSSES {
+        let mut w = inside(place, ClassId::Knight, 5);
+        already_had(&mut w, place.realm().unwrap());
+        w.enemies.retain(|e| e.kind == boss);
+        w.enemies[0].hp = 0.0;
+        let chest = chest_of(&w.step(&NONE));
+        assert!(chest.rewards.iter().all(|r| !r.first), "{chest:?}");
+        // Só a melhor cópia de um amuleto fica protegida; o resto volta a ser fragmento.
+        let all: Vec<usize> = (0..chest.rewards.len()).collect();
+        let kept = |r: &Reward| match r.piece {
+            Piece::Charm { kind, rarity, .. } => {
+                w.player.bag.best(kind) == Some(rarity) && w.player.bag.count(kind, rarity) == 1
+            }
+            Piece::Gear(id) => w.player.in_hand(id),
+        };
+        let worth: u32 = chest
+            .rewards
+            .iter()
+            .filter(|r| !kept(r) && r.rarity < Rarity::Celestial)
+            .map(|r| r.rarity.value())
+            .sum();
+        let before = w.player.workshop.fragments;
+        let had = w.player.gear().len();
+        let mut twice = all.clone();
+        twice.extend(all.iter().copied());
+        twice.push(99);
+        let result = w.refuse(&chest, &twice);
+        assert!(result.copies > 0);
+        assert!(result.fragments >= worth, "{result:?} < {worth}");
+        assert_eq!(w.player.workshop.fragments, before + result.fragments);
+        assert!(w.player.gear().len() < had);
+        assert_eq!(w.refuse(&chest, &all), Salvage::default());
+        assert_eq!(w.player.workshop.fragments, before + result.fragments);
+    }
+}
+
+#[test]
+fn two_amulets_of_the_same_kind_and_grade_are_two_rewards() {
+    let mut w = arena(SWORD);
+    for _ in 0..3 {
+        w.collect(
+            Charm {
+                kind: HEART,
+                rarity: Rarity::Epic,
+            },
+            &mut Vec::new(),
+        );
+    }
+    let reward = |index| Reward {
+        piece: charm_piece(Rarity::Epic, index),
+        item: Item::Amulet(HEART),
+        rarity: Rarity::Epic,
+        lucky: false,
+        first: false,
+    };
+    let chest = Treasure {
+        boss: EnemyKind::Bragar,
+        rewards: vec![reward(1), reward(2)],
+        fragments: 0,
+    };
+    let (hp, max) = (w.player.hp, w.player.max_hp);
+    assert_eq!(w.refuse(&chest, &[0]).fragments, 30);
+    assert_eq!(w.refuse(&chest, &[0]), Salvage::default());
+    assert_eq!(w.refuse(&chest, &[1]).fragments, 30);
+    assert_eq!(w.player.bag.count(HEART, Rarity::Epic), 1);
+    assert_eq!((w.player.hp, w.player.max_hp), (hp, max));
+}
+
+#[test]
+fn refusing_never_takes_a_protected_piece_and_the_wallet_stops_at_the_top() {
+    let mut w = arena(SWORD);
+    let in_hand = piece(&mut w, SWORD, Rarity::Rare);
+    let favorite = piece(&mut w, SWORD, Rarity::Rare);
+    let spare = piece(&mut w, SWORD, Rarity::Rare);
+    let only = piece(&mut w, SwordId::Agulha, Rarity::Rare);
+    w.player.toggle_favorite(Piece::Gear(favorite));
+    let reward = |id, sword| Reward {
+        piece: Piece::Gear(id),
+        item: Item::Weapon(sword),
+        rarity: Rarity::Rare,
+        lucky: false,
+        first: false,
+    };
+    let chest = Treasure {
+        boss: EnemyKind::Bragar,
+        rewards: vec![
+            reward(in_hand, SWORD),
+            reward(favorite, SWORD),
+            reward(spare, SWORD),
+            reward(only, SwordId::Agulha),
+            reward(999, SWORD),
+        ],
+        fragments: 0,
+    };
+    w.player.workshop.fragments = u32::MAX - 1;
+    let result = w.refuse(&chest, &[0, 1, 2, 3, 4]);
+    assert_eq!((result.copies, result.fragments), (1, 10));
+    assert_eq!(w.player.workshop.fragments, u32::MAX);
+    assert!(w.player.gear_by(spare).is_none());
+    assert!(w.player.gear_by(in_hand).is_some() && w.player.gear_by(only).is_some());
+}
+
+#[test]
+fn the_first_copy_cannot_be_refused() {
+    let mut new_weapons = 0;
+    for (place, boss) in BOSSES {
+        for seed in 1..=12 {
+            let (mut w, events) = victory(place, boss, seed);
+            let chest = chest_of(&events);
+            // Cada arma ou tipo de amuleto é novo só na primeira vez que aparece.
+            let mut seen = Vec::new();
+            for reward in &chest.rewards {
+                assert_eq!(reward.first, !seen.contains(&reward.item), "{chest:?}");
+                seen.push(reward.item);
+                new_weapons += u32::from(reward.first && matches!(reward.item, Item::Weapon(_)));
+            }
+            let firsts: Vec<usize> = (0..chest.rewards.len())
+                .filter(|&i| chest.rewards[i].first)
+                .collect();
+            let gear = w.player.gear().len();
+            assert_eq!(w.refuse(&chest, &firsts), Salvage::default());
+            assert_eq!(w.player.gear().len(), gear);
+        }
+    }
+    assert!(new_weapons > 0);
 }

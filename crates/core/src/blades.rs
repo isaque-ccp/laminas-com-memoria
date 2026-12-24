@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::data::{EnemyKind, SwordId};
 use crate::gear::{Gear, GearId};
 use crate::lands::Realm;
-use crate::loot::{Charm, Rarity, roll};
+use crate::loot::{Charm, Rarity, Reward, promote, roll};
 use crate::math::Rng;
 use crate::player::Player;
 use crate::workshop::Item;
@@ -201,8 +201,8 @@ impl World {
 
     /// Conta a vitória e entrega uma arma do reino do chefe. A exclusiva dele vem por sorte, ou com
     /// certeza depois de muitas vitórias sem ela.
-    pub(crate) fn boss_spoils(&mut self, kind: EnemyKind, fortune: u32,pos:crate::math::Vec2, events: &mut Vec<Event>) {
-        let Some(n) = boss_index(kind) else { return };
+    pub(crate) fn boss_spoils(&mut self, kind: EnemyKind, fortune: u32) -> Option<Reward> {
+        let n = boss_index(kind)?;
         let loot = &self.data.loot;
         let (_, rare, legendary) = loot.drop(kind).blade;
         let tally = &mut self.tallies[n];
@@ -216,9 +216,8 @@ impl World {
         }
         let id = ids[self.luck.below(ids.len())];
         let rarity = rarity_of(rare, legendary, &mut self.luck).max(Rarity::Rare);
-        let rarity = self.lucky_grade(rarity, fortune, events);
-        events.push(Event::Dropped{item:crate::workshop::Item::Weapon(id),rarity,pos,automatic:true,kept:false});
-        self.collect_blade(Blade { id, rarity }, events);
+        let grade = promote(rarity, fortune, &mut self.luck);
+        Some(self.grant(Item::Weapon(id), grade, grade != rarity))
     }
 }
 

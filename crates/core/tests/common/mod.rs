@@ -12,6 +12,7 @@ use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::player::Action;
 use laminas_core::progress::Stat;
+use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 pub const NONE: Input = Input {
@@ -122,6 +123,21 @@ pub fn armed(events: &[Event]) -> Vec<Blade> {
         _ => None,
     });
     blades.collect()
+}
+
+/// A arma garantida do chefe, que vem no baú dele.
+pub fn prize(events: &[Event]) -> Vec<Blade> {
+    let weapons = events.iter().filter_map(|e| match e {
+        Event::Treasure(t) => match t.rewards[0].item {
+            Item::Weapon(id) => Some(Blade {
+                id,
+                rarity: t.rewards[0].rarity,
+            }),
+            Item::Amulet(_) => None,
+        },
+        _ => None,
+    });
+    weapons.collect()
 }
 
 /// Jogos salvos por versões antigas do jogo, no formato em que foram gravados.

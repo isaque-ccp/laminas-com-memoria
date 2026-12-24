@@ -5,6 +5,7 @@ mod backpack;
 mod aura;
 mod camera;
 mod capture;
+mod chest;
 mod controls;
 mod dodges;
 mod farewell;
@@ -224,6 +225,14 @@ async fn play_script(
             }
             Cue::Menu(action) => app.act(action),
             Cue::Finish => app.screen = Screen::Victory,
+            Cue::Chest => {
+                if let Some(session) = &mut app.session {
+                    let treasure = chest::sample(&mut session.world);
+                    app.screen = Screen::Chest(treasure, app.clock);
+                    app.cursor = 0;
+                    app.chest = Default::default();
+                }
+            }
             Cue::Beaten => {
                 if let Some(session) = &mut app.session {
                     session.world.flags.akane = true;

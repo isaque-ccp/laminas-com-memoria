@@ -469,15 +469,18 @@ fn beating_her_gives_a_weapon_a_legendary_charm_and_a_boon() {
     her_mut(&mut w).hp = 0.0;
     let events = w.step(&NONE);
     assert!(events.contains(&Event::MurasakiDefeated));
-    let blades = armed(&events);
+    let blades = prize(&events);
     assert_eq!(blades.len(), 1);
     let charm = events.iter().find_map(|e| match e {
-        Event::Looted(charm) => Some(*charm),
+        Event::Treasure(t) => match t.rewards[1].item {
+            laminas_core::workshop::Item::Amulet(kind) => Some((t.rewards[1].rarity, kind)),
+            _ => None,
+        },
         _ => None,
     });
-    let charm = charm.unwrap();
+    let (rarity, kind) = charm.unwrap();
     assert_eq!(
-        (charm.rarity, charm.kind.realm()),
+        (rarity, kind.realm()),
         (Rarity::Legendary, Realm::Venom)
     );
     assert!(w.flags.murasaki && !w.arena_locked && w.venom.puddles.is_empty());

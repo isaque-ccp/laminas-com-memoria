@@ -62,6 +62,8 @@ pub enum Cue {
     Portal,
     /// Mostra a tela final.
     Finish,
+    /// Abre um baú de chefe com sete peças.
+    Chest,
     /// Joga em tempo real por alguns segundos e mede os quadros.
     Measure(u32),
     /// Vence os guardas de todos os castelos.
@@ -185,6 +187,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "amuletos" => Some(Cue::Charms),
             "cai" => Some(Cue::Loot),
             "vitoria" => Some(Cue::Finish),
+            "bau" => Some(Cue::Chest),
             "lugar" => Some(Cue::Place(
                 number(word("a coluna")?)?,
                 number(word("a linha")?)?,
@@ -308,6 +311,11 @@ mod tests {
         assert!(parse("peca 0").is_err());
         assert!(parse("peca 8").is_err());
         assert!(parse("peca").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_open_a_boss_chest() {
+        assert_eq!(parse("bau").unwrap(), [Cue::Chest]);
     }
 
     #[test]

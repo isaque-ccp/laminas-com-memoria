@@ -189,7 +189,7 @@ fn akane_leaves_one_weapon_of_the_blood() {
     let fallen = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Akane);
     fallen.unwrap().hp = 0.0;
     let events = w.step(&NONE);
-    let blades = armed(&events);
+    let blades = prize(&events);
     assert_eq!(blades.len(), 1);
     assert!(events.contains(&Event::AkaneDefeated));
     assert!(!events.contains(&Event::BossDefeated), "sem tela final");

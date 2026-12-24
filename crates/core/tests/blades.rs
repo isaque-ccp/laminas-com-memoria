@@ -86,7 +86,7 @@ fn a_boss_always_leaves_a_good_weapon_and_the_fifth_win_brings_the_exclusive_one
             w.enemies.clear();
             w.spawn(EnemyKind::Akane, w.player.pos + vec2(60.0, 0.0));
             w.enemies[0].hp = 0.0;
-            let blades = armed(&w.step(&NONE));
+            let blades = prize(&w.step(&NONE));
             assert_eq!(blades.len(), 1);
             assert_eq!(blades[0].id.realm(), Some(Realm::Blood));
             assert!(blades[0].rarity >= Rarity::Rare);
@@ -115,7 +115,7 @@ fn bragar_can_be_called_again() {
     let body = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Bragar);
     body.unwrap().hp = 0.0;
     let events = w.step(&NONE);
-    assert_eq!(armed(&events).len(), 1);
+    assert_eq!(prize(&events).len(), 1);
     assert!(!w.arena_locked && w.tallies[0].wins == 2);
 }
 

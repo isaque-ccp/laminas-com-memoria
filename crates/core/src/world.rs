@@ -411,6 +411,8 @@ pub struct World {
     rng: Rng,
     /// Sorteios do que cai, separados dos golpes dos chefes.
     pub(crate) luck: Rng,
+    /// As recompensas do último baú que já viraram fragmentos, para não renderem duas vezes.
+    pub(crate) refused: Vec<crate::workshop::Piece>,
     /// Passos desde que o jogador caiu.
     fallen: u32,
     /// Onde o jogador saiu de uma porta. Ela só o leva de volta depois que ele solta a direção,
@@ -474,6 +476,7 @@ impl World {
             dens: Default::default(),
             rng: Rng::new(seed),
             luck: Rng::new(!seed),
+            refused: Vec::new(),
             fallen: 0,
             passing: None,
             next_id: 0,

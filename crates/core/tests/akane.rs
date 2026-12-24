@@ -277,13 +277,11 @@ fn after_the_first_victory_she_can_be_called_back() {
         events
             .iter()
             .find_map(|e| match e {
+                // O amuleto garantido também está no baú.
                 Event::Treasure(t) => Some(
-                    t.items
+                    t.rewards
                         .iter()
-                        .chain(&t.extra)
-                        .filter(|(item, _, _)| {
-                            matches!(item, laminas_core::workshop::Item::Amulet(_))
-                        })
+                        .filter(|r| matches!(r.item, laminas_core::workshop::Item::Amulet(_)))
                         .count() as u32,
                 ),
                 _ => None,
@@ -302,7 +300,7 @@ fn after_the_first_victory_she_can_be_called_back() {
     };
     assert_eq!(
         charms(&w),
-        1 + bonus(&first),
+        bonus(&first),
         "o prêmio vai direto para a mão"
     );
     w.player.pos = center(&w) + vec2(0.0, 12.0);
@@ -314,7 +312,7 @@ fn after_the_first_victory_she_can_be_called_back() {
     let events = w.step(&NONE);
     assert!(events.contains(&Event::AkaneDefeated) && !w.arena_locked);
     assert!(!events.iter().any(|e| matches!(e, Event::SwordFound(_))));
-    assert_eq!(charms(&w), 2 + bonus(&first) + bonus(&events));
+    assert_eq!(charms(&w), bonus(&first) + bonus(&events));
     // Cair na nova luta a manda embora de novo.
     w.player.pos = center(&w) + vec2(0.0, 12.0);
     w.step(&INTERACT);

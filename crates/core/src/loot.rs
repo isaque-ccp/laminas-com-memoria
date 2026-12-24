@@ -9,7 +9,7 @@ use crate::gear::{AffixDef, AffixKind, EffectDef, Gear};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
-use crate::workshop::{Item, promotion_chance};
+use crate::workshop::{Item, Piece, Salvage, promotion_chance};
 use crate::world::{Event, World};
 
 /// Quantos amuletos dá para usar ao mesmo tempo.
@@ -289,13 +289,24 @@ impl Prize {
     }
 }
 
+/// Uma peça do baú de um chefe. Ela já é do jogador; o baú só deixa trocá-la por fragmentos.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reward {
+    pub piece: Piece,
+    pub item: Item,
+    pub rarity: Rarity,
+    /// A Fortuna subiu o grau.
+    pub lucky: bool,
+    /// O jogador não tinha essa arma ou esse tipo de amuleto: não dá para reciclar.
+    pub first: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Treasure {
     pub boss: EnemyKind,
-    /// Até dois bônus do chefe, além da arma e do amuleto garantidos.
-    pub extra: Vec<(Item, Rarity, bool)>,
-    /// As peças do próprio baú.
-    pub items: Vec<(Item, Rarity, bool)>,
+    /// A arma e o amuleto garantidos, as peças do baú e os bônus, nesta ordem.
+    pub rewards: Vec<Reward>,
+    /// Os fragmentos do próprio baú, já creditados.
     pub fragments: u32,
 }
 
@@ -328,7 +339,7 @@ fn draw(def: &DropDef, realm: Realm, luck: &mut Rng) -> Charm {
 }
 
 /// Sorteia uma vez por peça, antes da coleta, inclusive nos baús.
-fn promote(rarity: Rarity, fortune: u32, rng: &mut Rng) -> Rarity {
+pub(crate) fn promote(rarity: Rarity, fortune: u32, rng: &mut Rng) -> Rarity {
     let chance = promotion_chance(fortune);
     if chance > 0
         && let Some(next) = rarity.next()
@@ -353,8 +364,43 @@ impl World {
         grade
     }
 
+    /// Dá ao jogador uma peça do baú, sem anunciar: quem a mostra é a tela do baú.
+    pub(crate) fn grant(&mut self, item: Item, rarity: Rarity, lucky: bool) -> Reward {
+        let (piece, first) = match item {
+            Item::Weapon(id) => {
+                let first = self.receive_blade(Blade { id, rarity });
+                let gear = self.player.gear.last().expect("a peça acabou de chegar");
+                (Piece::Gear(gear.id), first)
+            }
+            Item::Amulet(kind) => {
+                let first = self.player.bag.best(kind).is_none();
+                self.player.bag.add(Charm { kind, rarity });
+                let index = self.player.bag.count(kind, rarity) - 1;
+                let piece = Piece::Charm {
+                    kind,
+                    rarity,
+                    index,
+                };
+                (piece, first)
+            }
+        };
+        Reward {
+            piece,
+            item,
+            rarity,
+            lucky,
+            first,
+        }
+    }
+
     // O baú é creditado na vitória, antes da animação. Nunca sorteia outra exclusiva.
-    fn treasure(&mut self, boss: EnemyKind, fortune: u32, events: &mut Vec<Event>) {
+    fn treasure(
+        &mut self,
+        boss: EnemyKind,
+        fortune: u32,
+        mut rewards: Vec<Reward>,
+        events: &mut Vec<Event>,
+    ) {
         let Some(index) = boss_index(boss) else {
             return;
         };
@@ -365,7 +411,6 @@ impl World {
         let mut bonus_rng = Rng::new(seed as u64);
         let fragments = 12 + seed % 14;
         self.player.workshop.fragments = self.player.workshop.fragments.saturating_add(fragments);
-        let mut items = Vec::new();
         let count = 1 + self.luck.below(3);
         let bonus = bonus_rng.below(3);
         for i in 0..count + bonus {
@@ -381,22 +426,71 @@ impl World {
             } else {
                 Item::Amulet(CharmKind::of(realm).nth(rng.below(3)).unwrap())
             };
-            match item {
-                Item::Weapon(id) => {
-                    self.receive_blade(Blade { id, rarity });
-                }
-                Item::Amulet(kind) => self.player.bag.add(Charm { kind, rarity }),
-            }
-            items.push((item, rarity, rarity != base));
+            rewards.push(self.grant(item, rarity, rarity != base));
         }
         self.player.dress(&self.data);
-        let extra = items.split_off(count);
+        self.refused.clear();
         events.push(Event::Treasure(Treasure {
             boss,
-            items,
-            extra,
+            rewards,
             fragments,
         }));
+    }
+
+    /// Quais das recusadas podem virar fragmentos agora, e as peças que sairiam. Valem as regras
+    /// e a soma da mochila.
+    fn refusable(&self, treasure: &Treasure, refused: &[usize]) -> (Vec<usize>, Vec<Piece>) {
+        let (mut taken, mut pieces) = (Vec::new(), Vec::<Piece>::new());
+        for &i in refused {
+            let Some(reward) = treasure.rewards.get(i) else {
+                continue;
+            };
+            if reward.first || taken.contains(&i) || self.refused.contains(&reward.piece) {
+                continue;
+            }
+            let piece = match reward.piece {
+                Piece::Gear(_) => reward.piece,
+                // Os amuletos são contadores: sai a última cópia que o lote ainda não levou.
+                Piece::Charm { kind, rarity, .. } => {
+                    let same = |p: &&Piece| {
+                        matches!(p, Piece::Charm { kind: k, rarity: r, .. }
+                            if (*k, *r) == (kind, rarity))
+                    };
+                    let gone = pieces.iter().filter(same).count() as u32;
+                    let left = self.player.bag.count(kind, rarity).checked_sub(gone + 1);
+                    let Some(index) = left else { continue };
+                    Piece::Charm {
+                        kind,
+                        rarity,
+                        index,
+                    }
+                }
+            };
+            pieces.push(piece);
+            if self.player.preview_pieces(&pieces).is_some() {
+                taken.push(i);
+            } else {
+                pieces.pop();
+            }
+        }
+        (taken, pieces)
+    }
+
+    /// O que `refuse` faria: os índices que valem e quanto rendem.
+    pub fn refusal(&self, treasure: &Treasure, refused: &[usize]) -> (Vec<usize>, Salvage) {
+        let (taken, pieces) = self.refusable(treasure, refused);
+        let result = self.player.preview_pieces(&pieces).unwrap_or_default();
+        (taken, result)
+    }
+
+    /// Troca por fragmentos as peças recusadas do baú. Chamar de novo não rende nada.
+    pub fn refuse(&mut self, treasure: &Treasure, refused: &[usize]) -> Salvage {
+        let (taken, pieces) = self.refusable(treasure, refused);
+        let result = self.player.recycle_pieces(&pieces).unwrap_or_default();
+        self.refused
+            .extend(taken.iter().map(|&i| treasure.rewards[i].piece));
+        self.player.dress(&self.data);
+        result
     }
 
     /// Sorteia o que um inimigo deixa. O prêmio de um chefe vai direto para a mão do jogador.
@@ -404,20 +498,23 @@ impl World {
         let fortune = self.fortune();
         let def = self.data.loot.drop(kind).clone();
         let realm = self.place.realm();
+        let mut amulet = None;
         if roll(&mut self.luck) < def.charm * (1.0 + self.player.bonus.luck) {
             let realm = realm.unwrap_or(def.likes.realm());
             let mut charm = draw(&def, realm, &mut self.luck);
-            charm.rarity = self.lucky_grade(charm.rarity, fortune, events);
             if kind.boss() {
-                events.push(Event::Dropped{item:Item::Amulet(charm.kind),rarity:charm.rarity,pos,automatic:true,kept:false});
-                self.collect(charm, events);
+                let rarity = promote(charm.rarity, fortune, &mut self.luck);
+                let item = Item::Amulet(charm.kind);
+                amulet = Some(self.grant(item, rarity, rarity != charm.rarity));
             } else {
+                charm.rarity = self.lucky_grade(charm.rarity, fortune, events);
                 self.leave(Prize::Charm(charm), pos, kind.elite());
             }
         }
         if kind.boss() {
-            self.boss_spoils(kind, fortune,pos, events);
-            self.treasure(kind, fortune, events);
+            let weapon = self.boss_spoils(kind, fortune);
+            let rewards = weapon.into_iter().chain(amulet).collect();
+            self.treasure(kind, fortune, rewards, events);
         } else if let Some(mut blade) = self.draw_blade(kind, realm) {
             blade.rarity = self.lucky_grade(blade.rarity, fortune, events);
             let aside = Vec2 { x: 0.0, y: -7.0 };

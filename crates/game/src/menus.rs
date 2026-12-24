@@ -1,7 +1,7 @@
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::lands::Realm;
-use laminas_core::loot::{CharmKind, Rarity, Treasure, WORN};
+use laminas_core::loot::{CharmKind, Rarity, WORN};
 use laminas_core::progress::{MAX_SWORD_LEVEL, sword_xp_for_next, xp_for_next};
 use laminas_core::technique::TechniqueId;
 use laminas_core::workshop::{Item, promotion_chance};
@@ -45,7 +45,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Inventory => inventory(app, font, sprites),
         Screen::Charms => charms(app, font, sprites),
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
-        Screen::Chest(t, start) => chest(app, font, sprites, t, app.clock.wrapping_sub(*start)),
+        Screen::Chest(t, start) => {
+            crate::chest::draw(app, font, sprites, t, app.clock.wrapping_sub(*start))
+        }
         Screen::Paused => paused(app, font, sprites),
         Screen::Dialog(text) => {
             panel(sprites, 12.0, 114.0, 296.0, 60.0);
@@ -1090,145 +1092,6 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
         );
         font.centered("Não dá para desfazer.", MIDDLE, 98.0, ORANGE);
         options(font, &["Voltar", "Reciclar"], app.cursor, 117.0);
-    }
-}
-
-fn chest(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
-    let open = age >= 24;
-    let burst = (age.saturating_sub(24) as f32 / 24.0).min(1.0);
-    draw_rectangle(0.0, 0.0, VIEW_W, VIEW_H, Color { a: 0.77, ..DARK });
-    font.centered(
-        &format!("Baú de {}", app.data.enemy(t.boss).name),
-        MIDDLE,
-        7.0,
-        GOLD,
-    );
-    let best = t
-        .items
-        .iter()
-        .chain(&t.extra)
-        .map(|v| v.1)
-        .max()
-        .unwrap_or(Rarity::Common);
-    let tint = rarity_color(best);
-    let x = MIDDLE
-        + if app.settings.shake && best >= Rarity::Mythic && (24..34).contains(&age) {
-            (age as f32 * 2.1).sin() * 2.0
-        } else {
-            0.0
-        };
-    let y = 46.0 - (1.0 - (age as f32 / 17.0).min(1.0)).powi(2) * 23.0;
-    let metal = Color::new(0.63, 0.36, 0.13, 1.0);
-    let wood = Color::new(0.45, 0.14, 0.16, 1.0);
-    let lid = y - if open { 15.0 } else { 9.0 };
-    for (top, h) in [(lid, 9.0), (y, 13.0)] {
-        draw_rectangle(x - 20.0, top - 1.0, 40.0, h + 2.0, DARK);
-        draw_rectangle(x - 19.0, top, 38.0, h, metal);
-        draw_rectangle(x - 18.0, top + 1.0, 36.0, h - 3.0, wood);
-        for dx in [-15.0, 12.0] {
-            draw_rectangle(x + dx, top, 3.0, h, GOLD);
-        }
-        draw_rectangle(x - 18.0, top, 36.0, 1.0, GOLD);
-        for dx in [-14.0, 13.0] {
-            draw_rectangle(x + dx, top + 3.0, 1.0, 1.0, metal);
-        }
-        draw_rectangle(x - 12.0, top + 2.0, 24.0, 1.0, Color { a: 0.35, ..ORANGE });
-        draw_rectangle(
-            x - 12.0,
-            top + h - 4.0,
-            24.0,
-            1.0,
-            Color { a: 0.38, ..DARK },
-        );
-    }
-    draw_rectangle(x - 4.0, y - 3.0, 8.0, 8.0, GOLD);
-    draw_rectangle(x - 1.0, y - 1.0, 2.0, 4.0, DARK);
-    if !open {
-        return;
-    }
-    draw_rectangle(x - 18.0, y - 6.0, 36.0, 5.0, tint);
-    for i in 0..21 {
-        let dy = i as f32;
-        draw_rectangle(
-            x - 17.0 - dy * 0.5,
-            y - 6.0 - dy,
-            34.0 + dy,
-            1.0,
-            Color {
-                a: (1.0 - dy / 21.0) * (0.54 - 0.27 * burst),
-                ..tint
-            },
-        );
-    }
-    for n in 0..34 {
-        let a = n as f32 * 2.39996;
-        let d = (20.0 + ((n * 17) % 49) as f32) * burst;
-        draw_rectangle(
-            x + a.cos() * d,
-            y - 5.0 + a.sin() * d * 0.62,
-            1.5,
-            1.5,
-            Color {
-                a: 1.0 - burst * 0.75,
-                ..tint
-            },
-        );
-    }
-    if burst > 0.6 {
-        for (i, &(item, r, lucky)) in t.extra.iter().enumerate() {
-            let px = if i == 0 { 56.0 } else { 264.0 };
-            let c = rarity_color(r);
-            // Antes do título: a aura das mais raras sobe até ele.
-            crate::spoils::aura(px,36.0,r,age);
-            font.centered(
-                if lucky {
-                    "Fortuna ativada!"
-                } else {
-                    "Bônus do chefe"
-                },
-                px,
-                14.0,
-                if lucky { BREATH } else { FADED },
-            );
-            item_icon(sprites, item, px, 36.0);
-            font.centered(item_name(app, item), px, 47.0, PAPER);
-            font.centered(grade(item, r), px, 58.0, c);
-        }
-    }
-    let cols = t.items.len() as f32;
-    for (i, &(item, r, lucky)) in t.items.iter().enumerate() {
-        let dx = (i as f32 - (cols - 1.0) * 0.5) * 101.0;
-        let px = x + dx * (1.0 - (1.0 - burst).powi(2));
-        let py = y + 42.0 * burst - (burst * std::f32::consts::PI).sin() * 36.0;
-        let c = rarity_color(r);
-        let glow = (age as f32 * 0.08 + i as f32).sin();
-        draw_circle(px, py, 17.0 + glow, Color { a: 0.12, ..c });
-        draw_circle(px, py, 14.0, DARK);
-        draw_circle(px, py, 13.0, Color { a: 0.2, ..c });
-        draw_circle_lines(px, py, 14.0, 1.0, c);
-        crate::spoils::aura(px,py,r,age);
-        item_icon(sprites, item, px, py);
-        if burst >= 0.8 {
-            font.centered(item_name(app, item), MIDDLE + dx, 105.0, PAPER);
-            font.centered(grade(item, r), MIDDLE + dx, 117.0, c);
-            if lucky {
-                font.centered("Fortuna ativada!", MIDDLE + dx, 129.0, BREATH);
-            }
-        }
-    }
-    if burst >= 0.8 {
-        let label = if best == Rarity::Celestial {
-            "Relíquia celestial!   "
-        } else {
-            ""
-        };
-        font.centered(
-            &format!("{label}+{} fragmentos", t.fragments),
-            MIDDLE,
-            145.0,
-            GOLD,
-        );
-        hint(font, "Itens guardados   E continuar");
     }
 }
 

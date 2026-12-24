@@ -192,7 +192,7 @@ fn defeating_bragar_gives_a_forge_weapon_and_opens_the_exit() {
     w.player.facing = Dir8::Up;
     let events = tap(&mut w, LIGHT, 20);
     assert!(events.contains(&Event::BossDefeated));
-    let blades = armed(&events);
+    let blades = prize(&events);
     assert_eq!(blades.len(), 1);
     assert_eq!(blades[0].id.realm(), Some(Realm::Forge));
     assert!(blades[0].rarity >= Rarity::Rare);

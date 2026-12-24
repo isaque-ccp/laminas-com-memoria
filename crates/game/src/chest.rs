@@ -1,0 +1,440 @@
+//! O baú do chefe: as peças já são do jogador, e aqui ele escolhe o que vira fragmentos.
+
+use laminas_core::blades::Blade;
+use laminas_core::data::{EnemyKind, SwordId};
+use laminas_core::gear::Gear;
+use laminas_core::loot::{Charm, CharmKind, Rarity, Reward, Treasure};
+use laminas_core::player::Player;
+use laminas_core::workshop::{Item, Piece};
+use laminas_core::world::{Event, World};
+use macroquad::prelude::*;
+
+use crate::app::App;
+use crate::audio::Sfx;
+use crate::camera::{VIEW_H, VIEW_W};
+use crate::font::Font;
+use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER};
+use crate::screens::MenuAction;
+use crate::spoils::{self, Card};
+use crate::sprites::Sprites;
+
+const MIDDLE: f32 = VIEW_W / 2.0;
+/// Distância entre os ícones da fila: cabem sete lado a lado.
+const GAP: f32 = 40.0;
+const ROW: f32 = 23.0;
+/// As auras são feitas para o chão; aqui encolhem para não cobrir o título nem a ficha.
+const AURA: f32 = 0.62;
+const SHEET: Rect = Rect {
+    x: 50.0,
+    y: 36.0,
+    w: 220.0,
+    h: 133.0,
+};
+const HINT: &str = "←→ escolhe   X reciclar   E concluir   Esc guarda tudo";
+
+/// O que está marcado para reciclar. Começa tudo como "Guardar".
+#[derive(Default)]
+pub struct Choice {
+    /// Índices das recompensas, na ordem em que foram marcadas.
+    pub refused: Vec<usize>,
+}
+
+impl Choice {
+    /// Um comando na tela do baú. Quem chama fecha a tela em `Confirm` e `Back`.
+    pub fn act(
+        &mut self,
+        cursor: &mut usize,
+        t: &Treasure,
+        world: &mut World,
+        action: MenuAction,
+    ) -> Option<Sfx> {
+        let n = t.rewards.len().max(1);
+        match action {
+            MenuAction::Left => *cursor = (*cursor + n - 1) % n,
+            MenuAction::Right => *cursor = (*cursor + 1) % n,
+            MenuAction::Erase => {
+                if self.refused.contains(cursor) {
+                    self.refused.retain(|i| i != cursor);
+                } else if self.can_refuse(world, t, *cursor) {
+                    self.refused.push(*cursor);
+                } else {
+                    return None;
+                }
+                return Some(Sfx::Block);
+            }
+            MenuAction::Confirm => {
+                let result = world.refuse(t, &self.refused);
+                return (result.copies > 0).then_some(Sfx::Shatter);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    fn can_refuse(&self, world: &World, t: &Treasure, at: usize) -> bool {
+        let mut all = self.refused.clone();
+        all.push(at);
+        world.refusal(t, &all).0.contains(&at)
+    }
+}
+
+/// A peça como está agora. Se ela já saiu da mochila, só o que o baú lembra.
+fn gear_of(player: &Player, reward: &Reward) -> Gear {
+    let found = match reward.piece {
+        Piece::Gear(id) => player.gear_by(id).cloned(),
+        Piece::Charm { .. } => None,
+    };
+    found.unwrap_or_else(|| Gear::plain(0, reward.item, reward.rarity))
+}
+
+/// Com o que comparar: a arma que estava na mão, ou o melhor amuleto do tipo sem contar este.
+fn against(player: &Player, gear: &Gear) -> Option<Gear> {
+    match gear.item {
+        Item::Weapon(_) => {
+            let hands = std::iter::once(player.sword()).chain(player.equipped);
+            let held = hands.flatten().filter_map(|id| player.gear_of(id).cloned());
+            let mut all = spoils::rival(player, gear).into_iter().chain(held);
+            all.find(|other| other.id != gear.id)
+        }
+        Item::Amulet(_) => {
+            let mut stock = player.stock(gear.item);
+            let mine = &mut stock[gear.rarity as usize];
+            *mine = mine.saturating_sub(1);
+            let mut best = Rarity::ALL.into_iter().rev();
+            let rarity = best.find(|&r| stock[r as usize] > 0)?;
+            Some(Gear::plain(0, gear.item, rarity))
+        }
+    }
+}
+
+/// O que a ficha diz sobre guardar ou reciclar.
+fn verdict(world: &World, t: &Treasure, choice: &Choice, at: usize) -> String {
+    let reward = &t.rewards[at];
+    let gone = match reward.piece {
+        Piece::Gear(id) => world.player.gear_by(id).is_none(),
+        Piece::Charm { kind, rarity, .. } => world.player.bag.count(kind, rarity) == 0,
+    };
+    let text = if gone {
+        "Já não está na mochila".into()
+    } else if reward.first {
+        "Guardar (a primeira fica)".into()
+    } else if choice.refused.contains(&at) {
+        let value = gear_of(&world.player, reward).rarity.value();
+        format!("Reciclar +{value}")
+    } else if choice.can_refuse(world, t, at) {
+        "Guardar".into()
+    } else {
+        "Guardar (protegida)".into()
+    };
+    if reward.lucky {
+        format!("Fortuna!   {text}")
+    } else {
+        text
+    }
+}
+
+fn total(world: &World, t: &Treasure, choice: &Choice) -> String {
+    let extra = world.refusal(t, &choice.refused).1.fragments;
+    let all = t.fragments.saturating_add(extra);
+    if extra > 0 {
+        format!("+{all} fragmentos ({extra} reciclando)")
+    } else {
+        format!("+{all} fragmentos")
+    }
+}
+
+/// Um baú com as sete peças, para as fotos e os testes. As peças são entregues de verdade.
+pub fn sample(world: &mut World) -> Treasure {
+    use CharmKind::{Ember, Shell};
+    use Rarity::*;
+    use SwordId::{Aticador, FioDaForja, Juramento};
+    let pieces = [
+        (Item::Weapon(Juramento), Legendary),
+        (Item::Amulet(Shell), Rare),
+        (Item::Weapon(FioDaForja), Epic),
+        (Item::Weapon(FioDaForja), Mythic),
+        (Item::Amulet(Shell), Uncommon),
+        (Item::Weapon(Aticador), Celestial),
+        (Item::Amulet(Ember), Epic),
+    ];
+    let rewards = pieces.map(|(item, rarity)| {
+        let (piece, first) = match item {
+            Item::Weapon(id) => {
+                let first = !world.player.owned.contains(&id);
+                let mut events = Vec::new();
+                world.collect_blade(Blade { id, rarity }, &mut events);
+                let number = events.iter().find_map(|e| match e {
+                    Event::Armed { gear, .. } => Some(*gear),
+                    _ => None,
+                });
+                (Piece::Gear(number.expect("a arma foi guardada")), first)
+            }
+            Item::Amulet(kind) => {
+                let first = world.player.bag.best(kind).is_none();
+                world.collect(Charm { kind, rarity }, &mut Vec::new());
+                let index = world.player.bag.count(kind, rarity) - 1;
+                let piece = Piece::Charm {
+                    kind,
+                    rarity,
+                    index,
+                };
+                (piece, first)
+            }
+        };
+        Reward {
+            piece,
+            item,
+            rarity,
+            lucky: rarity == Celestial,
+            first,
+        }
+    });
+    Treasure {
+        boss: EnemyKind::Bragar,
+        rewards: rewards.into(),
+        fragments: 22,
+    }
+}
+
+fn icon(sprites: &Sprites, item: Item, x: f32, y: f32) {
+    match item {
+        Item::Weapon(id) => hud::sword_icon(sprites, id as u32, x, y, 0.62),
+        Item::Amulet(kind) => hud::charm_icon(sprites, kind, (x, y), 1.2, WHITE),
+    }
+}
+
+fn small_aura(x: f32, y: f32, grade: Rarity, age: u32) {
+    let center = vec3(x, y, 0.0);
+    let shrink = Mat4::from_translation(center)
+        * Mat4::from_scale(vec3(AURA, AURA, 1.0))
+        * Mat4::from_translation(-center);
+    // A pilha de matrizes só muda o que é desenhado entre o empilhar e o tirar.
+    unsafe { get_internal_gl().quad_gl.push_model_matrix(shrink) };
+    spoils::aura(x, y, grade, age);
+    unsafe { get_internal_gl().quad_gl.pop_model_matrix() };
+}
+
+fn coffer(x: f32, y: f32, open: bool) {
+    let metal = Color::new(0.63, 0.36, 0.13, 1.0);
+    let wood = Color::new(0.45, 0.14, 0.16, 1.0);
+    let lid = y - if open { 15.0 } else { 9.0 };
+    for (top, h) in [(lid, 9.0), (y, 13.0)] {
+        draw_rectangle(x - 20.0, top - 1.0, 40.0, h + 2.0, DARK);
+        draw_rectangle(x - 19.0, top, 38.0, h, metal);
+        draw_rectangle(x - 18.0, top + 1.0, 36.0, h - 3.0, wood);
+        for dx in [-15.0, 12.0] {
+            draw_rectangle(x + dx, top, 3.0, h, GOLD);
+        }
+        draw_rectangle(x - 18.0, top, 36.0, 1.0, GOLD);
+        for dx in [-14.0, 13.0] {
+            draw_rectangle(x + dx, top + 3.0, 1.0, 1.0, metal);
+        }
+        draw_rectangle(x - 12.0, top + 2.0, 24.0, 1.0, Color { a: 0.35, ..ORANGE });
+        draw_rectangle(
+            x - 12.0,
+            top + h - 4.0,
+            24.0,
+            1.0,
+            Color { a: 0.38, ..DARK },
+        );
+    }
+    draw_rectangle(x - 4.0, y - 3.0, 8.0, 8.0, GOLD);
+    draw_rectangle(x - 1.0, y - 1.0, 2.0, 4.0, DARK);
+}
+
+/// A luz e as faíscas do baú aberto.
+fn burst_out(x: f32, y: f32, tint: Color, burst: f32) {
+    draw_rectangle(x - 18.0, y - 6.0, 36.0, 5.0, tint);
+    for i in 0..21 {
+        let dy = i as f32;
+        let a = (1.0 - dy / 21.0) * (0.54 - 0.27 * burst);
+        let (left, wide) = (x - 17.0 - dy * 0.5, 34.0 + dy);
+        draw_rectangle(left, y - 6.0 - dy, wide, 1.0, Color { a, ..tint });
+    }
+    for n in 0..34 {
+        let a = n as f32 * 2.39996;
+        let d = (20.0 + ((n * 17) % 49) as f32) * burst;
+        let color = Color {
+            a: 1.0 - burst * 0.75,
+            ..tint
+        };
+        draw_rectangle(
+            x + a.cos() * d,
+            y - 5.0 + a.sin() * d * 0.62,
+            1.5,
+            1.5,
+            color,
+        );
+    }
+}
+
+pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
+    let Some(session) = &app.session else { return };
+    let world = &session.world;
+    let open = age >= 24;
+    let burst = (age.saturating_sub(24) as f32 / 24.0).min(1.0);
+    let ready = burst >= 0.8;
+    draw_rectangle(0.0, 0.0, VIEW_W, VIEW_H, Color { a: 0.77, ..DARK });
+    let best = t.rewards.iter().map(|r| r.rarity).max();
+    let best = best.unwrap_or(Rarity::Common);
+    let title = if ready && best == Rarity::Celestial {
+        "Relíquia celestial!".into()
+    } else {
+        format!("Baú de {}", app.data.enemy(t.boss).name)
+    };
+    font.draw(&title, 4.0, 0.0, GOLD);
+
+    let shaking = app.settings.shake && best >= Rarity::Mythic && (24..34).contains(&age);
+    let x = MIDDLE
+        + if shaking {
+            (age as f32 * 2.1).sin() * 2.0
+        } else {
+            0.0
+        };
+    let y = 90.0 - (1.0 - (age as f32 / 17.0).min(1.0)).powi(2) * 23.0;
+    if !ready {
+        coffer(x, y, open);
+    }
+    if !open {
+        return;
+    }
+    if !ready {
+        burst_out(x, y, hud::rarity_color(best), burst);
+    }
+
+    // As peças saem do baú e param na fila.
+    let fly = 1.0 - (1.0 - burst).powi(2);
+    let middle = (t.rewards.len() as f32 - 1.0) / 2.0;
+    for (i, reward) in t.rewards.iter().enumerate() {
+        let px = x + (i as f32 - middle) * GAP * fly;
+        let py = y + (ROW - y) * fly;
+        let color = hud::rarity_color(reward.rarity);
+        small_aura(px, py, reward.rarity, age);
+        draw_circle(px, py, 10.0, DARK);
+        draw_circle(px, py, 9.0, Color { a: 0.2, ..color });
+        draw_circle_lines(px, py, 10.0, 1.0, color);
+        icon(sprites, reward.item, px, py);
+        if !ready {
+            continue;
+        }
+        if app.chest.refused.contains(&i) {
+            draw_circle(px, py, 10.0, Color { a: 0.65, ..DARK });
+            draw_line(px - 6.0, py - 6.0, px + 6.0, py + 6.0, 2.0, LIFE);
+            draw_line(px - 6.0, py + 6.0, px + 6.0, py - 6.0, 2.0, LIFE);
+        }
+        if i == app.cursor {
+            draw_rectangle_lines(px - 14.0, py - 11.5, 28.0, 23.0, 2.0, PAPER);
+            draw_triangle(
+                vec2(px - 3.0, SHEET.y),
+                vec2(px + 3.0, SHEET.y),
+                vec2(px, SHEET.y - 3.0),
+                PAPER,
+            );
+        }
+    }
+    if !ready {
+        return;
+    }
+    let sum = total(world, t, &app.chest);
+    font.draw(&sum, VIEW_W - 4.0 - font.width(&sum) as f32, 0.0, GOLD);
+    if let Some(reward) = t.rewards.get(app.cursor) {
+        let gear = gear_of(&world.player, reward);
+        let old = against(&world.player, &gear);
+        let footer = verdict(world, t, &app.chest, app.cursor);
+        let card = Card {
+            gear: &gear,
+            against: old.as_ref(),
+            // O amuleto novo já é anunciado pela ficha, com o gênero certo.
+            new: reward.first && gear.sword().is_some(),
+            footer: &[&footer],
+            progress: None,
+        };
+        spoils::sheet(&card, &app.data, font, SHEET);
+    }
+    font.centered(HINT, MIDDLE, VIEW_H - 11.0, FADED);
+}
+
+#[cfg(test)]
+mod tests {
+    use laminas_core::data::ClassId;
+
+    use super::*;
+
+    fn world() -> World {
+        let root = crate::root();
+        let data = crate::load_data(&root).unwrap();
+        World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1)
+    }
+
+    #[test]
+    fn the_first_weapon_in_an_empty_hand_is_not_compared_with_itself() {
+        let mut w = world();
+        w.player.owned.clear();
+        w.player.equipped = [None; 2];
+        let t = sample(&mut w);
+        let first = gear_of(&w.player, &t.rewards[0]);
+        w.player.equipped = [first.sword(), None];
+        assert_eq!(against(&w.player, &first), None);
+        // Com outra arma na outra mão, a comparação é com ela.
+        w.player.equipped = [first.sword(), Some(SwordId::FioDaForja)];
+        let other = against(&w.player, &first).unwrap();
+        assert_eq!(other.sword(), Some(SwordId::FioDaForja));
+    }
+
+    #[test]
+    fn an_amulet_is_compared_with_another_one_of_its_kind() {
+        let mut w = world();
+        let t = sample(&mut w);
+        let rare = gear_of(&w.player, &t.rewards[1]);
+        let other = against(&w.player, &rare).unwrap();
+        assert_eq!(other.rarity, Rarity::Uncommon);
+        let only = gear_of(&w.player, &t.rewards[6]);
+        assert_eq!(against(&w.player, &only), None);
+    }
+
+    #[test]
+    fn x_only_marks_what_can_be_recycled_and_the_total_follows() {
+        let mut w = world();
+        let t = sample(&mut w);
+        let mut choice = Choice::default();
+        let mut cursor = 0;
+        assert_eq!(total(&w, &t, &choice), "+22 fragmentos");
+        choice.act(&mut cursor, &t, &mut w, MenuAction::Erase);
+        assert!(choice.refused.is_empty(), "a primeira fica");
+        choice.act(&mut cursor, &t, &mut w, MenuAction::Left);
+        assert_eq!(cursor, 6);
+        for _ in 0..4 {
+            choice.act(&mut cursor, &t, &mut w, MenuAction::Right);
+        }
+        assert_eq!(cursor, 3);
+        choice.act(&mut cursor, &t, &mut w, MenuAction::Erase);
+        assert_eq!(choice.refused, [3]);
+        assert_eq!(verdict(&w, &t, &choice, 3), "Reciclar +350");
+        assert_eq!(total(&w, &t, &choice), "+372 fragmentos (350 reciclando)");
+        choice.act(&mut cursor, &t, &mut w, MenuAction::Erase);
+        assert!(choice.refused.is_empty());
+        assert!(verdict(&w, &t, &choice, 5).starts_with("Fortuna!"));
+    }
+
+    #[test]
+    fn every_chest_sheet_fits_above_the_hint() {
+        let font = crate::font::for_tests();
+        assert!(font.width(HINT) < VIEW_W as u32 - 4);
+        let mut w = world();
+        let data = w.data.clone();
+        // A pior ficha: duas celestiais sem nenhum status em comum além do possível.
+        for _ in 0..300 {
+            let gear = w.roll_gear(Item::Weapon(SwordId::Aticador), Rarity::Celestial);
+            let old = w.roll_gear(Item::Weapon(SwordId::FioDaForja), Rarity::Celestial);
+            let card = Card {
+                gear: &gear,
+                against: Some(&old),
+                new: true,
+                footer: &["Fortuna!   Guardar (a primeira fica)"],
+                progress: None,
+            };
+            let height = spoils::layout(&card, &data, &font, SHEET).1;
+            assert!(SHEET.y + height <= VIEW_H - 11.0, "{height}");
+        }
+    }
+}
