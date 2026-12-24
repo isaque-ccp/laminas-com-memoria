@@ -61,6 +61,12 @@ pub enum Cue {
     Loot,
     /// Enche a mochila de peças de todos os espaços e veste o conjunto da Forja e um anel.
     Outfit,
+    /// Ensina várias skills, dá quatro modificadores e encaixa alguns.
+    Skills,
+    /// Deixa o personagem devendo um modificador, como um baú de covil.
+    Owed,
+    /// Deixa o personagem como um antigo: sem skill e sem modificador.
+    Forget,
     /// Enche a mochila de espadas de todos os graus, com fragmentos para a Forja.
     Bag,
     Portal,
@@ -191,6 +197,9 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "amuletos" => Some(Cue::Charms),
             "cai" => Some(Cue::Loot),
             "equipa" => Some(Cue::Outfit),
+            "skills" => Some(Cue::Skills),
+            "deve" => Some(Cue::Owed),
+            "esquece" => Some(Cue::Forget),
             "mochila" => Some(Cue::Bag),
             "vitoria" => Some(Cue::Finish),
             "bau" => Some(Cue::Chest),
@@ -332,6 +341,12 @@ mod tests {
     #[test]
     fn a_script_can_fill_the_bag_for_the_equipment_menu() {
         assert_eq!(parse("equipa").unwrap(), [Cue::Outfit]);
+    }
+
+    #[test]
+    fn a_script_can_set_up_skills_and_owed_choices() {
+        let cues = parse("skills\ndeve\nesquece").unwrap();
+        assert_eq!(cues, [Cue::Skills, Cue::Owed, Cue::Forget]);
     }
 
     #[test]

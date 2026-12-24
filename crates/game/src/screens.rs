@@ -43,6 +43,12 @@ pub enum Screen {
     Inventory,
     /// O menu de equipamento, a página seguinte à mochila e às armas.
     Outfit,
+    /// A aba de skills, depois do equipamento.
+    Skills,
+    /// As escolhas em tela cheia: na criação, ou quando o personagem deve uma.
+    FirstSkill,
+    FirstMod,
+    NewMod,
     Workshop,
     Recycle,
     Chest(laminas_core::loot::Treasure, u32),
@@ -142,6 +148,9 @@ impl Screen {
             Screen::Backpack=>1, Screen::ConfirmPieces=>2,
             Screen::Inventory => INVENTORY_ROWS,
             Screen::Outfit => crate::outfit::SPOTS.len(),
+            Screen::Skills => 3,
+            // As telas de escolha contam as próprias opções, em `skillbook.rs`.
+            Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => 1,
             Screen::Workshop => 5,
             Screen::Recycle => 2,
             Screen::Chest(..) => 1,
@@ -167,7 +176,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::ConfirmErase, Confirm | Back) => Screen::Saves,
         (Screen::ClassSelect, Back) if ctx.has_save => Screen::Saves,
         (Screen::Saves | Screen::ClassSelect, Back) => Screen::Title,
-        (Screen::ClassSelect, Confirm) => Screen::Playing,
+        (Screen::ClassSelect, Confirm) => Screen::FirstSkill,
         (Screen::Playing, Inventory) => Screen::Backpack,
         (Screen::Playing, Gear) | (Screen::Backpack, Map) => Screen::Inventory,
         (Screen::Backpack, Inventory) => Screen::Outfit,
@@ -177,6 +186,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Playing, Map) => Screen::Map,
         (Screen::Inventory, Inventory) => Screen::Outfit,
         (Screen::Outfit, Map) => Screen::Workshop,
+        (Screen::Outfit, Inventory) => Screen::Skills,
         (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
         (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
         (Screen::Chest(..), Confirm | Back) => Screen::Playing,
@@ -188,7 +198,8 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Paused, Back | Pause)
         | (Screen::Inventory, Back | Pause)
         | (Screen::Map, Back | Map | Pause | Confirm)
-        | (Screen::Outfit, Back | Inventory | Pause)
+        | (Screen::Outfit, Back | Pause)
+        | (Screen::Skills, Back | Inventory | Pause)
         | (Screen::Starter, Confirm | Back)
         | (Screen::Boon(_), Confirm)
         | (Screen::Door(_), Confirm | Back)
@@ -281,7 +292,7 @@ mod tests {
     #[test]
     fn the_same_key_walks_through_both_inventory_pages() {
         let mut screen = Screen::Playing;
-        for page in [Screen::Backpack, Screen::Outfit, Screen::Playing] {
+        for page in [Screen::Backpack, Screen::Outfit, Screen::Skills, Screen::Playing] {
             screen = next(&screen, MenuAction::Inventory, &at(0, true));
             assert_eq!(screen, page);
         }

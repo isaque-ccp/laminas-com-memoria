@@ -47,6 +47,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Backpack | Screen::ConfirmPieces => backpack(app,font,sprites),
         Screen::Inventory => inventory(app, font, sprites),
         Screen::Outfit => crate::outfit::draw(app, font, sprites),
+        Screen::Skills | Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => {
+            crate::skillbook::draw(app, font, sprites)
+        }
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
         Screen::Chest(t, start) => {
             crate::chest::draw(app, font, sprites, t, app.clock.wrapping_sub(*start))

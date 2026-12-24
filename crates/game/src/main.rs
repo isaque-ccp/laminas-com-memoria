@@ -23,6 +23,7 @@ mod scenery;
 mod screens;
 mod serpent;
 mod session;
+mod skillbook;
 mod spoils;
 mod sprites;
 mod storage;
@@ -281,6 +282,24 @@ async fn play_script(
             Cue::Outfit => {
                 if let Some(session) = &mut app.session {
                     outfit::sample(&mut session.world);
+                }
+            }
+            Cue::Skills => {
+                if let Some(session) = &mut app.session {
+                    skillbook::sample(&mut session.world);
+                }
+            }
+            Cue::Owed => {
+                if let Some(session) = &mut app.session {
+                    let embers = &mut session.world.flags.embers;
+                    if let Some(next) = embers.iter_mut().find(|lit| !**lit) {
+                        *next = true;
+                    }
+                }
+            }
+            Cue::Forget => {
+                if let Some(session) = &mut app.session {
+                    session.world.player.loadout = Default::default();
                 }
             }
             Cue::Bag => {

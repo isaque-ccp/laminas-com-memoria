@@ -62,6 +62,8 @@ pub struct App {
     pub backpack: crate::backpack::Backpack,
     /// O menu de equipamento: a lista aberta e a vista.
     pub outfit: crate::outfit::Outfit,
+    /// A aba de skills e as telas de escolha.
+    pub book: crate::skillbook::Skillbook,
     /// O que está marcado no baú de chefe aberto.
     pub chest: crate::chest::Choice,
     pub work_item: usize,
@@ -100,6 +102,7 @@ impl App {
             cursor: 0,
             backpack:Default::default(),
             outfit: Default::default(),
+            book: Default::default(),
             chest: Default::default(),
             work_item: 0,
             work_note: String::new(),
@@ -198,7 +201,7 @@ impl App {
         }
     }
 
-    fn go(&mut self, screen: Screen) {
+    pub(crate) fn go(&mut self, screen: Screen) {
         if screen == Screen::Title {
             self.settle();
         }
@@ -226,6 +229,7 @@ impl App {
         if matches!(screen, Screen::Chest(..)) {
             self.chest = Default::default();
         }
+        self.book.enter(&screen, self.clock);
         // Segurar E em uma peça não atravessa um menu: o toque precisa começar no mundo.
         if !screen.runs_world() && let Some(session) = &mut self.session {
             session.world.picking = None;
@@ -280,6 +284,8 @@ impl App {
             None => {
                 if let Some(boss) = offer {
                     self.go(Screen::Boon(boss));
+                } else if let Some(choice) = self.session.as_ref().and_then(crate::skillbook::owed) {
+                    self.go(choice);
                 }
             }
         }
@@ -326,6 +332,13 @@ impl App {
         }
         if self.screen == Screen::Workshop {
             self.work_note.clear();
+        }
+        if self.screen == Screen::Skills && self.in_skills(action) {
+            return;
+        }
+        if matches!(self.screen, Screen::FirstSkill | Screen::FirstMod | Screen::NewMod) {
+            self.in_choice(action);
+            return;
         }
         let rows = self.screen.rows(self.has_save());
         // Os cartões ficam lado a lado, então as setas laterais também andam.
@@ -443,8 +456,7 @@ impl App {
                 }
             }
             (Screen::ClassSelect, MenuAction::Confirm) => {
-                self.new_game(ClassId::ALL[self.cursor]);
-                return;
+                self.begin_birth(ClassId::ALL[self.cursor]);
             }
             (Screen::Starter, MenuAction::Confirm) => {
                 if let Some(session) = &mut self.session
@@ -523,17 +535,13 @@ impl App {
         }
     }
 
-    fn new_game(&mut self, class: ClassId) {
+    pub(crate) fn new_game(&mut self, class: ClassId, skill: SkillId, id: ModId) {
         // A hora do relógio só varia os sorteios de Bragar entre partidas.
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |t| t.as_secs());
         let mut world = World::new_game(self.data.clone(), self.lands.clone(), class, seed);
-        // Provisório até a tela de criação deixar o jogador escolher.
-        let skill = SkillId::of_class(class)[0];
-        if let Some(id) = ModId::ALL.into_iter().find(|id| id.fits(skill)) {
-            world.start_build(skill, id);
-        }
+        world.start_build(skill, id);
         self.training = None;
         let mut session = Session::new(world);
         session.toast("M abre o mapa");
@@ -800,6 +808,9 @@ mod tests {
         app.act(Confirm);
         assert_eq!(app.screen, Screen::ClassSelect);
         app.act(Right);
+        app.act(Confirm);
+        // A primeira skill e o primeiro modificador.
+        app.act(Confirm);
         app.act(Confirm);
         assert!(matches!(app.screen, Screen::Dialog(_)));
         app.act(Confirm);
@@ -1244,8 +1255,9 @@ mod tests {
         assert_eq!((&app.screen, app.slot), (&Screen::ClassSelect, 2));
         assert!(app.save());
         assert!(!dir.0.join("save-3.ron").exists());
-        app.act(Confirm);
-        app.act(Confirm);
+        for _ in 0..4 {
+            app.act(Confirm);
+        }
         leave(&mut app);
         assert_eq!(std::fs::read(dir.0.join("save.ron")).unwrap(), first);
 
@@ -1275,8 +1287,9 @@ mod tests {
     fn leaving_before_the_first_sword_still_lets_the_smith_give_it() {
         let dir = folder("sem-espada");
         let mut app = open(&dir);
-        app.act(MenuAction::Confirm);
-        app.act(MenuAction::Confirm);
+        for _ in 0..4 {
+            app.act(MenuAction::Confirm);
+        }
         assert!(app.save());
 
         let mut again = open(&dir);
@@ -1471,6 +1484,15 @@ mod tests {
             assert_eq!(again.screen, Screen::Boon(boss));
             for _ in 0..moves {
                 again.act(MenuAction::Right);
+            }
+            again.act(MenuAction::Confirm);
+        }
+        // Depois dos presentes, um modificador por chefe.
+        for _ in 0..2 {
+            again.tick(&mut Latch::default());
+            assert_eq!(again.screen, Screen::NewMod);
+            for _ in 0..crate::skillbook::GUARD {
+                again.tick(&mut Latch::default());
             }
             again.act(MenuAction::Confirm);
         }

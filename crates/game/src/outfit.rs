@@ -328,7 +328,7 @@ fn about(spot: Spot) -> (&'static str, &'static str) {
 fn slot_hint(open: Option<&str>, off: bool) -> String {
     let open = open.map_or(String::new(), |what| format!("E {what}   "));
     let off = if off { "X tirar   " } else { "" };
-    format!("{open}{off}F conjuntos   M forja   Esc sair")
+    format!("{open}{off}F conjuntos   Tab skills   M forja   Esc sair")
 }
 
 fn list_hint(pages: bool, wear: bool, off: bool) -> String {

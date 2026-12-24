@@ -213,13 +213,17 @@ impl Session {
         }
     }
 
-    /// O chefe que tem um bônus a oferecer agora.
-    pub fn offer(&self) -> Option<EnemyKind> {
-        let calm = self.victory_in.is_none()
+    /// Se dá para parar o jogo com uma escolha: sem queda de chefe nem vitória por vir.
+    pub fn calm(&self) -> bool {
+        self.victory_in.is_none()
             && self.boon_in == 0
             && self.world.player.alive()
-            && !self.falling();
-        self.world.owed_boon().filter(|_| calm)
+            && !self.falling()
+    }
+
+    /// O chefe que tem um bônus a oferecer agora.
+    pub fn offer(&self) -> Option<EnemyKind> {
+        self.world.owed_boon().filter(|_| self.calm())
     }
 
     /// Continua uma partida salva.
