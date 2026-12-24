@@ -90,25 +90,17 @@ fn gear_of(player: &Player, reward: &Reward) -> Gear {
     found.unwrap_or_else(|| Gear::plain(0, reward.item, reward.rarity))
 }
 
-/// Com o que comparar: a arma que estava na mão ou o melhor amuleto do tipo, sem contar as peças
-/// deste baú, que já estão na mochila.
+/// Com o que comparar: a arma que estava na mão ou a peça vestida no mesmo espaço, sem contar as
+/// peças deste baú, que já estão na mochila.
 fn against(player: &Player, gear: &Gear, t: &Treasure) -> Option<Gear> {
     let given = |id| t.rewards.iter().any(|r| r.piece == id);
-    match gear.item {
-        Item::Wear(..) => None,
-        Item::Weapon(_) => {
-            let hands = std::iter::once(player.sword()).chain(player.equipped);
-            let held = hands.flatten().filter_map(|id| player.gear_of(id).cloned());
-            let mut all = spoils::rival(player, gear).into_iter().chain(held);
-            all.find(|other| !given(other.id))
-        }
-        Item::Amulet(_) => player
-            .gear()
-            .iter()
-            .filter(|g| g.item == gear.item && !given(g.id))
-            .max_by_key(|g| g.rarity)
-            .cloned(),
+    if let Some(slot) = gear.item.slot() {
+        return player.worn(slot).filter(|g| !given(g.id)).cloned();
     }
+    let hands = std::iter::once(player.sword()).chain(player.equipped);
+    let held = hands.flatten().filter_map(|id| player.gear_of(id).cloned());
+    let mut all = spoils::rival(player, gear).into_iter().chain(held);
+    all.find(|other| !given(other.id))
 }
 
 /// O que a ficha diz sobre guardar ou reciclar.
@@ -308,6 +300,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
         let card = Card {
             gear: &gear,
             against: old.as_ref(),
+            set: spoils::set_count(&world.player, &gear),
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,
             footer: &[&footer],
@@ -385,6 +378,37 @@ mod tests {
     }
 
     #[test]
+    fn worn_pieces_compare_with_current_slot_and_never_same_chest() {
+        use laminas_core::gear::{Family, Slot};
+        let mut w = world();
+        let helm = w.roll_gear(Item::Wear(Slot::Helm, Family::Forge), Rarity::Common);
+        let amulet = w.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Common);
+        w.collect_gear(helm.clone(), &mut Vec::new());
+        w.collect_gear(amulet.clone(), &mut Vec::new());
+        let rewards = vec![
+            w.grant(Item::Wear(Slot::Helm, Family::Blood), Rarity::Epic, false),
+            w.grant(Item::Wear(Slot::Glove, Family::Forge), Rarity::Rare, false),
+            w.grant(Item::Wear(Slot::Glove, Family::Blood), Rarity::Epic, false),
+            w.grant(Item::Amulet(CharmKind::Shell), Rarity::Rare, false),
+        ];
+        let t = Treasure {
+            boss: EnemyKind::Bragar,
+            rewards,
+            fragments: 20,
+        };
+        let new_helm = gear_of(&w.player, &t.rewards[0]);
+        let glove_a = gear_of(&w.player, &t.rewards[1]);
+        let glove_b = gear_of(&w.player, &t.rewards[2]);
+        let new_amulet = gear_of(&w.player, &t.rewards[3]);
+        assert_eq!(against(&w.player, &new_helm, &t), Some(helm));
+        // Espaço da luva está vazio: não compara com a outra luva do mesmo baú.
+        assert_eq!(against(&w.player, &glove_a, &t), None);
+        assert_eq!(against(&w.player, &glove_b, &t), None);
+        // Amuleto compara com o que está vestido agora, mesmo sendo de outro tipo.
+        assert_eq!(against(&w.player, &new_amulet, &t), Some(amulet));
+    }
+
+    #[test]
     fn x_only_marks_what_can_be_recycled_and_the_total_follows() {
         let mut w = world();
         let t = sample(&mut w);
@@ -421,6 +445,7 @@ mod tests {
             let card = Card {
                 gear: &gear,
                 against: Some(&old),
+                set: None,
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
@@ -430,6 +455,36 @@ mod tests {
                 assert!(rows.iter().any(|row| row.tone == tone), "falta {tone:?}");
             }
             assert!(SHEET.y + height <= VIEW_H - 11.0, "{height}");
+        }
+        // Todas as vinte peças de armadura e anel e os nove amuletos cabem no baú.
+        let max = (SHEET.w - 8.0) as u32;
+        for (gear, old) in spoils::tests::every_piece(&data) {
+            if gear.sword().is_some() {
+                continue;
+            }
+            let set = gear.item.realm().map(|_| 3);
+            let card = Card {
+                gear: &gear,
+                against: old.as_ref(),
+                set,
+                new: matches!(gear.item, Item::Amulet(_)),
+                footer: &["Fortuna!   Guardar (a primeira fica)"],
+                progress: None,
+            };
+            let (rows, height) = spoils::layout(&card, &data, &font, SHEET);
+            assert!(SHEET.y + height <= VIEW_H - 11.0, "{gear:?} vs {old:?}: {height}");
+            assert_eq!(
+                rows.iter().any(|r| r.tone == spoils::Tone::Detail),
+                gear.effect.is_some(),
+                "{gear:?} vs {old:?} sem o texto do efeito"
+            );
+            for row in &rows {
+                assert!(spoils::row_width(&font, row) <= max, "{:?} em {gear:?}", row);
+                let all = format!("{}{}{}", row.text, row.value, spoils::mark(row));
+                for c in all.chars() {
+                    assert!(font.has(c), "falta '{c}' em {all}");
+                }
+            }
         }
     }
 }

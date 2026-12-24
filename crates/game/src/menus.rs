@@ -532,6 +532,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
         let card = Card {
             gear,
             against: None,
+            set: None,
             new: false,
             footer: &lines,
             progress: None,
@@ -786,7 +787,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let against=rival(p,gear).filter(|r|r.id!=gear.id);
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
-        let card=Card{gear,against:against.as_ref(),new:false,footer:&lines,progress:None};
+        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),new:false,footer:&lines,progress:None};
         sheet(&card,&app.data,font,SHEET);
     }else{
         panel(sprites,175.0,17.0,142.0,127.0);
@@ -867,12 +868,15 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
             }
             if gear.sword().is_some() {
                 copy = format!("Comum por {}", laminas_core::player::Player::COPY_COST);
+            } else {
+                copy = "Só para espadas".into();
             }
             let foot = forge::footer(p, gear, app.work_item, items.len());
             let lines = [foot.as_str()];
             let card = Card {
                 gear,
                 against: None,
+                set: crate::spoils::set_count(p, gear),
                 new: false,
                 footer: &lines,
                 progress: None,
@@ -1002,6 +1006,7 @@ mod tests {
                 let card = Card {
                     gear: &gear,
                     against: None,
+                    set: None,
                     new: false,
                     footer: &lines,
                     progress: None,

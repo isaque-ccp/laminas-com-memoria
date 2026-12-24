@@ -2,7 +2,7 @@
 use std::cmp::Reverse;
 
 use laminas_core::data::SwordId;
-use laminas_core::gear::{Gear,GearId};
+use laminas_core::gear::{Gear,GearId,Slot};
 use laminas_core::loot::Rarity;
 use laminas_core::player::Player;
 use laminas_core::workshop::{Item,Piece,Salvage};
@@ -18,7 +18,7 @@ use crate::screens::MenuAction;
 
 pub const COLS:usize=6;
 pub const PAGE:usize=COLS*4;
-pub const FILTERS:[&str;4]=["Tudo","Armas","Amuletos","Recicláveis"];
+pub const FILTERS:[&str;5]=["Tudo","Armas","Armadura","Anéis e amuletos","Recicláveis"];
 /// O filtro fora da roda do F: só as peças da arma que veio da tela das armas.
 pub const WEAPON_FILTER:usize=FILTERS.len();
 /// A metade direita, onde a ficha da peça é desenhada.
@@ -90,7 +90,7 @@ pub fn choices(p:&Player,marked:&[Piece],piece:Piece)->Vec<Choice> {
             all.push(choice(Act::Hand(slot),label,there.then_some(SAME_HAND)));
         }
     } else {
-        all.push(choice(Act::Wear,if p.wears(piece) {"Tirar"}else{"Usar"},None));
+        all.push(choice(Act::Wear,if p.wears(piece) {"Tirar"}else{"Vestir"},None));
     }
     let mark=if marked.contains(&piece) {"Desmarcar"}else{"Marcar"};
     all.push(choice(Act::Mark,mark,unmarkable(p,marked,piece)));
@@ -110,7 +110,7 @@ pub fn status(p:&Player,marked:&[Piece],piece:Piece)->String {
         }
         _ if p.favorite(piece)=>"Protegida".into(),
         _ if marked.contains(&piece)=>"Marcada".into(),
-        _ if p.wears(piece)=>"Em uso".into(),
+        _ if p.wears(piece)=>"Vestido".into(),
         _ if p.protected(piece)=>"Única cópia".into(),
         id if p.gear_by(id).and_then(Gear::sword).and_then(|s|p.gear_of(s)).is_some_and(|g|g.id==id)=>"Última usada".into(),
         _=>"Livre".into(),
@@ -136,25 +136,27 @@ impl List {
             used[sword as usize]=p.gear_of(sword).map(|g|g.id);
         }
         let mut copies=std::collections::HashMap::new();
-        if filter==3 {
+        if filter==4 {
             for g in p.gear() {*copies.entry(g.item).or_insert(0usize)+=1;}
         }
         let mut found=Vec::new();
         for g in p.gear() {
             let sword=g.sword();
-            if (filter==1&&sword.is_none()) || (filter==2&&!matches!(g.item,Item::Amulet(_)))
+            let armor=matches!(g.item,Item::Wear(Slot::Helm|Slot::Glove|Slot::Belt|Slot::Boot,_));
+            let jewel=matches!(g.item,Item::Wear(Slot::Ring,_)|Item::Amulet(_));
+            if (filter==1&&sword.is_none()) || (filter==2&&!armor) || (filter==3&&!jewel)
                 || (filter==WEAPON_FILTER&&sword!=weapon) {continue;}
             let current=sword.is_some_and(|s|used[s as usize]==Some(g.id));
             let worn=p.wears(g.id);
             let special=current||worn||g.favorite;
-            if filter==3 {
+            if filter==4 {
                 let held=current&&p.equipped.contains(&sword);
                 if held||worn||g.favorite||(!matches!(g.item,Item::Wear(..))&&copies[&g.item]==1) {continue;}
             }
             let at=match g.item {
                 Item::Weapon(id)=>order[id as usize],
-                Item::Amulet(kind)=>p.owned.len()+kind as usize,
-                Item::Wear(..)=>usize::MAX,
+                Item::Wear(slot,family)=>p.owned.len()+slot as usize*4+family as usize,
+                Item::Amulet(kind)=>p.owned.len()+20+kind as usize,
             };
             found.push((Reverse(g.rarity),!special,at,g.id));
         }
@@ -382,21 +384,21 @@ mod tests {
         let amulet=Charm{kind:CharmKind::Shell,rarity:Rarity::Epic};
         world.collect(amulet,&mut Vec::new());
         world.collect(amulet,&mut Vec::new());
-        let mut bag=Backpack{filter:2,..Default::default()};
+        let mut bag=Backpack{filter:3,..Default::default()};
         let labels=|world:&World,bag:&Backpack|{
             let piece=bag.list(&world.player).get(bag.index).unwrap();
             choices(&world.player,&bag.marked,piece).iter().map(|c|c.label).collect::<Vec<_>>()
         };
         let id=bag.list(&world.player).get(0).unwrap();
         let worn=world.player.wears(id);
-        assert_eq!(labels(&world,&bag)[0],if worn {"Tirar"}else{"Usar"});
+        assert_eq!(labels(&world,&bag)[0],if worn {"Tirar"}else{"Vestir"});
         bag.press(&mut world,Confirm);
         assert!(bag.press(&mut world,Confirm));
         assert_eq!(world.player.wears(id),!worn);
         // A segunda cópia é sobra: dá para marcar, e proteger a peça tira a marca.
         for a in [Right,Confirm,Down,Confirm] {bag.press(&mut world,a);}
         assert_eq!(bag.marked.len(),1);
-        assert_eq!(labels(&world,&bag),[if worn {"Usar"}else{"Tirar"},"Desmarcar","Proteger"]);
+        assert_eq!(labels(&world,&bag),[if worn {"Vestir"}else{"Tirar"},"Desmarcar","Proteger"]);
         for a in [Confirm,Down,Down,Confirm] {bag.press(&mut world,a);}
         assert!(bag.marked.is_empty());
         assert_eq!(labels(&world,&bag)[2],"Liberar");
@@ -494,15 +496,79 @@ mod tests {
             assert!(time.as_millis()<5,"filtro {filter}: {time:?}");
         }
         // A lista dos recicláveis segue a mesma regra de proteção do resto do jogo.
-        let free=List::new(p,3).len;
+        let free=List::new(p,4).len;
         let expected=p.gear().iter().filter(|g|!p.protected(g.id)).count();
         assert_eq!(free,expected);
+    }
+
+    #[test]
+    fn filters_cover_weapons_armor_rings_amulets_and_recyclables_and_wear_uses_vestir() {
+        use MenuAction::*;
+        use laminas_core::gear::{Family, Slot};
+        assert_eq!(
+            FILTERS.as_slice(),
+            ["Tudo", "Armas", "Armadura", "Anéis e amuletos", "Recicláveis"]
+        );
+        let mut world = arena(&[(SwordId::Agulha, Rarity::Common)]);
+        let helm = world.roll_gear(Item::Wear(Slot::Helm, Family::Forge), Rarity::Rare);
+        let glove = world.roll_gear(Item::Wear(Slot::Glove, Family::Blood), Rarity::Epic);
+        let ring = world.roll_gear(Item::Wear(Slot::Ring, Family::Venom), Rarity::Epic);
+        let amulet = world.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Rare);
+        for g in [helm.clone(), glove.clone(), ring.clone(), amulet.clone()] {
+            world.collect_gear(g, &mut Vec::new());
+        }
+        let p = &world.player;
+        assert_eq!(List::new(p, 0).len, p.gear().len());
+        assert!(
+            (0..List::new(p, 1).len)
+                .all(|i| matches!(look(p, List::new(p, 1).get(i).unwrap()), Some((Item::Weapon(_), _))))
+        );
+        let armor = List::new(p, 2);
+        assert_eq!(armor.len, 2);
+        assert!((0..armor.len).all(|i| matches!(
+            look(p, armor.get(i).unwrap()),
+            Some((Item::Wear(Slot::Helm | Slot::Glove | Slot::Belt | Slot::Boot, _), _))
+        )));
+        let jewels = List::new(p, 3);
+        assert_eq!(jewels.len, 2);
+        assert!((0..jewels.len).all(|i| matches!(
+            look(p, jewels.get(i).unwrap()),
+            Some((Item::Wear(Slot::Ring, _) | Item::Amulet(_), _))
+        )));
+        let free = List::new(p, 4);
+        assert_eq!(
+            free.len,
+            p.gear().iter().filter(|g| !p.protected(g.id)).count()
+        );
+        // O capacete foi vestido automaticamente; tirar e vestir pela mochila usa Tirar/Vestir.
+        assert!(status(p, &[], helm.id).starts_with("Vestido"));
+        let labels = |p: &Player, id: Piece| {
+            choices(p, &[], id).into_iter().map(|c| c.label).collect::<Vec<_>>()
+        };
+        assert_eq!(labels(p, helm.id), ["Tirar", "Marcar", "Proteger"]);
+        let mut bag = Backpack {
+            filter: 2,
+            ..Default::default()
+        };
+        // No filtro Armadura: luva épica vem antes do capacete raro.
+        assert_eq!(bag.list(&world.player).get(0), Some(glove.id));
+        bag.press(&mut world, Confirm);
+        assert!(bag.press(&mut world, Confirm));
+        assert!(!world.player.wears(glove.id));
+        assert_eq!(labels(&world.player, glove.id), ["Vestir", "Marcar", "Proteger"]);
+        bag.press(&mut world, Confirm);
+        assert!(bag.press(&mut world, Confirm));
+        assert!(world.player.wears(glove.id));
     }
 
     #[test]
     fn every_label_fits() {
         let font=crate::font::for_tests();
         let data=crate::load_data(&crate::root()).unwrap();
+        for name in FILTERS {
+            let label=format!("F  {name}  (2000)");
+            assert!(64+font.width(&label)<=313-font.width("9999999 fragmentos")-4,"{label}");
+        }
         for id in SwordId::ALL {
             let label=format!("F  {}  (2000)",data.sword(id).name);
             assert!(64+font.width(&label)<=313-font.width("9999999 fragmentos")-4,"{label}");
@@ -510,6 +576,9 @@ mod tests {
         for text in [HINT,MENU_HINT] {assert!(font.width(text)<=316,"{text}");}
         for why in REASONS {assert!(font.width(why)<=316,"{why}");}
         // A ficha mais cheia, contra uma peça de status diferentes, cabe na metade direita.
+        let max=(SHEET.w-8.0) as u32;
+        let footer=["Única cópia  /  vale 1000 frag."];
+        assert!(font.width(footer[0])<=max);
         let affix=|kind|Affix{kind,tier:5,value:MAX_AFFIX_VALUE};
         let name_of=|id:SwordId|font.width(&data.sword(id).name);
         let longest=SwordId::ALL.into_iter().max_by_key(|&id|name_of(id)).unwrap();
@@ -519,13 +588,25 @@ mod tests {
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
             other.affixes=AffixKind::SWORD[3..].iter().map(|&k|affix(k)).collect();
-            let footer=["Única cópia  /  vale 1000 frag."];
-            let card=Card{gear:&gear,against:Some(&other),new:false,footer:&footer,progress:None};
+            let card=Card{gear:&gear,against:Some(&other),set:None,new:false,footer:&footer,progress:None};
             let (rows,height)=layout(&card,&data,&font,SHEET);
             assert!(height<=SHEET.h,"{effect:?}: {height}");
-            let max=(SHEET.w-8.0) as u32;
             for row in &rows {assert!(row_width(&font,row)<=max,"{}",row.text);}
-            assert!(font.width(footer[0])<=max);
+        }
+        // Todas as vinte peças de armadura e anel e os nove amuletos cabem na ficha da mochila.
+        for (gear,against) in crate::spoils::tests::every_piece(&data) {
+            if gear.sword().is_some() {continue;}
+            let set=gear.item.realm().map(|_|3);
+            let card=Card{gear:&gear,against:against.as_ref(),set,new:false,footer:&footer,progress:None};
+            let (rows,height)=layout(&card,&data,&font,SHEET);
+            assert!(height<=SHEET.h,"{gear:?} vs {against:?}: {height}");
+            for row in &rows {
+                assert!(row_width(&font,row)<=max,"{:?} em {gear:?}",row);
+                let all=format!("{}{}{}",row.text,row.value,crate::spoils::mark(row));
+                for c in all.chars() {
+                    assert!(font.has(c),"falta '{c}' em {all}");
+                }
+            }
         }
     }
 }

@@ -665,6 +665,10 @@ impl App {
                 1 if w.buy_fortune() => "Fortuna permanente +25",
                 2 if target.is_some_and(|t| w.upgrade(t)) => "Grau melhorado",
                 3 if sword.is_some_and(|id| w.craft_copy(id)) => "Cópia comum criada",
+                3 if target.is_some() && sword.is_none() => {
+                    self.work_note = "Criar cópia é só para espadas".into();
+                    return;
+                }
                 4 => {
                     let tip = s.smith_tip(&self.texts);
                     self.go(Screen::Dialog(tip));
@@ -1166,6 +1170,28 @@ mod tests {
         assert!(!left.contains(&gone));
         let next = all[at..].iter().find(|t| left.contains(t));
         assert_eq!(next.copied().unwrap_or(left[left.len() - 1]), left[app.work_item]);
+    }
+
+    #[test]
+    fn forge_craft_copy_explains_it_is_only_for_swords() {
+        use MenuAction::*;
+        use laminas_core::gear::{Family, Slot};
+        let dir = folder("forja-copia-armadura");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        let helm = world.roll_gear(Item::Wear(Slot::Helm, Family::Forge), Rarity::Rare);
+        let helm_id = helm.id;
+        world.collect_gear(helm, &mut Vec::new());
+        world.player.workshop.fragments = 100;
+        app.go(Screen::Workshop);
+        let items = crate::forge::pieces(&app.session.as_ref().unwrap().world.player);
+        app.work_item = items.iter().position(|&id| id == helm_id).unwrap();
+        app.cursor = 3;
+        app.act(Confirm);
+        let p = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(p.workshop.fragments, 100);
+        assert!(app.work_note.contains("espadas"), "{}", app.work_note);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use crate::hud::{
 };
 use crate::menus::{boon_icon, hint, realm_color, waves};
 use crate::screens::MenuAction;
-use crate::spoils::{Card, name_of, sheet};
+use crate::spoils::{Card, name_of, set_count, sheet};
 use crate::sprites::{Look, Sheet, Sprites};
 
 /// Um dos oito lugares do menu.
@@ -585,6 +585,10 @@ fn piece_sheet(
         gear,
         against,
         new: false,
+        set: app
+            .session
+            .as_ref()
+            .and_then(|s| set_count(&s.world.player, gear)),
         footer,
         progress: None,
     };
@@ -1133,6 +1137,7 @@ mod tests {
                 gear,
                 against: Some(&old),
                 new: false,
+                set: gear.item.realm().filter(|_| gear.sword().is_none()).map(|_| 4),
                 footer: &[],
                 progress: None,
             };

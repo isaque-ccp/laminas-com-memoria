@@ -284,12 +284,43 @@ async fn play_script(
             }
             Cue::Bag => {
                 if let Some(session) = &mut app.session {
+                    use laminas_core::gear::{Family, Slot};
                     let world = &mut session.world;
                     for (n, id) in SwordId::ALL.into_iter().enumerate() {
                         for copy in 0..1 + n % 5 {
                             let rarity = Rarity::ALL[(n + copy * 3) % Rarity::ALL.len()];
                             world.collect_blade(Blade { id, rarity }, &mut Vec::new());
                         }
+                    }
+                    // Armadura, anéis e amuletos variados, para mostrar todos os filtros e a Forja.
+                    let wear = [
+                        (Slot::Helm, Family::Forge, Rarity::Rare),
+                        (Slot::Helm, Family::Blood, Rarity::Epic),
+                        (Slot::Helm, Family::Wanderer, Rarity::Common),
+                        (Slot::Glove, Family::Forge, Rarity::Uncommon),
+                        (Slot::Glove, Family::Forge, Rarity::Epic),
+                        (Slot::Glove, Family::Venom, Rarity::Legendary),
+                        (Slot::Belt, Family::Forge, Rarity::Rare),
+                        (Slot::Belt, Family::Blood, Rarity::Epic),
+                        (Slot::Boot, Family::Venom, Rarity::Legendary),
+                        (Slot::Boot, Family::Wanderer, Rarity::Rare),
+                        (Slot::Ring, Family::Forge, Rarity::Mythic),
+                        (Slot::Ring, Family::Blood, Rarity::Celestial),
+                        (Slot::Ring, Family::Wanderer, Rarity::Rare),
+                    ];
+                    for (slot, family, rarity) in wear {
+                        let gear = world.roll_gear(Item::Wear(slot, family), rarity);
+                        world.collect_gear(gear, &mut Vec::new());
+                    }
+                    let charms = [
+                        (CharmKind::Shell, Rarity::Rare),
+                        (CharmKind::Fang, Rarity::Mythic),
+                        (CharmKind::Heart, Rarity::Epic),
+                        (CharmKind::Luck, Rarity::Celestial),
+                    ];
+                    for (kind, rarity) in charms {
+                        let gear = world.roll_gear(Item::Amulet(kind), rarity);
+                        world.collect_gear(gear, &mut Vec::new());
                     }
                     // Uma favorita, para o cadeado aparecer.
                     if let Some(id) = world.player.gear().last().map(|g| g.id) {
@@ -300,6 +331,7 @@ async fn play_script(
             }
             Cue::Loot => {
                 if let Some(session) = &mut app.session {
+                    use laminas_core::gear::{Family, Slot};
                     let world = &mut session.world;
                     let fall = |world: &mut laminas_core::world::World, prize, x: f32, y: f32| {
                         world.let_fall(prize, world.player.pos + laminas_core::math::vec2(x, y));
@@ -315,6 +347,19 @@ async fn play_script(
                         let x = n as f32 * 26.0 - 104.0;
                         let gear = world.roll_gear(Item::Weapon(id), rarity);
                         fall(world, Prize::Gear(gear), x, 26.0);
+                    }
+                    let wear = [
+                        (Slot::Helm, Family::Forge, Rarity::Epic),
+                        (Slot::Glove, Family::Forge, Rarity::Uncommon),
+                        (Slot::Glove, Family::Wanderer, Rarity::Rare),
+                        (Slot::Belt, Family::Forge, Rarity::Rare),
+                        (Slot::Boot, Family::Venom, Rarity::Legendary),
+                        (Slot::Ring, Family::Blood, Rarity::Celestial),
+                    ];
+                    for (n, (slot, family, rarity)) in wear.into_iter().enumerate() {
+                        let x = n as f32 * 26.0 - 65.0;
+                        let gear = world.roll_gear(Item::Wear(slot, family), rarity);
+                        fall(world, Prize::Gear(gear), x, -22.0);
                     }
                     fall(world, Prize::Orb, -50.0, -46.0);
                     fall(world, Prize::Orb, 48.0, -46.0);

@@ -1,17 +1,19 @@
 //! A silhueta no chão e a ficha de saque usam o mesmo item e o mesmo grau.
 use std::f32::consts::{PI,TAU};
 use laminas_core::data::GameData;
-use laminas_core::gear::{AffixKind, Effect, Gear, compare};
+use laminas_core::gear::{AffixKind, Effect, Gear, Slot, compare};
 use laminas_core::ground::{Focus, RECYCLE_HOLD};
+use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Prize, Rarity};
 use laminas_core::map::TILE;
 use laminas_core::player::Player;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
+use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner};
 use crate::font::Font;
-use crate::hud::{self, BREATH, DARK, EMPTY, FADED, GOLD, LIFE, PAPER};
+use crate::hud::{self, BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PAPER};
 use crate::menus::power_text;
 use crate::session::Session;
 use crate::sprites::{Look, Sheet, Sprites};
@@ -235,7 +237,7 @@ const VALUE_AT: f32 = 60.0;
 pub enum Tone {
     Name,
     Grade,
-    New,
+    Set,
     Rival,
     Stat,
     Effect,
@@ -249,6 +251,8 @@ pub struct Line {
     pub text: String,
     pub value: String,
     pub delta: Option<i32>,
+    /// Quando verdadeiro, `delta` está em décimos (ex.: 5 vira "0,5").
+    pub tenths: bool,
     pub unit: &'static str,
     /// O efeito da peça comparada que esta não tem.
     pub lost: Option<String>,
@@ -260,6 +264,7 @@ fn line(tone: Tone, text: impl Into<String>) -> Line {
         text: text.into(),
         value: String::new(),
         delta: None,
+        tenths: false,
         unit: "",
         lost: None,
         tone,
@@ -274,17 +279,104 @@ pub fn name_of(item: Item, data: &GameData) -> &str {
     }
 }
 
+/// Quantas peças do conjunto deste reino o jogador teria vestidas com `gear`. Para em quatro, que já
+/// completam o conjunto.
+pub fn set_count(player: &Player, gear: &Gear) -> Option<usize> {
+    let slot = gear.item.slot()?;
+    let realm = gear.item.realm()?;
+    let current = player.set(realm);
+    let replaces = player
+        .worn(slot)
+        .is_some_and(|worn| worn.item.realm() == Some(realm));
+    Some((current + usize::from(!replaces)).min(4))
+}
+
+fn realm_name(realm: Realm) -> &'static str {
+    match realm {
+        Realm::Forge => "Forja",
+        Realm::Blood => "Sangue",
+        Realm::Venom => "Veneno",
+    }
+}
+
+fn realm_color(realm: Realm) -> Color {
+    match realm {
+        Realm::Forge => ORANGE,
+        Realm::Blood => aura::CRIMSON,
+        Realm::Venom => aura::VENOM,
+    }
+}
+
+fn affix_unit(kind: AffixKind) -> &'static str {
+    match kind {
+        AffixKind::Thirst | AffixKind::Life | AffixKind::Breath => "",
+        _ => "%",
+    }
+}
+
+fn percent_text(value: f32) -> String {
+    let tenths = (value * 1000.0).round() as i32;
+    if tenths % 10 == 0 {
+        format!("{}%", tenths / 10)
+    } else {
+        format!("{},{}%", tenths / 10, (tenths % 10).abs())
+    }
+}
+
+fn wear_power(item: Item, power: f32) -> String {
+    match item {
+        Item::Wear(Slot::Helm, _) => format!("+{} de vida", power.round() as i32),
+        Item::Wear(Slot::Glove, _) => format!("+{} de dano", percent_text(power)),
+        Item::Wear(Slot::Belt, _) => format!("+{} de fôlego", power.round() as i32),
+        Item::Wear(Slot::Boot, _) => format!("-{} no fôlego da esquiva", percent_text(power)),
+        Item::Wear(Slot::Ring, _) => format!("+{} de crítico", percent_text(power)),
+        Item::Amulet(kind) => power_text(kind, power),
+        Item::Weapon(_) | Item::Wear(Slot::Amulet, _) => String::new(),
+    }
+}
+
+fn power_delta(item: Item, new: f32, old: f32) -> (i32, bool, &'static str) {
+    let points = matches!(
+        item,
+        Item::Wear(Slot::Helm | Slot::Belt, _)
+            | Item::Amulet(CharmKind::Heart | CharmKind::Wind | CharmKind::Thirst)
+    );
+    if points {
+        ((new - old).round() as i32, false, "")
+    } else {
+        let tenths = ((new - old) * 1000.0).round() as i32;
+        if tenths % 10 == 0 {
+            (tenths / 10, false, "%")
+        } else {
+            (tenths, true, "%")
+        }
+    }
+}
+
+fn same_kind(a: Item, b: Item) -> bool {
+    match (a, b) {
+        (Item::Weapon(x), Item::Weapon(y)) => x == y,
+        (Item::Amulet(x), Item::Amulet(y)) => x == y,
+        (Item::Wear(x, _), Item::Wear(y, _)) => x == y,
+        _ => false,
+    }
+}
+
 /// O que a ficha diz de uma peça, comparada com `against`.
-pub fn lines(gear: &Gear, against: Option<&Gear>, data: &GameData) -> Vec<Line> {
+pub fn lines(
+    gear: &Gear,
+    against: Option<&Gear>,
+    set: Option<usize>,
+    data: &GameData,
+) -> Vec<Line> {
     let grade = hud::grade_name(gear.item, gear.rarity);
     let mut all = vec![
         line(Tone::Name, name_of(gear.item, data)),
         line(Tone::Grade, grade),
     ];
     match gear.item {
-        Item::Wear(..) => {}
         Item::Weapon(_) => weapon_lines(&mut all, gear, against, data),
-        Item::Amulet(kind) => amulet_lines(&mut all, kind, gear.rarity, against, data),
+        Item::Wear(..) | Item::Amulet(_) => wear_lines(&mut all, gear, against, set, data),
     }
     let of = |effect: Effect| data.loot.effects.iter().find(|e| e.kind == effect);
     let mine = gear.effect.and_then(of);
@@ -319,8 +411,7 @@ fn weapon_lines(all: &mut Vec<Line>, gear: &Gear, against: Option<&Gear>, data: 
         });
     }
     for (kind, new, old) in change.rows {
-        // A Sede é em vida; o resto, em porcentagem.
-        let unit = if kind == AffixKind::Thirst { "" } else { "%" };
+        let unit = affix_unit(kind);
         let value = if new > 0 {
             format!("+{new}{unit}")
         } else {
@@ -335,53 +426,65 @@ fn weapon_lines(all: &mut Vec<Line>, gear: &Gear, against: Option<&Gear>, data: 
     }
 }
 
-fn amulet_lines(
+fn wear_lines(
     all: &mut Vec<Line>,
-    kind: CharmKind,
-    rarity: Rarity,
+    gear: &Gear,
     against: Option<&Gear>,
+    set: Option<usize>,
     data: &GameData,
 ) {
-    let def = data.loot.charm(kind);
-    let power = def.powers[rarity as usize];
-    all.push(line(Tone::Stat, power_text(kind, power)));
-    let Some(old) = against else {
-        let male = matches!(kind, CharmKind::Heart | CharmKind::Thirst);
-        all.push(line(Tone::New, if male { "Novo!" } else { "Nova!" }));
-        return;
+    if let Some((realm, count)) = gear.item.realm().zip(set) {
+        all.push(line(Tone::Set, format!("{} {count}/4", realm_name(realm))));
+    }
+    if let Some(old) = against {
+        let whose = if same_kind(gear.item, old.item) {
+            format!("contra a sua, {}", hud::blade_rarity(old.rarity))
+        } else {
+            format!("contra {}", name_of(old.item, data))
+        };
+        all.push(line(Tone::Rival, whose));
+    }
+    let power = gear.power(&data.loot);
+    let (delta, tenths, unit) = match against.filter(|old| same_kind(gear.item, old.item)) {
+        Some(old) => {
+            let (d, t, u) = power_delta(gear.item, power, old.power(&data.loot));
+            (Some(d), t, u)
+        }
+        None => (None, false, ""),
     };
-    let best = def.powers[old.rarity as usize];
-    // Vida e fôlego são contados em pontos; os outros poderes, em frações.
-    let (scale, unit) = match kind {
-        CharmKind::Heart | CharmKind::Wind | CharmKind::Thirst => (1.0, ""),
-        _ => (100.0, "%"),
-    };
-    all.push(line(
-        Tone::Rival,
-        format!("o seu: {}", power_text(kind, best)),
-    ));
     all.push(Line {
-        delta: Some(((power - best) * scale).round() as i32),
+        delta,
+        tenths,
         unit,
-        ..line(Tone::Stat, "diferença")
+        ..line(Tone::Stat, wear_power(gear.item, power))
     });
+    let change = compare(gear, against, data);
+    for (kind, new, old) in change.rows {
+        let unit = affix_unit(kind);
+        let value = if new > 0 {
+            format!("+{new}{unit}")
+        } else {
+            "–".into()
+        };
+        all.push(Line {
+            value,
+            delta: against.map(|_| new as i32 - old as i32),
+            unit,
+            ..line(Tone::Stat, data.loot.wear.affixes[kind as usize].name.as_str())
+        });
+    }
 }
 
-/// Com o que comparar uma peça: a mesma arma, se está em uma das mãos, ou a arma ativa. Um
-/// amuleto, com o melhor daquele tipo.
+/// Com o que comparar uma peça: a mesma arma, se está em uma das mãos, ou a arma ativa. Qualquer
+/// peça de vestir, com a que está vestida no mesmo espaço.
 pub fn rival(player: &Player, gear: &Gear) -> Option<Gear> {
-    match gear.item {
-        Item::Wear(..) => None,
-        Item::Weapon(id) => {
-            let held = player.equipped.contains(&Some(id));
-            let sword = if held { Some(id) } else { player.sword() };
-            sword.and_then(|sword| player.gear_of(sword)).cloned()
-        }
-        Item::Amulet(_) => player
-            .current(gear.item)
-            .and_then(|id| player.gear_by(id))
-            .cloned(),
+    if let Some(slot) = gear.item.slot() {
+        return player.worn(slot).cloned();
     }
+    let id = gear.sword()?;
+    let held = player.equipped.contains(&Some(id));
+    let sword = if held { Some(id) } else { player.sword() };
+    sword.and_then(|sword| player.gear_of(sword)).cloned()
 }
 
 /// Se é a primeira arma ou o primeiro amuleto deste tipo.
@@ -397,6 +500,8 @@ pub fn never_owned(player: &Player, gear: &Gear) -> bool {
 pub struct Card<'a> {
     pub gear: &'a Gear,
     pub against: Option<&'a Gear>,
+    /// Quantas peças deste reino o jogador teria vestidas com esta peça.
+    pub set: Option<usize>,
     /// Mostra "Nova!" ao lado do grau.
     pub new: bool,
     pub footer: &'a [&'a str],
@@ -404,7 +509,7 @@ pub struct Card<'a> {
     pub progress: Option<f32>,
 }
 
-fn mark(line: &Line) -> String {
+pub(crate) fn mark(line: &Line) -> String {
     let unit = line.unit;
     if let Some(lost) = &line.lost {
         return format!("↓ {lost}");
@@ -412,13 +517,19 @@ fn mark(line: &Line) -> String {
     match line.delta {
         None => String::new(),
         Some(0) => "igual".into(),
-        Some(d) if d > 0 => format!("↑ {d}{unit}"),
-        Some(d) => format!("↓ {}{unit}", -d),
+        Some(d) => {
+            let arrow = if d > 0 { "↑" } else { "↓" };
+            let mag = d.abs();
+            if line.tenths {
+                format!("{arrow} {},{}{unit}", mag / 10, mag % 10)
+            } else {
+                format!("{arrow} {mag}{unit}")
+            }
+        }
     }
 }
 
 /// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
-#[cfg(test)]
 pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
     let mut width = font.width(&line.text);
     if !line.value.is_empty() {
@@ -426,7 +537,8 @@ pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
         width = width.max(VALUE_AT as u32 - 4) + 4 + font.width(&line.value);
     }
     if line.delta.is_some() || line.lost.is_some() {
-        width += 4 + font.width(&mark(line));
+        let gap = if width > 0 { 4 } else { 0 };
+        width += gap + font.width(&mark(line));
     }
     width
 }
@@ -435,28 +547,56 @@ pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
 pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
     let max = (area.w - 2.0 * SIDE) as u32;
     let wrap = |from: Line| -> Vec<Line> {
-        // Linhas com valor ou diferença são curtas e ficam inteiras.
-        if from.delta.is_some() || from.lost.is_some() || !from.value.is_empty() {
+        if !from.value.is_empty() {
             return vec![from];
+        }
+        if from.delta.is_some() || from.lost.is_some() {
+            if row_width(font, &from) <= max {
+                return vec![from];
+            }
+            if from.lost.is_some() {
+                let first = Line {
+                    lost: None,
+                    ..from.clone()
+                };
+                let second = Line {
+                    lost: from.lost,
+                    ..line(from.tone, "")
+                };
+                return vec![first, second];
+            }
+            let mark_w = font.width(&mark(&from));
+            let room = max.saturating_sub(mark_w + 4);
+            let mut parts = font.wrap(&from.text, max);
+            if parts.len() == 1 || parts.last().is_some_and(|p| font.width(p) > room) {
+                parts = font.wrap(&from.text, room.max(1));
+            }
+            let last = parts.pop().unwrap_or_default();
+            let mut out: Vec<Line> = parts.into_iter().map(|p| line(from.tone, p)).collect();
+            out.push(Line {
+                text: last,
+                ..from
+            });
+            return out;
         }
         let parts = font.wrap(&from.text, max);
         parts.into_iter().map(|p| line(from.tone, p)).collect()
     };
-    let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, data)
+    let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, card.set, data)
         .into_iter()
-        .filter(|l| l.tone != Tone::New || card.new)
         .partition(|l| l.tone == Tone::Detail);
     let rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
     let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
     let tall = |n: usize| ((n + footer) as f32 * STEP + PAD).ceil();
     let detail: Vec<Line> = detail.into_iter().flat_map(wrap).collect();
-    // O texto do efeito vale mais que o grau, que a cor já mostra, e que dizer que a comparação é
-    // com a mesma arma. Contra outra arma, a ficha sempre diz qual.
-    let same = card.against.is_some_and(|old| old.item == card.gear.item);
+    // Conjunto sai primeiro, depois o grau; contra outra peça diferente, o nome dela nunca sai.
+    let same = card
+        .against
+        .is_some_and(|old| same_kind(card.gear.item, old.item));
     let spare: &[Tone] = if same {
-        &[Tone::Rival, Tone::Grade]
+        &[Tone::Set, Tone::Grade, Tone::Rival]
     } else {
-        &[Tone::Grade]
+        &[Tone::Set, Tone::Grade]
     };
     for cut in 0..=spare.len() {
         // O efeito é sempre o último, então o texto fica embaixo do nome dele.
@@ -467,30 +607,53 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
             return (whole, height);
         }
     }
-    let height = tall(rows.len());
-    (rows, height)
+    for cut in 0..=spare.len() {
+        let kept: Vec<Line> = rows
+            .iter()
+            .filter(|row| !spare[..cut].contains(&row.tone))
+            .cloned()
+            .collect();
+        let height = tall(kept.len());
+        if height <= area.h || cut == spare.len() {
+            return (kept, height);
+        }
+    }
+    unreachable!()
 }
 
 /// Desenha a ficha de uma peça no alto de `area`. Devolve a altura usada.
 pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     let (rows, height) = layout(card, data, font, area);
     let grade = hud::rarity_color(card.gear.rarity);
+    let set_color = card.gear.item.realm().map_or(FADED, realm_color);
     let (x, w) = (area.x + SIDE, area.w - 2.0 * SIDE);
     draw_rectangle(area.x, area.y, area.w, height, alpha(DARK, 0.93));
     draw_rectangle(area.x, area.y, 1.5, height, grade);
     let right = |text: &str, y: f32, color: Color| {
         font.draw(text, x + w - font.width(text) as f32, y, color);
     };
+    let graded = rows.iter().any(|row| row.tone == Tone::Grade);
+    let badge = if graded { Tone::Grade } else { Tone::Name };
+    let new_label = if matches!(
+        card.gear.item,
+        Item::Amulet(CharmKind::Heart | CharmKind::Thirst)
+    ) {
+        "Novo!"
+    } else {
+        "Nova!"
+    };
     let mut y = area.y + 1.0;
     for row in &rows {
         let color = match row.tone {
             Tone::Effect if row.text == "Sem efeito" => FADED,
             Tone::Name | Tone::Grade | Tone::Effect => grade,
-            Tone::New => GOLD,
+            Tone::Set => set_color,
             Tone::Rival | Tone::Detail => FADED,
             Tone::Stat => PAPER,
         };
-        font.draw(&row.text, x, y, color);
+        if !row.text.is_empty() {
+            font.draw(&row.text, x, y, color);
+        }
         if !row.value.is_empty() {
             font.draw(&row.value, x + VALUE_AT, y, PAPER);
         }
@@ -503,10 +666,8 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
         };
         right(&mark(row), y, change);
         // Sem a linha do grau, o aviso vai para a do nome.
-        let graded = rows.iter().any(|row| row.tone == Tone::Grade);
-        let badge = if graded { Tone::Grade } else { Tone::Name };
-        if row.tone == badge && card.new && card.gear.sword().is_some() {
-            right("Nova!", y, GOLD);
+        if row.tone == badge && card.new {
+            right(new_label, y, GOLD);
         }
         y += STEP;
     }
@@ -526,11 +687,11 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
 /// Onde a ficha de uma peça do chão pode ficar: à direita, ou à esquerda se o jogador, perto de
 /// uma borda do mundo, estiver desse lado. Nunca cobre a barra de vida.
 fn place(player: Vec2) -> Rect {
-    let right = Rect::new(VIEW_W - 138.0, 2.0, 136.0, VIEW_H - 4.0);
+    let right = Rect::new(VIEW_W - 145.0, 2.0, 145.0, VIEW_H - 4.0);
     if player.x + 14.0 < right.x {
         right
     } else {
-        Rect::new(2.0, 36.0, 136.0, VIEW_H - 38.0)
+        Rect::new(1.0, 35.0, 145.0, VIEW_H - 37.0)
     }
 }
 
@@ -568,6 +729,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
     let card = Card {
         gear: &gear,
         against: against.as_ref(),
+        set: set_count(&world.player, &gear),
         new: never_owned(&world.player, &gear),
         footer: match (can_scrap, area.x < VIEW_W / 2.0) {
             (false, _) => &["E  pegar"],
@@ -583,7 +745,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use laminas_core::data::{ClassId, GameData, SwordId};
     use laminas_core::gear::{Affix, AffixKind, Effect, Gear};
     use laminas_core::loot::{CharmKind, Rarity};
@@ -632,13 +794,13 @@ mod tests {
         let new = weapon(9, SwordId::Agulha, Rarity::Rare, &[]);
         let against = rival(&world.player, &new).unwrap();
         assert_eq!(against.sword(), Some(SwordId::Agulha));
-        assert!(texts_of(&lines(&new, Some(&against), &world.data)).contains("contra a sua, comum"));
+        assert!(texts_of(&lines(&new, Some(&against), None, &world.data)).contains("contra a sua, comum"));
 
         // Fora das mãos, mesmo sendo do jogador, a comparação é com a arma ativa.
         world.player.equipped = [Some(SwordId::VentoRaso), None];
         let against = rival(&world.player, &new).unwrap();
         assert_eq!(against.sword(), Some(SwordId::VentoRaso));
-        let text = texts_of(&lines(&new, Some(&against), &world.data));
+        let text = texts_of(&lines(&new, Some(&against), None, &world.data));
         assert!(text.contains("contra Vento Raso"), "{text}");
         assert!(!never_owned(&world.player, &new));
         assert!(never_owned(
@@ -648,7 +810,7 @@ mod tests {
 
         world.player.equipped = [None, None];
         assert_eq!(rival(&world.player, &new), None);
-        let alone = lines(&new, None, &world.data);
+        let alone = lines(&new, None, None, &world.data);
         assert!(alone.iter().all(|l| l.delta.is_none()));
         assert!(!texts_of(&alone).contains("contra"));
     }
@@ -668,7 +830,7 @@ mod tests {
             Rarity::Epic,
             &[(AffixKind::Edge, 7), (AffixKind::Keen, 3)],
         );
-        let lines = lines(&new, Some(&old), &data);
+        let lines = lines(&new, Some(&old), None, &data);
         let row = |name: &str| {
             let found = lines.iter().find(|l| l.text == name);
             let line = found.unwrap_or_else(|| panic!("falta {name}"));
@@ -689,7 +851,7 @@ mod tests {
             gear
         };
         let told = |new, old| {
-            let found = lines(&with(new), Some(&with(old)), &data);
+            let found = lines(&with(new), Some(&with(old)), None, &data);
             let row = found.into_iter().find(|l| l.tone == Tone::Effect);
             row.map(|l| (l.text, l.lost))
         };
@@ -702,21 +864,178 @@ mod tests {
     }
 
     #[test]
-    fn an_amulet_is_compared_with_the_best_of_its_kind() {
+    fn the_sheet_compares_wear_with_the_same_slot() {
+        use laminas_core::gear::{Family, Slot};
+        let mut w = world();
+        let data = w.data.clone();
+        let make = |id, item, rarity, affixes: &[(AffixKind, u32)], effect| {
+            let mut g = Gear::plain(id, item, rarity);
+            g.affixes = affixes
+                .iter()
+                .map(|&(kind, value)| Affix {
+                    kind,
+                    tier: 5,
+                    value,
+                })
+                .collect();
+            g.effect = effect;
+            g
+        };
+
+        // Capacete: poder fixo em pontos, status em pontos (Vida) e % (Guarda, Cura), conjunto.
+        let old_helm = make(
+            1,
+            Item::Wear(Slot::Helm, Family::Forge),
+            Rarity::Common,
+            &[(AffixKind::Life, 4), (AffixKind::Guard, 2)],
+            None,
+        );
+        let forge_belt = make(20, Item::Wear(Slot::Belt, Family::Forge), Rarity::Common, &[], None);
+        let new_helm = make(
+            2,
+            Item::Wear(Slot::Helm, Family::Forge),
+            Rarity::Rare,
+            &[(AffixKind::Life, 10), (AffixKind::Mend, 6)],
+            None,
+        );
+        w.collect_gear(old_helm.clone(), &mut Vec::new());
+        w.collect_gear(forge_belt, &mut Vec::new());
+        assert_eq!(rival(&w.player, &new_helm), Some(old_helm.clone()));
+        // Trocar capacete da Forja por outro da Forja mantém 2/4; luva nova da Forja sobe para 3/4.
+        assert_eq!(set_count(&w.player, &new_helm), Some(2));
+        let glove_r = make(4, Item::Wear(Slot::Glove, Family::Forge), Rarity::Rare, &[], None);
+        assert_eq!(set_count(&w.player, &glove_r), Some(3));
+        let glove_u = make(3, Item::Wear(Slot::Glove, Family::Wanderer), Rarity::Uncommon, &[], None);
+        assert_eq!(set_count(&w.player, &glove_u), None);
+
+        let rows = lines(&new_helm, Some(&old_helm), set_count(&w.player, &new_helm), &data);
+        let text = texts_of(&rows);
+        assert!(text.contains("Elmo do Guarda"), "{text}");
+        assert!(text.contains("raro"), "{text}");
+        assert!(text.contains("Forja 2/4"), "{text}");
+        assert!(text.contains("contra a sua, comum"), "{text}");
+        let power = rows.iter().find(|l| l.text == "+17 de vida").expect(&text);
+        assert_eq!((power.delta, power.unit), (Some(9), ""));
+        let life = rows.iter().find(|l| l.text == "Vida").expect(&text);
+        assert_eq!((life.value.as_str(), life.delta, life.unit), ("+10", Some(6), ""));
+        let mend = rows.iter().find(|l| l.text == "Cura").expect(&text);
+        assert_eq!((mend.value.as_str(), mend.delta, mend.unit), ("+6%", Some(6), "%"));
+        let guard = rows.iter().find(|l| l.text == "Guarda").expect(&text);
+        assert_eq!((guard.value.as_str(), guard.delta, guard.unit), ("–", Some(-2), "%"));
+
+        // Poderes fixos dos outros espaços, inclusive 1,5% e diferença 0,5% com vírgula.
+        let wanderer_rows = lines(&glove_u, None, set_count(&w.player, &glove_u), &data);
+        assert!(texts_of(&wanderer_rows).contains("+1,5% de dano"));
+        assert!(!wanderer_rows.iter().any(|l| l.tone == Tone::Set));
+        let glove_rows = lines(&glove_r, Some(&glove_u), set_count(&w.player, &glove_r), &data);
+        assert!(texts_of(&glove_rows).contains("Forja 3/4"));
+        let gpow = glove_rows.iter().find(|l| l.text == "+2% de dano").unwrap();
+        assert_eq!(mark(gpow), "↑ 0,5%");
+
+        let belt = make(5, Item::Wear(Slot::Belt, Family::Forge), Rarity::Rare, &[], None);
+        assert!(texts_of(&lines(&belt, None, Some(2), &data)).contains("+12 de fôlego"));
+        let boot = make(6, Item::Wear(Slot::Boot, Family::Venom), Rarity::Legendary, &[], None);
+        assert!(texts_of(&lines(&boot, None, Some(1), &data)).contains("-4% no fôlego da esquiva"));
+        let ring = make(
+            7,
+            Item::Wear(Slot::Ring, Family::Blood),
+            Rarity::Mythic,
+            &[(AffixKind::Thirst, 3)],
+            Some(Effect::RedDrop),
+        );
+        let old_ring = make(
+            8,
+            Item::Wear(Slot::Ring, Family::Forge),
+            Rarity::Mythic,
+            &[],
+            Some(Effect::SteelBreath),
+        );
+        let ring_rows = lines(&ring, Some(&old_ring), Some(1), &data);
+        assert!(texts_of(&ring_rows).contains("+3% de crítico"));
+        let thirst = ring_rows.iter().find(|l| l.text == "Sede").unwrap();
+        assert_eq!((thirst.value.as_str(), thirst.unit), ("+3", ""));
+        let effect = ring_rows.iter().find(|l| l.tone == Tone::Effect).unwrap();
+        assert_eq!((effect.text.as_str(), effect.lost.as_deref()), ("Gota Rubra", Some("Fôlego de Aço")));
+        let ring_c = make(9, Item::Wear(Slot::Ring, Family::Wanderer), Rarity::Common, &[], None);
+        assert!(texts_of(&lines(&ring_c, None, None, &data)).contains("+1% de crítico"));
+
+        // Amuleto contra outro tipo nomeia o outro e não mostra diferença no poder fixo.
+        let fang = make(
+            10,
+            Item::Amulet(CharmKind::Fang),
+            Rarity::Mythic,
+            &[(AffixKind::Breath, 9)],
+            Some(Effect::SecondChance),
+        );
+        let shell = make(
+            11,
+            Item::Amulet(CharmKind::Shell),
+            Rarity::Mythic,
+            &[(AffixKind::Breath, 4)],
+            Some(Effect::ThickHide),
+        );
+        assert!(never_owned(&w.player, &fang));
+        assert!(!never_owned(&w.player, &new_helm));
+        w.collect_gear(fang.clone(), &mut Vec::new());
+        assert!(!never_owned(&w.player, &fang));
+        assert!(never_owned(&w.player, &shell));
+        assert_eq!(rival(&w.player, &shell), Some(fang.clone()));
+        let diff_rows = lines(&shell, Some(&fang), set_count(&w.player, &shell), &data);
+        let diff_text = texts_of(&diff_rows);
+        assert!(diff_text.contains("Forja 3/4"), "{diff_text}");
+        assert!(diff_text.contains("contra Presa rubra"), "{diff_text}");
+        let shell_power = diff_rows
+            .iter()
+            .find(|l| l.text == "-19% de dano recebido")
+            .expect(&diff_text);
+        assert_eq!(shell_power.delta, None);
+        let breath = diff_rows.iter().find(|l| l.text == "Fôlego").expect(&diff_text);
+        assert_eq!((breath.value.as_str(), breath.delta, breath.unit), ("+4", Some(-5), ""));
+        let eff = diff_rows.iter().find(|l| l.tone == Tone::Effect).expect(&diff_text);
+        assert_eq!((eff.text.as_str(), eff.lost.as_deref()), ("Casca Grossa", Some("Segunda Chance")));
+    }
+
+    #[test]
+    fn an_amulet_is_compared_with_the_worn_one() {
         let data = data();
         let charm = |kind, rarity| Gear::plain(0, Item::Amulet(kind), rarity);
         let new = charm(CharmKind::Fang, Rarity::Rare);
         let old = charm(CharmKind::Fang, Rarity::Common);
-        let compared = lines(&new, Some(&old), &data);
+        let compared = lines(&new, Some(&old), Some(1), &data);
         assert_eq!(compared.iter().find_map(|l| l.delta), Some(5));
-        assert!(texts_of(&compared).contains("o seu: +5% de dano"));
-        assert!(texts_of(&lines(&new, None, &data)).contains("Nova!"));
-        let heart = charm(CharmKind::Heart, Rarity::Common);
-        assert!(texts_of(&lines(&heart, None, &data)).contains("Novo!"));
+        assert!(texts_of(&compared).contains("contra a sua, comum"));
+        assert!(texts_of(&compared).contains("+10% de dano"));
+        assert!(texts_of(&compared).contains("Sangue 1/4"));
+        let alone = lines(&new, None, Some(1), &data);
+        assert!(alone.iter().all(|l| l.delta.is_none()));
+        assert!(!texts_of(&alone).contains("contra"));
+    }
+
+    /// Os status mais largos permitidos em cada espaço, em dois grupos que maximizam a união.
+    pub(crate) fn widest_wear(
+        data: &GameData,
+        slot: Slot,
+    ) -> (Vec<Affix>, Vec<Affix>) {
+        let pool: Vec<_> = data
+            .loot
+            .wear
+            .affixes
+            .iter()
+            .filter(|def| def.slots.contains(&slot))
+            .map(|def| Affix {
+                kind: def.kind,
+                tier: 5,
+                value: def.tiers[4].1,
+            })
+            .collect();
+        let mine = pool.iter().take(4).copied().collect();
+        let theirs = pool.iter().rev().take(4).copied().collect();
+        (mine, theirs)
     }
 
     /// Todas as peças que a ficha pode receber, com os status mais largos.
-    fn every_piece(data: &GameData) -> Vec<(Gear, Option<Gear>)> {
+    pub(crate) fn every_piece(data: &GameData) -> Vec<(Gear, Option<Gear>)> {
+        use laminas_core::gear::Family;
         let wide = |kinds: &[AffixKind]| -> Vec<(AffixKind, u32)> {
             let top = |kind| data.loot.affixes[kind as usize].tiers[4].1;
             kinds.iter().map(|&k| (k, top(k))).collect()
@@ -740,12 +1059,60 @@ mod tests {
                 }
             }
         }
+        // As vinte peças de armadura e anel, com os maiores valores de cada espaço.
+        for slot in [Slot::Helm, Slot::Glove, Slot::Belt, Slot::Boot, Slot::Ring] {
+            let (own_aff, old_aff) = widest_wear(data, slot);
+            for family in Family::ALL {
+                let item = Item::Wear(slot, family);
+                let effects = Effect::of(item);
+                let old_effects: Vec<Option<Effect>> = if effects.is_empty() {
+                    vec![None]
+                } else {
+                    effects.iter().copied().map(Some).collect()
+                };
+                let own_effects: Vec<Option<Effect>> = if effects.is_empty() {
+                    vec![None]
+                } else {
+                    effects.iter().copied().map(Some).chain([None]).collect()
+                };
+                for rarity in [Rarity::Uncommon, Rarity::Celestial] {
+                    for &old_eff in &old_effects {
+                        for &own_eff in &own_effects {
+                            let mut new = Gear::plain(2, item, rarity);
+                            new.affixes = own_aff.clone();
+                            new.effect = own_eff;
+                            let mut old = Gear::plain(1, Item::Wear(slot, Family::Forge), Rarity::Common);
+                            old.affixes = old_aff.clone();
+                            old.effect = old_eff;
+                            all.push((new.clone(), Some(old)));
+                            all.push((new, None));
+                        }
+                    }
+                }
+            }
+        }
+        // Os nove amuletos, contra o mesmo tipo e contra outros tipos, com os maiores status e efeitos.
+        let (own_aff, old_aff) = widest_wear(data, Slot::Amulet);
         for kind in CharmKind::ALL {
-            for rarity in Rarity::ALL {
-                let new = Gear::plain(0, Item::Amulet(kind), rarity);
-                let old = Gear::plain(0, Item::Amulet(kind), Rarity::Celestial);
-                all.push((new.clone(), Some(old)));
-                all.push((new, None));
+            let item = Item::Amulet(kind);
+            let effects = Effect::of(item);
+            for rarity in [Rarity::Common, Rarity::Celestial] {
+                for other in [kind, CharmKind::Tear, CharmKind::Heart] {
+                    for &old_eff in effects {
+                        for own_eff in effects.iter().copied().map(Some).chain([None]) {
+                            let mut new = Gear::plain(2, item, rarity);
+                            new.affixes = own_aff.clone();
+                            new.effect = own_eff;
+                            let mut old = Gear::plain(1, Item::Amulet(other), Rarity::Celestial);
+                            old.affixes = old_aff.clone();
+                            old.effect = Some(old_eff);
+                            all.push((new.clone(), Some(old)));
+                            if other == kind && old_eff == effects[0] {
+                                all.push((new, None));
+                            }
+                        }
+                    }
+                }
             }
         }
         all
@@ -773,24 +1140,35 @@ mod tests {
             // A barra de vida vai até 163 pixels da borda e até a linha 34.
             assert!(!area.overlaps(&Rect::new(0.0, 0.0, 163.0, 34.0)));
             for (gear, against) in &pieces {
+                let set = gear.item.realm().filter(|_| gear.item.slot().is_some()).map(|_| 3);
+                let is_new = !matches!(gear.item, Item::Wear(..));
                 let card = Card {
                     gear,
                     against: against.as_ref(),
-                    new: false,
+                    set,
+                    new: is_new,
                     footer: if area.x < 160.0 { &one } else { &two },
                     progress: Some(0.5),
                 };
                 let (rows, height) = layout(&card, &data, &font, area);
-                assert!(height <= area.h, "{gear:?}: {height} > {}", area.h);
+                assert!(height <= area.h, "{gear:?} vs {against:?}: {height} > {} rows={rows:?}", area.h);
                 let told = rows.iter().any(|row| row.tone == Tone::Detail);
-                assert_eq!(told, gear.effect.is_some(), "{gear:?} sem o texto do efeito");
-                // Contra outra arma, a ficha sempre diz qual.
-                let other = against.as_ref().is_some_and(|old| old.item != gear.item);
+                assert_eq!(told, gear.effect.is_some(), "{gear:?} vs {against:?} sem o texto do efeito (area={area:?}, height={height}, rows={rows:#?})");
+                // Contra outra peça diferente, a ficha sempre diz qual.
+                let other = against
+                    .as_ref()
+                    .is_some_and(|old| !same_kind(gear.item, old.item));
                 let named = rows.iter().any(|row| row.tone == Tone::Rival);
-                assert!(named || !other, "{gear:?} sem dizer contra o quê");
+                assert!(named || !other, "{gear:?} vs {against:?} sem dizer contra o quê");
+                let max = area.w - 2.0 * SIDE;
+                let graded = rows.iter().any(|r| r.tone == Tone::Grade);
+                let badge = if graded { Tone::Grade } else { Tone::Name };
                 for row in rows {
-                    let used = row_width(&font, &row);
-                    assert!(used as f32 <= area.w - 2.0 * SIDE, "{used}: {}", row.text);
+                    let mut used = row_width(&font, &row);
+                    if row.tone == badge && is_new {
+                        used += 4 + font.width("Nova!");
+                    }
+                    assert!(used as f32 <= max, "{used} > {max}: {:?} in {gear:?}", row);
                     let all = format!("{}{}{}", row.text, row.value, mark(&row));
                     for c in all.chars() {
                         assert!(font.has(c), "falta '{c}' em {all}");
@@ -798,6 +1176,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn set_is_dropped_before_grade_when_space_is_short() {
+        use laminas_core::gear::{Family, Slot};
+        let (data, font) = (data(), for_tests());
+        let (own_aff, _) = widest_wear(&data, Slot::Ring);
+        let mut gear = Gear::plain(1, Item::Wear(Slot::Ring, Family::Forge), Rarity::Mythic);
+        gear.affixes = own_aff;
+        gear.effect = Some(Effect::RedDrop);
+        let footer = ["E  pegar"];
+        let card = Card {
+            gear: &gear,
+            against: None,
+            set: Some(3),
+            new: false,
+            footer: &footer,
+            progress: None,
+        };
+        let (full, full_h) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, 180.0));
+        assert!(full.iter().any(|r| r.tone == Tone::Set));
+        assert!(full.iter().any(|r| r.tone == Tone::Grade));
+        // Uma linha a menos: sai o conjunto, fica o grau.
+        let (no_set, _) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, full_h - 1.0));
+        assert!(!no_set.iter().any(|r| r.tone == Tone::Set));
+        assert!(no_set.iter().any(|r| r.tone == Tone::Grade));
+        // Duas linhas a menos: sai o grau também, fica o texto do efeito.
+        let (no_grade, _) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, full_h - 11.0));
+        assert!(!no_grade.iter().any(|r| r.tone == Tone::Grade));
+        assert!(no_grade.iter().any(|r| r.tone == Tone::Detail));
     }
 
     #[test]
@@ -809,6 +1217,7 @@ mod tests {
         let card = Card {
             gear: &gear,
             against: None,
+            set: None,
             new: false,
             footer: &footer,
             progress: None,

@@ -2,7 +2,7 @@
 
 use std::cmp::Reverse;
 
-use laminas_core::gear::Gear;
+use laminas_core::gear::{Gear, Slot};
 use laminas_core::player::Player;
 use laminas_core::workshop::{Piece, promotion_chance};
 use macroquad::math::Rect;
@@ -38,7 +38,7 @@ pub fn note(row: usize, fortune: u32) -> String {
     }
 }
 
-/// As espadas, arma por arma e da melhor à pior, e depois as peças de vestir.
+/// As espadas, arma por arma e da melhor à pior, e depois armadura por espaço, anéis e amuletos.
 pub fn pieces(p: &Player) -> Vec<Piece> {
     let mut all = Vec::new();
     for &sword in &p.owned {
@@ -46,12 +46,15 @@ pub fn pieces(p: &Player) -> Vec<Piece> {
         mine.sort_by_key(|g| (Reverse(g.rarity), g.id));
         all.extend(mine.into_iter().map(|g| g.id));
     }
-    all.extend(
-        p.gear()
+    for slot in Slot::ALL {
+        let mut mine: Vec<&Gear> = p
+            .gear()
             .iter()
-            .filter(|g| g.item.slot().is_some())
-            .map(|g| g.id),
-    );
+            .filter(|g| g.item.slot() == Some(slot))
+            .collect();
+        mine.sort_by_key(|g| (Reverse(g.rarity), g.id));
+        all.extend(mine.into_iter().map(|g| g.id));
+    }
     all
 }
 
@@ -75,7 +78,7 @@ pub fn footer(p: &Player, gear: &Gear, index: usize, len: usize) -> String {
     } else if held {
         "Na mão"
     } else if p.wears(gear.id) {
-        "Em uso"
+        "Vestido"
     } else if used {
         "Última usada"
     } else {
@@ -102,6 +105,61 @@ mod tests {
         assert_eq!(follow(&[a, b, c, d], 2, &[a, b, d]), 2);
         assert_eq!(follow(&[a, b, c, d], 3, &[a, b]), 1);
         assert_eq!(follow(&[a], 0, &[]), 0);
+    }
+
+    #[test]
+    fn forge_walks_swords_then_armor_rings_and_amulets_from_best_to_worst() {
+        use laminas_core::gear::{Family, Slot};
+        use laminas_core::loot::CharmKind;
+        use laminas_core::workshop::Item;
+        let data = crate::load_data(&crate::root()).unwrap();
+        let mut world = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
+        world.collect_blade(
+            Blade {
+                id: SwordId::VentoRaso,
+                rarity: Rarity::Common,
+            },
+            &mut Vec::new(),
+        );
+        world.collect_blade(
+            Blade {
+                id: SwordId::VentoRaso,
+                rarity: Rarity::Epic,
+            },
+            &mut Vec::new(),
+        );
+        let add = |world: &mut World, item, rarity| {
+            let g = world.roll_gear(item, rarity);
+            let id = g.id;
+            world.collect_gear(g, &mut Vec::new());
+            id
+        };
+        let amulet_c = add(&mut world, Item::Amulet(CharmKind::Fang), Rarity::Common);
+        let ring_r = add(&mut world, Item::Wear(Slot::Ring, Family::Forge), Rarity::Rare);
+        let boot_e = add(&mut world, Item::Wear(Slot::Boot, Family::Venom), Rarity::Epic);
+        let helm_c = add(&mut world, Item::Wear(Slot::Helm, Family::Forge), Rarity::Common);
+        let helm_l = add(&mut world, Item::Wear(Slot::Helm, Family::Blood), Rarity::Legendary);
+        let ring_m = add(&mut world, Item::Wear(Slot::Ring, Family::Blood), Rarity::Mythic);
+        let amulet_e = add(&mut world, Item::Amulet(CharmKind::Shell), Rarity::Epic);
+        let glove_r = add(&mut world, Item::Wear(Slot::Glove, Family::Forge), Rarity::Rare);
+        let belt_u = add(&mut world, Item::Wear(Slot::Belt, Family::Wanderer), Rarity::Uncommon);
+        let mut swords: Vec<_> = world
+            .player
+            .gear()
+            .iter()
+            .filter(|g| g.sword().is_some())
+            .collect();
+        swords.sort_by_key(|g| (Reverse(g.rarity), g.id));
+        let [sword_e, sword_c] = [swords[0].id, swords[1].id];
+        assert_eq!(
+            pieces(&world.player),
+            vec![
+                sword_e, sword_c, helm_l, helm_c, glove_r, belt_u, boot_e, ring_m, ring_r,
+                amulet_e, amulet_c
+            ]
+        );
+        let worn_helm = world.player.gear_by(helm_c).unwrap();
+        assert!(footer(&world.player, worn_helm, 0, 10).ends_with("Vestido"));
     }
 
     #[test]
@@ -132,6 +190,7 @@ mod tests {
                 let card = Card {
                     gear: &gear,
                     against: None,
+                    set: None,
                     new: false,
                     footer: &lines,
                     progress: None,
@@ -147,5 +206,39 @@ mod tests {
         }
         // Sem amuletos, só as espadas.
         assert_eq!(pieces(&world.player).len(), world.player.gear().len());
+        // Todas as vinte peças de armadura e anel e os nove amuletos cabem na ficha da Forja.
+        assert!(font.width("Só para espadas") <= 133);
+        assert!(font.width("Criar cópia é só para espadas") <= 316);
+        let foot = "← 2000/2000 →   Última usada";
+        assert!(font.width(foot) <= max, "{foot}");
+        for (gear, against) in crate::spoils::tests::every_piece(&data) {
+            if gear.sword().is_some() || against.is_some() {
+                continue;
+            }
+            let set = gear.item.realm().map(|_| 3);
+            let lines = [foot];
+            let card = Card {
+                gear: &gear,
+                against: None,
+                set,
+                new: false,
+                footer: &lines,
+                progress: None,
+            };
+            let (rows, height) = layout(&card, &data, &font, SHEET);
+            assert!(height <= SHEET.h, "{gear:?}: {height}");
+            assert_eq!(
+                rows.iter().any(|r| r.tone == Tone::Detail),
+                gear.effect.is_some(),
+                "{gear:?}"
+            );
+            for row in &rows {
+                assert!(row_width(&font, row) <= max, "{:?} em {gear:?}", row);
+                let all = format!("{}{}{}", row.text, row.value, crate::spoils::mark(row));
+                for c in all.chars() {
+                    assert!(font.has(c), "falta '{c}' em {all}");
+                }
+            }
+        }
     }
 }
