@@ -33,10 +33,10 @@ pub(crate) struct Blow {
     pub push: f32,
     pub dir: Vec2,
     /// O tipo do golpe e o que a regra da classe multiplicou nele.
-    #[allow(dead_code)]
     pub strike: Strike,
-    #[allow(dead_code)]
     pub boost: f32,
+    /// Se o alvo estava de costas ou no aviso quando o golpe encostou.
+    pub exposed: bool,
 }
 
 impl Blow {
@@ -121,6 +121,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             PostureHit::Points(points) => {
                 PostureHit::Points(points * (1.0 + bonus.weight + weight) * attack.cast.boost)
             }
+            PostureHit::Fraction(part) => PostureHit::Fraction(part * attack.cast.boost),
             other => other,
         },
         heavy: attack.heavy(),
@@ -132,6 +133,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         dir,
         strike: Strike::of(attack.mv),
         boost: attack.cast.boost,
+        exposed: false,
     }
 }
 
@@ -400,7 +402,8 @@ pub(crate) fn return_shot(player: &mut Player, shot: &Shot, data: &GameData) -> 
     let thorn = player.thorn(sword);
     let blow = blow_of(&thorn, player, sword, dir);
     let mut blow = blow.offshoot(RETURN_POWER, RETURN_POSTURE, 10.0, dir);
-    // Devolver é um ataque, e não um estilhaço: pode ser crítico.
+    // Devolver é um ataque, e não um estilhaço: pode ser crítico, e é um contra-ataque.
+    blow.strike = Strike::Counter;
     blow.damage.crit = thorn.crit;
     Some(Wave::returned(shot.pos, blow))
 }
