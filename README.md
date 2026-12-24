@@ -1,6 +1,6 @@
 # 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 17 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills e modificadores montam a sua build, desde a criação do personagem.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 22 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills e modificadores montam a sua build, desde a criação do personagem.
 
 ## Abrir
 
@@ -9,6 +9,22 @@ Precisa do Rust instalado. Nesta pasta:
 ```bash
 cargo run --release
 ```
+
+## As classes
+
+Você escolhe uma ao começar. Toda classe usa toda arma e pode aprender toda skill; o que muda é a regra dela, a vida e as duas skills com que nasce.
+
+| Classe | Vida | A regra, com qualquer arma | O ferreiro oferece |
+|---|---:|---|---|
+| Ronin | 100 | Cada acerto seguido dá 4% de dano, até 40%. Levar um golpe ou descansar zera | Vento Raso, Quebra-Muro, Agulha |
+| Cavaleiro | 125 | Cada defesa certa guarda um impacto, até 3. O pesado gasta todos: 35% de dano a mais cada | Vento Raso, Quebra-Muro, Agulha |
+| Berserker | 110 | Quanto menos vida, mais dano, até 60% a mais | Vento Raso, Quebra-Muro, Agulha |
+| Assassino | 90 | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
+| Arqueiro | 95 | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
+| Mago | 85 | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
+| Monge | 105 | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar carga. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
+
+A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos dois baús da Floresta. O estado da regra aparece ao lado do nível, na tela do jogo.
 
 ## Os mundos
 
@@ -59,7 +75,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 - Um "!" aparece antes de todo ataque inimigo. Esquive ou defenda na hora do golpe.
 - O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver, o acólito abre três lanças em leque, a víbora dispara em linha reta, o sapo incha e estoura em volta, e Bragar salta na segunda fase.
 - **Esquiva perfeita:** escape no último instante. O tempo fica lento por quase 1 segundo, o fôlego volta e o próximo acerto causa 50% a mais.
-- **Golpe final:** quando a postura do inimigo quebrar, chegue perto e aperte o pesado. Cada espada tem o seu.
+- **Golpe final:** quando a postura do inimigo quebrar, chegue perto e aperte o pesado. Cada arma tem o seu.
 - **Combos:** um toque no pesado depois de um ou de dois golpes leves muda o golpe. A tela de pausa mostra os da espada na mão. Segurar ainda carrega.
 
 | Armas | Leve, pesado | Leve, leve, pesado |
@@ -68,6 +84,11 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Montantes | Ombrada: interrompe | Salto: cai com força |
 | Rapieiras | Recuo: fere e se afasta | Trinca: três estocadas |
 | Lanças | Varrida: afasta todos | Carga: atravessa a fila |
+| Adagas | Salto: passa por cima do alvo | Giro: corta com as duas |
+| Arco | Chute: afasta | Leque: três flechas |
+| Cajado | Orbe: fica girando | Onda: fere em volta |
+| Bastão | Vara: salta longe | Giro: segura vários |
+| Punhos | Joelhada: avança | Sequência: quatro socos |
 
 - Seis acertos com a arma enchem uma carga de skill, até três. A carga guarda a força da arma que a encheu.
 - Cada espada guarda algo durante a luta, mostrado acima dos espaços das espadas:
@@ -83,8 +104,14 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Última Gota | O pesado gasta 8% da sua vida e bate mais forte. Acertar três golpes leves em 5 segundos devolve 12%, um lucro de 4% que não se acumula | Maré Rubra: uma onda larga que cura com parte do dano |
 | Presa | Cada golpe leve deixa uma dose de veneno no inimigo, até cinco. O pesado faz todas agirem de uma vez | Serpente Viva: a lâmina se solta, caça sozinha e morde três vezes |
 
+| Duas Irmãs | Cada esquiva afia: o próximo leve corta o dobro. O pesado atira uma das adagas, que volta | Kunai |
+| Fim de Tarde | Flechas seguidas sem errar, até cinco, aceleram o arco. Segure o pesado e solte no brilho para um tiro crítico que atravessa | Tiro Recuado |
+| Vela de Osso | Orbes que acertam acendem velas. Com três, o pesado sai sem carregar. A defesa é uma barreira que gasta fôlego | Bola de Fogo |
+| Caminho Longo | Alternar leve e pesado acelera os dois. O pesado derruba a postura | Palma de Vento |
+| Mãos Vazias | Acertos seguidos aquecem os punhos e os aceleram. Quatro segundos sem acertar esfriam. O pesado carrega um soco que joga longe | Cem Punhos |
+
 - As armas dos reinos e as raridades têm a sua própria seção, logo abaixo.
-- Cada espada muda o jeito de esquivar: Vento Raso desliza, Quebra-Muro rola e racha o chão, Agulha dá dois saltos, Lua Partida some e reaparece, Espinho da Rainha gira entre rosas, Juramento avança de ombro, Última Gota afunda em uma poça e Presa rasteja em ondas. As nove armas novas dos reinos também têm a sua: a Lança do Portão salta com vara, a Mandíbula pula como um sapo. A distância e a proteção são iguais em todas.
+- Cada espada muda o jeito de esquivar: Vento Raso desliza, Quebra-Muro rola e racha o chão, Agulha dá dois saltos, Lua Partida some e reaparece, Espinho da Rainha gira entre rosas, Juramento avança de ombro, Última Gota afunda em uma poça e Presa rasteja em ondas. As nove armas novas dos reinos também têm a sua: a Lança do Portão salta com vara, a Mandíbula pula como um sapo. As cinco armas do viajante também: as adagas dão uma rasteira, o arco salta, o cajado some, o bastão pula com a vara e os punhos rolam. A distância e a proteção são iguais em todas.
 - Trocar de espada logo depois de um acerto solta um golpe extra.
 - **Caminhos:** a terra batida com pedras e lanternas leva a todos os lugares importantes. As placas nas encruzilhadas dizem para onde vai cada lado. Três desvios terminam em um santuário: a primeira prece em cada um dá 1 ponto.
 - **Os três castelos vêm em ordem**, um em cada mundo, no fim de uma trilha cheia de curvas e desvios: Fortaleza da Forja (Bragar), Palácio Carmesim (Akane) e Ninho de Escamas (Murasaki). Vencer um chefe abre o portal do mundo seguinte.
@@ -149,6 +176,16 @@ Cada reino tem quatro armas, e elas ficam mais fortes de um reino para o outro. 
 | Veneno | Envenenam aos poucos | Língua Bífida | Mandíbula | **Presa** | Cauda Longa |
 
 As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe da **lança** alcança longe e atravessa a fila, e o terceiro varre em volta.
+
+### Armas do viajante
+
+Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em todos os mundos, para qualquer classe. Na Floresta, têm a força das armas do ferreiro. Em um reino, nascem **daquele reino**: com a força, a cor e o efeito das armas de lá, e o nome diz de onde vieram, como "Fim de Tarde da Forja". Assim elas servem até o fim do jogo.
+
+- Metade das armas que caem é das famílias que o ferreiro oferece à sua classe.
+- Melhorar uma peça muda o grau, e não o reino. Criar cópia dá uma comum do mesmo reino.
+- Arco e cajado batem mais fraco, cerca de 70% de uma arma de perto igual. Flechas e orbes não atravessam paredes nem escudos erguidos.
+
+### Raridades
 
 | Raridade | Cor | Dano da arma | Status | Tier máximo | Fragmentos ao reciclar |
 |---|---|---:|---:|---:|---:|
@@ -224,17 +261,25 @@ Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O
 | Desafio | Cavaleiro | Puxa inimigos comuns, golpeia e dá um impacto se acertar |
 | Machadada | Berserker | Salta e golpeia em volta ao cair |
 | Lâmina Rubra | Berserker | Gasta 6% da vida e lança um corte pesado, sem nunca matar você |
+| Kunai | Assassino | Um disparo muito rápido, que prende inimigos comuns por 1 segundo |
+| Passo Sombrio | Assassino | Surge atrás do inimigo mirado e corta |
+| Chuva de Flechas | Arqueiro | Flechas caem cinco vezes em volta do inimigo mirado |
+| Tiro Recuado | Arqueiro | Salta para trás e dispara uma flecha forte |
+| Bola de Fogo | Mago | Um disparo lento, que explode no primeiro inimigo |
+| Prisão de Gelo | Mago | Congela por 1,5 segundo os inimigos comuns em volta e abala a postura dos outros |
+| Palma de Vento | Monge | Uma rajada curta e larga que empurra. Bater na parede fere mais |
+| Cem Punhos | Monge | Dez golpes seguidos, que avançam com o alvo |
 | Passo Cortante, Tremor, Mil Pontos, Crescente, Roseira, Investida, Maré Rubra e Serpente Viva | De todos | As memórias das armas: domine (nível 5) uma que a ensine |
 
-A outra skill da sua classe chega no nível 4. As das outras classes se aprendem na Forja, em **Aprender skill**, por 60 fragmentos cada, depois de vencer Bragar.
+"Mirado" é o inimigo mais próximo para onde você aponta. A outra skill da sua classe chega no nível 4, menos a do Mago, que já começa com as duas. As das outras classes se aprendem na Forja, em **Aprender skill**, por 60 fragmentos cada, depois de vencer Bragar. Dominar uma das cinco armas do viajante também ensina a skill dela.
 
 **Modificadores** mudam o que a skill faz. Cada uma leva um, e a do primeiro espaço leva dois depois de Bragar: um de forma e um de efeito. O mesmo não pode estar em duas skills.
 
 | Modificador | O que dá | O que cobra | Serve em |
 |---|---|---|---|
-| Leque | Três disparos abertos | 75% do dano, dois terços do alcance, um acerto por inimigo em cada passagem | Risco, Lâmina Rubra, Crescente |
-| Retorno | O disparo volta para você | 50% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra |
-| Pavio | Fica armada no chão e sai com 30% mais dano quando você solta um pesado, ou em 3 segundos | Você precisa atrair os inimigos; só uma por vez | Roda, Badalada, Desafio, Machadada |
+| Leque | Três disparos abertos | 75% do dano, dois terços do alcance, um acerto por inimigo em cada passagem | Risco, Lâmina Rubra, Crescente, Kunai, Tiro Recuado, Bola de Fogo, Palma de Vento |
+| Retorno | O disparo volta para você | 50% do dano em cada passagem, 30% menos alcance | Risco, Lâmina Rubra, Maré Rubra, Kunai, Tiro Recuado, Palma de Vento |
+| Pavio | Fica armada no chão e sai com 30% mais dano quando você solta um pesado, ou em 3 segundos | Você precisa atrair os inimigos; só uma por vez | Roda, Badalada, Desafio, Machadada, Chuva de Flechas, Prisão de Gelo |
 | Brasa | Queima por 2,5 segundos, somando 40% do dano | 30% menos dano direto | Todas |
 | Peçonha | Envenena por 5 segundos, somando 45% do dano. O pesado da Presa faz tudo agir de uma vez | 30% menos dano direto | Todas |
 | Sangria | Faz sangrar por 3 segundos, somando 20% do dano | 5% da vida, sem nunca matar você | Todas |
@@ -347,7 +392,7 @@ O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, v
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos) e `skills.ron` (nomes, textos e força das skills).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (a força das armas do viajante em cada reino), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos) e `skills.ron` (nomes, textos e força das skills).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
@@ -376,4 +421,4 @@ cargo run -p arte
 cargo run --release -- --captura capturas --roteiro roteiros/telas.txt
 ```
 
-`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis.
+`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, e `roteiros/classes.txt`, pelas quatro classes novas.
