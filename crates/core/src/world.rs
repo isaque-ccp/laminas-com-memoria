@@ -19,10 +19,10 @@ use crate::map::{Map, Marker, TILE, Tile, tile_of};
 use crate::math::{Rng, Vec2, ticks, vec2};
 use crate::modifier::{Fuse, FuseMark, ModId};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
-use crate::progress::lesson;
+use crate::progress::{MAX_IMPACTS, lesson};
 use crate::seen::Seen;
 use crate::strike::{blow_of, pierce, receive, strike, strike_at, wound};
-use crate::skill::SkillId;
+use crate::skill::{LAMINA_RUBRA_COST, SkillId};
 use crate::trial::Trial;
 use crate::trick::Shot;
 use crate::venom::{SPLASH, SPORES, VIPER_BITE, Venom};
@@ -73,6 +73,11 @@ pub enum Event {
     Landed {
         pos: Vec2,
         radius: f32,
+    },
+    /// O Desafio puxou um inimigo de `from` para `to`.
+    Pulled {
+        from: Vec2,
+        to: Vec2,
     },
     /// O crescente do duelista voltou para ele, ou se desfez em uma parede.
     Returned {
@@ -917,6 +922,9 @@ impl World {
         let blow = blow_of(&attack, &self.player, self.data.sword(attack.sword), dir);
         if attack.just_opened() && attack.link == 1 {
             blow.mods.pay(&mut self.player);
+            if attack.mv == Move::Skill(SkillId::LaminaRubra) {
+                self.player.spend_life(LAMINA_RUBRA_COST);
+            }
         }
         if let Move::Skill(skill) = attack.mv
             && blow.mods.form() == Some(ModId::Pavio)
@@ -929,9 +937,9 @@ impl World {
         }
         if attack.just_opened() {
             self.unleash(attack.mv, &blow, events);
-        }
-        if attack.mv == Move::Skill(SkillId::LaminaRubra) && blow.mods.form().is_some() {
-            return;
+            if let Move::Skill(skill) = attack.mv {
+                self.open_area(skill, self.player.pos, dir, events);
+            }
         }
         let blow = blow.sharpened(&self.player).braced(&self.player);
         self.melee(attack, self.player.pos, blow, events);
@@ -973,7 +981,7 @@ impl World {
             };
             reached.push(enemy.id);
             let mut radial;
-            let blow = if attack.mv == Move::Skill(SkillId::Roda) {
+            let blow = if matches!(attack.mv, Move::Skill(SkillId::Roda | SkillId::Machadada)) {
                 radial = blow.clone();
                 radial.dir = (touch.at - from).normalized();
                 &radial
@@ -1041,6 +1049,9 @@ impl World {
             }
         }
         let first_hit = !landed.is_empty() && attack.hit.is_empty();
+        if first_hit && attack.mv == Move::Skill(SkillId::Desafio) {
+            self.player.impacts = (self.player.impacts + 1).min(MAX_IMPACTS);
+        }
         if sword.id == SwordId::UltimaGota && blow.light && first_hit {
             let life = self.player.soul.take_drop();
             self.player.heal(life, events);

@@ -96,7 +96,7 @@ impl Modifiers {
 
     pub fn pay(&self, player: &mut Player) {
         if self.effect() == Some(ModId::Sangria) {
-            player.hp = (player.hp - player.max_hp * BLOOD_PRICE).max(1.0);
+            player.spend_life(BLOOD_PRICE);
         }
     }
 
@@ -255,11 +255,7 @@ impl World {
         let fuse = *self.fuse.take().unwrap();
         let mark = fuse.mark;
         events.push(Event::FuseFired(mark));
-        match mark.skill {
-            SkillId::Roda | SkillId::Badalada | SkillId::Desafio | SkillId::Machadada => {
-                self.melee(fuse.attack, mark.pos, fuse.blow, events);
-            }
-            _ => unreachable!(),
-        }
+        self.open_area(mark.skill, mark.pos, mark.dir, events);
+        self.melee(fuse.attack, mark.pos, fuse.blow, events);
     }
 }

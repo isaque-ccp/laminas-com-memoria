@@ -796,6 +796,7 @@ impl Session {
             | Event::FuseVanished(_)
             | Event::Charged(_)
             | Event::Rooted { .. }
+            | Event::Pulled { .. }
             | Event::Died => {}
         }
     }

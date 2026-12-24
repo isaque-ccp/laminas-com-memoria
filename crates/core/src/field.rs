@@ -8,9 +8,9 @@ use crate::modifier::ModId;
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
 use crate::strike::{Blow, strike, strike_at, wound};
 use crate::skill::{
-    RISCO_RADIUS, RISCO_RANGE, RISCO_SPEED,
-    SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, TIDE_DEPTH, TIDE_DRINK, TIDE_HALF,
-    TIDE_MOST, TIDE_RANGE, TIDE_SPEED, SkillId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
+    LAMINA_RUBRA_RADIUS, LAMINA_RUBRA_RANGE, LAMINA_RUBRA_SPEED, RISCO_RADIUS, RISCO_RANGE,
+    RISCO_SPEED, SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, SkillId, TIDE_DEPTH,
+    TIDE_DRINK, TIDE_HALF, TIDE_MOST, TIDE_RANGE, TIDE_SPEED, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
 };
 use crate::world::{DOSE_POWER, Echo, Event, World};
 
@@ -58,6 +58,8 @@ const SMASH_GAP: f32 = 6.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaveKind {
     Risco,
+    /// O corte pesado da Lâmina Rubra.
+    LaminaRubra,
     /// O corte do Crescente, indo ou já voltando.
     Crescent { back: bool },
     /// Um estilhaço do muro.
@@ -119,6 +121,7 @@ impl Wave {
                 return ahead.abs() <= TIDE_DEPTH + size && aside <= TIDE_HALF + size;
             }
             WaveKind::Risco => RISCO_RADIUS,
+            WaveKind::LaminaRubra => LAMINA_RUBRA_RADIUS,
             WaveKind::Shard => SHARD_RADIUS,
             WaveKind::Serpent => SERPENT_RADIUS,
             WaveKind::Crescent { .. } | WaveKind::Returned => WAVE_RADIUS,
@@ -155,8 +158,8 @@ impl World {
     pub(crate) fn unleash(&mut self, mv: Move, blow: &Blow, events: &mut Vec<Event>) {
         match mv {
             Move::Skill(SkillId::Risco) => self.launch(WaveKind::Risco, RISCO_RANGE, blow),
-            Move::Skill(SkillId::LaminaRubra) if blow.mods.form().is_some() => {
-                self.launch(WaveKind::Risco, RISCO_RANGE, blow);
+            Move::Skill(SkillId::LaminaRubra) => {
+                self.launch(WaveKind::LaminaRubra, LAMINA_RUBRA_RANGE, blow);
             }
             Move::Skill(SkillId::Crescente) => {
                 self.launch(WaveKind::Crescent { back: false }, WAVE_RANGE, blow);
@@ -192,6 +195,7 @@ impl World {
             let speed = match wave.kind {
                 WaveKind::Crescent { .. } => WAVE_SPEED,
                 WaveKind::Risco => RISCO_SPEED,
+                WaveKind::LaminaRubra => LAMINA_RUBRA_SPEED,
                 WaveKind::Shard => SHARD_SPEED,
                 WaveKind::Returned => RETURNED_SPEED,
                 WaveKind::Tide => TIDE_SPEED,

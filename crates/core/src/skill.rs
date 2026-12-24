@@ -54,6 +54,20 @@ pub const RODA_RADIUS: f32 = 34.0;
 pub const RISCO_RANGE: f32 = 150.0;
 pub const RISCO_RADIUS: f32 = 4.0;
 pub const RISCO_SPEED: f32 = 5.0;
+pub const BADALADA_RADIUS: f32 = 46.0;
+pub const BADALADA_COS: f32 = 0.5;
+/// A postura que o Tremor e a Badalada tiram.
+const SHAKE_POSTURE: f32 = 60.0;
+pub const DESAFIO_PULL_RADIUS: f32 = 80.0;
+pub const DESAFIO_SPOT: f32 = 18.0;
+pub const DESAFIO_RADIUS: f32 = 34.0;
+pub const DESAFIO_COS: f32 = 0.0;
+pub const MACHADADA_LEAP: f32 = 44.0;
+pub const MACHADADA_RADIUS: f32 = 38.0;
+pub const LAMINA_RUBRA_RANGE: f32 = 140.0;
+pub const LAMINA_RUBRA_RADIUS: f32 = 12.0;
+pub const LAMINA_RUBRA_SPEED: f32 = 3.5;
+pub const LAMINA_RUBRA_COST: f32 = 0.06;
 
 /// Quantas estocadas têm os Mil Pontos, e de quantos em quantos passos.
 const STABS: u32 = 8;
@@ -152,7 +166,8 @@ impl SkillId {
             SkillId::Roseira => ticks(THORNS_S),
             SkillId::Investida | SkillId::MareRubra => ticks(0.50),
             Self::Roda | Self::Risco => ticks(0.40),
-            Self::Badalada | Self::Desafio | Self::Machadada | Self::LaminaRubra => ticks(0.50),
+            Self::Machadada => ticks(0.55),
+            Self::Badalada | Self::Desafio | Self::LaminaRubra => ticks(0.50),
         }
     }
 
@@ -160,6 +175,8 @@ impl SkillId {
     pub(crate) fn marks(self) -> (u32, u32) {
         match self {
             SkillId::MilPontos => (STAB_WINDUP, STAB_WINDUP + STABS * STAB_EVERY),
+            // A Machadada salta na preparação e cai no primeiro passo do corte.
+            SkillId::Machadada => (ticks(0.25), ticks(0.37)),
             _ => (
                 (self.total() as f32 * 0.3) as u32,
                 (self.total() as f32 * 0.6) as u32,
@@ -172,6 +189,14 @@ impl SkillId {
         self == SkillId::MilPontos
             && t > STAB_WINDUP
             && (t - STAB_WINDUP - 1).is_multiple_of(STAB_EVERY)
+    }
+
+    /// Quanto o jogador salta na preparação, antes de cair batendo.
+    pub(crate) fn leap(self) -> f32 {
+        match self {
+            SkillId::Machadada => MACHADADA_LEAP,
+            _ => 0.0,
+        }
     }
 
     /// Quanto o jogador avança durante o corte.
@@ -191,14 +216,15 @@ impl SkillId {
         match self {
             SkillId::MilPontos => 1.0,
             SkillId::SerpenteViva => 2.0,
-            SkillId::Investida => 0.0,
+            SkillId::Investida | SkillId::Desafio => 0.0,
+            SkillId::LaminaRubra => 12.0,
             _ => 8.0,
         }
     }
 
     pub(crate) fn posture(self, sword: &SwordDef) -> PostureHit {
         PostureHit::Points(match self {
-            SkillId::Tremor => 60.0,
+            SkillId::Tremor | SkillId::Badalada => SHAKE_POSTURE,
             SkillId::MilPontos => sword.posture,
             _ => sword.posture * 2.0,
         })
@@ -206,27 +232,27 @@ impl SkillId {
 
     /// O alcance junto ao corpo, ou `None` se a técnica não corta de perto.
     pub(crate) fn shape(self) -> Option<Shape> {
+        let around = |reach| Some(Shape::Arc { reach, cos: -1.1 });
         match self {
             SkillId::PassoCortante | SkillId::Investida => Some(Shape::Thrust { reach: 18.0 }),
-            Self::Roda => Some(Shape::Arc {
-                reach: RODA_RADIUS,
-                cos: -1.1,
-            }),
-            Self::Risco => None,
-            Self::Badalada | Self::Desafio | Self::Machadada | Self::LaminaRubra => {
-                Some(Shape::Arc {
-                    reach: 32.0,
-                    cos: 0.0,
-                })
-            }
-            SkillId::Tremor => Some(Shape::Arc {
-                reach: TREMOR_RADIUS,
-                cos: -1.1,
-            }),
+            SkillId::Tremor => around(TREMOR_RADIUS),
             SkillId::MilPontos => Some(Shape::Thrust { reach: 36.0 }),
-            SkillId::Crescente | SkillId::Roseira | SkillId::MareRubra | SkillId::SerpenteViva => {
-                None
-            }
+            Self::Roda => around(RODA_RADIUS),
+            Self::Machadada => around(MACHADADA_RADIUS),
+            Self::Badalada => Some(Shape::Arc {
+                reach: BADALADA_RADIUS,
+                cos: BADALADA_COS,
+            }),
+            Self::Desafio => Some(Shape::Arc {
+                reach: DESAFIO_RADIUS,
+                cos: DESAFIO_COS,
+            }),
+            Self::Crescente
+            | Self::Roseira
+            | Self::MareRubra
+            | Self::SerpenteViva
+            | Self::Risco
+            | Self::LaminaRubra => None,
         }
     }
 }

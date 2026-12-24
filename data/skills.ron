@@ -12,7 +12,7 @@
         (id: SerpenteViva, name: "Serpente Viva", text: "Solte uma serpente que persegue e envenena a presa.", tags: [Shot], power: 0.9),
         (id: Roda, name: "Roda", text: "Corte e empurre todos em volta.", tags: [Blow, Area], power: 1.4),
         (id: Risco, name: "Risco", text: "Lance um corte estreito que atravessa a fila.", tags: [Shot], power: 2.5),
-        (id: Badalada, name: "Badalada", text: "Abale a postura com uma onda curta à frente.", tags: [Area, Posture], power: 1.8),
+        (id: Badalada, name: "Badalada", text: "Abale a postura com uma onda curta à frente.", tags: [Area, Posture], power: 0.9),
         (id: Desafio, name: "Desafio", text: "Puxe inimigos comuns e ganhe um impacto ao acertar.", tags: [Blow, Area], power: 1.8),
         (id: Machadada, name: "Machadada", text: "Salte e golpeie tudo em volta ao cair.", tags: [Blow, Area, Motion], power: 2.4),
         (id: LaminaRubra, name: "Lâmina Rubra", text: "Gaste 6% da vida para lançar um corte pesado.", tags: [Shot, Blood], power: 3.0),

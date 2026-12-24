@@ -478,3 +478,20 @@ fn overlapping_returns_do_not_forget_earlier_doses() {
     assert_eq!(hits(&events).len(), 4);
     assert_eq!(w.enemies[0].doses, 4);
 }
+
+#[test]
+fn an_armed_area_acts_from_its_mark() {
+    // Desafio puxa para a marca, a Machadada cai nela, e a Badalada abala o que estiver à frente dela.
+    for (skill, foe) in [(Desafio, vec2(60., 0.)), (Machadada, vec2(44., 20.)), (Badalada, vec2(30., 0.))] {
+        let mut w = with_modifier(skill, Pavio);
+        let start = w.player.pos;
+        dummy(&mut w, foe);
+        assert!(hits(&tap(&mut w, SKILL, 40)).is_empty(), "{skill:?}");
+        let mark = w.fuse_mark().unwrap();
+        w.player.pos = start + vec2(0., 70.);
+        let events = run(&mut w, NONE, 180);
+        assert_eq!(hits(&events).len(), 1, "{skill:?}");
+        assert!(events.contains(&laminas_core::world::Event::FuseFired(mark)));
+        assert_eq!(w.player.impacts, u8::from(skill == Desafio));
+    }
+}

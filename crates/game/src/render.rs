@@ -1280,7 +1280,9 @@ impl Canvas {
                     aura::tide(wave.pos, wave.dir, session.clock);
                     continue;
                 }
-                WaveKind::Risco | WaveKind::Crescent { back: false } => ahead,
+                WaveKind::Risco | WaveKind::LaminaRubra | WaveKind::Crescent { back: false } => {
+                    ahead
+                }
                 // Na volta, a lua gira até chegar à mão.
                 WaveKind::Crescent { back: true } => spin,
             };

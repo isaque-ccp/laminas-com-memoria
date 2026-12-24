@@ -1,6 +1,7 @@
 //! Regras do jogo, sem tela, relógio ou arquivos.
 
 mod akane;
+mod area;
 pub mod blades;
 pub mod blood;
 pub mod boon;

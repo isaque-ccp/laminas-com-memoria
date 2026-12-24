@@ -193,7 +193,7 @@ impl AttackState {
         let advance = match (mv, sword.kind) {
             (Move::Heavy, SwordKind::Rapier) => [Vec2::ZERO, dir * RAPIER_CHARGE],
             (Move::Heavy, SwordKind::Lance) => [Vec2::ZERO, dir * LANCE_CHARGE],
-            (Move::Skill(id), _) => [Vec2::ZERO, dir * id.dash()],
+            (Move::Skill(id), _) => [dir * id.leap(), dir * id.dash()],
             (Move::Branch(branch), _) => branch.advance(dir),
             _ => [dir * ATTACK_ADVANCE, Vec2::ZERO],
         };
@@ -320,7 +320,8 @@ impl AttackState {
 
     /// Se o golpe leva o jogador por cima do que estiver no caminho.
     pub(crate) fn dashes(&self) -> bool {
-        self.phase() == Phase::Active && self.advance[1] != Vec2::ZERO
+        (self.phase() == Phase::Active && self.advance[1] != Vec2::ZERO)
+            || (self.mv == Move::Skill(SkillId::Machadada) && self.phase() == Phase::Windup)
     }
 
     /// Verdadeiro no primeiro passo do corte.
@@ -1229,6 +1230,15 @@ impl Player {
             SwordId::LuaPartida if first && mv == Move::Light(3) => self.soul.wax(),
             _ => {}
         }
+    }
+
+    /// Gasta uma parte da vida máxima sem matar, interromper ou contar como golpe levado.
+    pub(crate) fn spend_life(&mut self, part: f32) {
+        if !self.alive() || part <= 0.0 {
+            return;
+        }
+        let floor = self.hp.min(1.0);
+        self.hp = (self.hp - self.max_hp * part).max(floor);
     }
 
     /// Gasta vida para fortalecer o pesado. Devolve `false`, sem gastar, se isso a acabaria.
