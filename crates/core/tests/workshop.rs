@@ -358,6 +358,7 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
             let (item, r) = (reward.item, reward.rarity);
             assert!(restored.player.stock(item)[r as usize] > 0, "{item:?}");
             match item {
+                Item::Wear(..) => assert_eq!(item.realm(), place.realm()),
                 Item::Weapon(id) => {
                     assert_eq!(id.realm(), place.realm());
                     // Só a arma garantida do chefe pode ser a exclusiva.

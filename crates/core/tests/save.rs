@@ -299,7 +299,7 @@ fn impossible_pieces_are_refused() {
     assert_eq!(mythic.rarity, Rarity::Mythic);
     let kind = |i: usize| format!("kind: {:?},", mythic.affixes[i].kind);
     let effect = format!("effect: Some({:?}),", mythic.effect.unwrap());
-    assert!(AffixKind::ALL.len() > mythic.affixes.len() && Effect::ALL.len() == 6);
+    assert!(AffixKind::SWORD.len() > mythic.affixes.len() && Effect::of(mythic.item).len() == 6);
     // Só dentro da mítica, porque outra peça pode ter o mesmo status.
     let (before, inside) = text.split_at(text.find("rarity: Mythic").unwrap());
     let again = format!("{before}{}", inside.replacen(&kind(1), &kind(0), 1));

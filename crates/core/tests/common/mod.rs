@@ -133,7 +133,7 @@ pub fn prize(events: &[Event]) -> Vec<Blade> {
                 id,
                 rarity: t.rewards[0].rarity,
             }),
-            Item::Amulet(_) => None,
+            Item::Amulet(_) | Item::Wear(..) => None,
         },
         _ => None,
     });

@@ -153,6 +153,7 @@ fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[
         Rarity::Epic=>-TAU,Rarity::Legendary=>TAU,Rarity::Mythic=>-1.5*TAU,Rarity::Celestial=>2.0*TAU
     };
     let (sheet,id,corner,angle,scale)=match item{
+        Item::Wear(..)=>return,
         Item::Weapon(id)=>(Sheet::Swords,id as u32,(x-20.0,y-8.0),turn-PI*0.25,0.78),
         Item::Amulet(k)=>(Sheet::Loot,k as u32,(x-8.0,y-8.0),turn,1.25),
     };
@@ -165,6 +166,7 @@ fn show(sprites:&Sprites,item:Item,grade:Rarity,age:u32,x:f32,base:f32,bodies:&[
 
 fn label(session:&Session,item:Item,rarity:Rarity)->(&str,&'static str){
     match item {
+        Item::Wear(..)=>("Equipamento",hud::rarity_name(rarity)),
         Item::Weapon(id)=>(&session.world.data.sword(id).name,hud::blade_rarity(rarity)),
         Item::Amulet(k)=>(&session.world.data.loot.charm(k).name,hud::rarity_name(rarity)),
     }
@@ -213,6 +215,7 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         draw_rectangle(x,y,2.0,31.0,c);
         draw_rectangle(x,y+30.0,w*(1.0-r.age as f32/142.0),1.0,c);
         match r.item{
+            Item::Wear(..)=>{}
             Item::Weapon(id)=>hud::sword_icon(sprites,id as u32,x+16.0,y+15.0,0.86),
             Item::Amulet(k)=>hud::charm_icon(sprites,k,(x+16.0,y+15.0),1.42,WHITE),
         }
@@ -269,6 +272,7 @@ fn line(tone: Tone, text: impl Into<String>) -> Line {
 
 fn name_of(item: Item, data: &GameData) -> &str {
     match item {
+        Item::Wear(..) => "Equipamento",
         Item::Weapon(id) => &data.sword(id).name,
         Item::Amulet(kind) => &data.loot.charm(kind).name,
     }
@@ -277,6 +281,7 @@ fn name_of(item: Item, data: &GameData) -> &str {
 /// O que a ficha diz de uma peça, comparada com `against`.
 pub fn lines(gear: &Gear, against: Option<&Gear>, data: &GameData) -> Vec<Line> {
     let grade = match gear.item {
+        Item::Wear(..) => hud::rarity_name(gear.rarity),
         Item::Weapon(_) => hud::blade_rarity(gear.rarity),
         Item::Amulet(_) => hud::rarity_name(gear.rarity),
     };
@@ -285,6 +290,7 @@ pub fn lines(gear: &Gear, against: Option<&Gear>, data: &GameData) -> Vec<Line> 
         line(Tone::Grade, grade),
     ];
     match gear.item {
+        Item::Wear(..) => {}
         Item::Weapon(_) => weapon_lines(&mut all, gear, against, data),
         Item::Amulet(kind) => amulet_lines(&mut all, kind, gear.rarity, against, data),
     }
@@ -373,6 +379,7 @@ fn amulet_lines(
 /// amuleto, com o melhor daquele tipo.
 pub fn rival(player: &Player, gear: &Gear) -> Option<Gear> {
     match gear.item {
+        Item::Wear(..) => None,
         Item::Weapon(id) => {
             let held = player.equipped.contains(&Some(id));
             let sword = if held { Some(id) } else { player.sword() };
@@ -718,17 +725,18 @@ mod tests {
             let top = |kind| data.loot.affixes[kind as usize].tiers[4].1;
             kinds.iter().map(|&k| (k, top(k))).collect()
         };
-        let mine = wide(&AffixKind::ALL[..4]);
-        let theirs = wide(&AffixKind::ALL[3..]);
+        let mine = wide(&AffixKind::SWORD[..4]);
+        let theirs = wide(&AffixKind::SWORD[3..]);
         let mut all = Vec::new();
         for sword in SwordId::ALL {
             for rival in SwordId::ALL {
-                for effect in Effect::ALL {
+                for &effect in Effect::of(Item::Weapon(rival)) {
                     for rarity in [Rarity::Uncommon, Rarity::Celestial] {
                         let mut new = weapon(2, sword, rarity, &mine);
                         let mut old = weapon(1, rival, rarity, &theirs);
                         old.effect = Some(effect);
-                        for own in Effect::ALL.map(Some).into_iter().chain([None]) {
+                        let effects = Effect::of(new.item).iter().copied();
+                        for own in effects.map(Some).chain([None]) {
                             new.effect = own;
                             all.push((new.clone(), Some(old.clone())));
                         }

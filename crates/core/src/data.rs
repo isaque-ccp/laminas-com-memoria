@@ -4,7 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy::Enemy;
-use crate::gear::{AffixKind, Effect, MAX_AFFIX_VALUE};
+use crate::gear::{AffixKind, Effect, MAX_AFFIX_VALUE, Slot};
 use crate::lands::Realm;
 use crate::loot::{CharmKind, LootDef, Rarity};
 
@@ -463,7 +463,8 @@ impl GameData {
         let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;
         loot.charms = in_order(file, loot.charms, &CharmKind::ALL, |c| c.kind)?;
         loot.drops = in_order(file, loot.drops, &EnemyKind::ALL, |d| d.kind)?;
-        loot.affixes = in_order(file, loot.affixes, &AffixKind::ALL, |a| a.kind)?;
+        loot.affixes = in_order(file, loot.affixes, &AffixKind::SWORD, |a| a.kind)?;
+        loot.wear.affixes = in_order(file, loot.wear.affixes, &AffixKind::ALL, |a| a.kind)?;
         loot.effects = in_order(file, loot.effects, &Effect::ALL, |e| e.kind)?;
         check_rolls(file, &loot)?;
         let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
@@ -508,21 +509,43 @@ impl GameData {
 
 /// Recusa tabelas de status com que o sorteio falharia ou passaria do teto de um grau.
 fn check_rolls(file: &str, loot: &LootDef) -> Result<(), String> {
-    for affix in &loot.affixes {
-        if affix
-            .tiers
+    if loot
+        .wear
+        .names
+        .iter()
+        .flatten()
+        .any(|n| n.trim().is_empty())
+        || loot
+            .effects
             .iter()
-            .any(|&(low, high)| low == 0 || low > high)
+            .any(|e| e.name.trim().is_empty() || e.text.trim().is_empty())
+        || loot.affixes.iter().any(|a| a.name.trim().is_empty())
+        || loot.charms.iter().any(|c| c.name.trim().is_empty())
+    {
+        return Err(format!("{file}: nome ou descrição vazia"));
+    }
+    for slot in Slot::ALL {
+        if loot
+            .wear
+            .affixes
+            .iter()
+            .filter(|a| a.slots.contains(&slot))
+            .count()
+            < 4
         {
-            return Err(format!(
-                "{file}: {:?} tem faixa vazia ou invertida",
-                affix.kind
-            ));
+            return Err(format!("{file}: {slot:?} tem menos de quatro status"));
         }
-        if affix.tiers.iter().any(|&(_, high)| high > MAX_AFFIX_VALUE) {
+    }
+    let sword = loot.affixes.iter().map(|a| (a.kind, &a.tiers));
+    let wear = loot.wear.affixes.iter().map(|a| (a.kind, &a.tiers));
+    for (kind, tiers) in sword.chain(wear) {
+        if tiers.iter().any(|&(low, high)| low == 0 || low > high) {
+            return Err(format!("{file}: {:?} tem faixa vazia ou invertida", kind));
+        }
+        if tiers.iter().any(|&(_, high)| high > MAX_AFFIX_VALUE) {
             return Err(format!(
                 "{file}: {:?} tem faixa acima de {MAX_AFFIX_VALUE}",
-                affix.kind
+                kind
             ));
         }
     }

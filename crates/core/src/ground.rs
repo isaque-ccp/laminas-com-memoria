@@ -110,6 +110,7 @@ impl World {
             Prize::Blade(gear) => match gear.item {
                 Item::Weapon(id) => self.player.owned.contains(&id),
                 Item::Amulet(_) => true,
+                Item::Wear(..) => false,
             },
         }
     }

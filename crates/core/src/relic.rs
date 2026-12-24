@@ -71,7 +71,7 @@ impl Player {
             Effect::Harvest => self.relic.harvest > 0,
             Effect::LastThread => self.low_life(),
             Effect::Bastion => self.relic.bastion > 0,
-            Effect::GhostCut | Effect::Echo | Effect::Ruin => false,
+            _ => false,
         };
         lit.then_some(effect)
     }
@@ -215,7 +215,7 @@ impl World {
                     }
                 }
             }
-            Effect::LastThread | Effect::Bastion => {}
+            _ => {}
         }
     }
 

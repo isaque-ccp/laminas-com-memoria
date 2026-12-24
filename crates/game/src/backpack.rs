@@ -563,12 +563,12 @@ mod tests {
         let affix=|kind|Affix{kind,tier:5,value:MAX_AFFIX_VALUE};
         let name_of=|id:SwordId|font.width(&data.sword(id).name);
         let longest=SwordId::ALL.into_iter().max_by_key(|&id|name_of(id)).unwrap();
-        for effect in Effect::ALL {
+        for &effect in Effect::of(Item::Weapon(longest)) {
             let mut gear=Gear::plain(1,Item::Weapon(longest),Rarity::Celestial);
-            gear.affixes=AffixKind::ALL[..4].iter().map(|&k|affix(k)).collect();
+            gear.affixes=AffixKind::SWORD[..4].iter().map(|&k|affix(k)).collect();
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
-            other.affixes=AffixKind::ALL[3..].iter().map(|&k|affix(k)).collect();
+            other.affixes=AffixKind::SWORD[3..].iter().map(|&k|affix(k)).collect();
             let footer=["Única cópia  /  vale 1000 frag."];
             let card=Card{gear:&gear,against:Some(&other),new:false,footer:&footer,progress:None};
             let (rows,height)=layout(&card,&data,&font,SHEET);

@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::blades::Blade;
 use crate::data::SwordId;
-use crate::gear::{Gear, GearId};
+use crate::gear::{Family, Gear, GearId, Slot};
+use crate::lands::Realm;
 use crate::loot::{CharmKind, Rarity};
 use crate::player::Player;
 use crate::world::World;
@@ -14,6 +15,25 @@ use crate::world::World;
 pub enum Item {
     Weapon(SwordId),
     Amulet(CharmKind),
+    Wear(Slot, Family),
+}
+
+impl Item {
+    pub fn slot(self) -> Option<Slot> {
+        match self {
+            Self::Weapon(_) => None,
+            Self::Amulet(_) => Some(Slot::Amulet),
+            Self::Wear(slot, _) => Some(slot),
+        }
+    }
+
+    pub fn realm(self) -> Option<Realm> {
+        match self {
+            Self::Weapon(id) => id.realm(),
+            Self::Amulet(kind) => Some(kind.realm()),
+            Self::Wear(_, family) => family.realm(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +101,7 @@ impl Player {
     /// Quantas tem, por grau.
     pub fn stock(&self, item: Item) -> [u32; 7] {
         match item {
+            Item::Wear(..) => [0; 7],
             Item::Weapon(id) => Rarity::ALL.map(|r| self.copies(id, r)),
             Item::Amulet(kind) => self.bag.counts[kind as usize],
         }
@@ -89,6 +110,7 @@ impl Player {
     /// A peça que a Forja mostra e usa: a arma em uso, ou o melhor amuleto do tipo.
     pub fn current(&self, item: Item) -> Option<Piece> {
         match item {
+            Item::Wear(..) => None,
             Item::Weapon(id) => self.gear_of(id).map(|g| Piece::Gear(g.id)),
             Item::Amulet(kind) => self.bag.best(kind).map(|rarity| Piece::Charm {
                 kind,

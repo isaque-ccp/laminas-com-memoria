@@ -850,6 +850,7 @@ fn counts(font: &Font, stock: &[u32; 7], x: f32, y: f32, step: f32) {
 
 fn item_name(app: &App, item: Item) -> &str {
     match item {
+        Item::Wear(..) => "Equipamento",
         Item::Weapon(id) => &app.data.sword(id).name,
         Item::Amulet(k) => &app.data.loot.charm(k).name,
     }
@@ -858,6 +859,7 @@ fn item_name(app: &App, item: Item) -> &str {
 
 fn item_icon(sprites: &Sprites, item: Item, x: f32, y: f32) {
     match item {
+        Item::Wear(..) => {}
         Item::Weapon(id) => sword_icon(sprites, id as u32, x, y, 0.77),
         Item::Amulet(k) => charm_icon(sprites, k, (x, y), 1.36, WHITE),
     }
@@ -899,6 +901,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         draw_rectangle_lines(x+0.5,y+0.5,22.0,22.0,1.3,Color{a:0.8,..tint});
         draw_rectangle(x+4.0,y+21.0,15.0,1.5,c);
         match item{
+            Item::Wear(..)=>{}
             Item::Weapon(id)=>sword_icon(sprites,id as u32,x+11.0,y+11.0,0.64),
             Item::Amulet(k)=>charm_icon(sprites,k,(x+11.5,y+11.5),1.08,WHITE),
         }
@@ -1162,14 +1165,14 @@ mod tests {
         let max = (STATUS.w - 8.0) as u32;
         assert!(font.width(&note) <= max, "{note}");
         for id in SwordId::ALL {
-            for effect in Effect::ALL {
+            for &effect in Effect::of(Item::Weapon(id)) {
                 let mut gear = Gear::plain(1, Item::Weapon(id), Rarity::Celestial);
                 let affix = |&kind| Affix {
                     kind,
                     tier: 5,
                     value: MAX_AFFIX_VALUE,
                 };
-                gear.affixes = AffixKind::ALL[..4].iter().map(affix).collect();
+                gear.affixes = AffixKind::SWORD[..4].iter().map(affix).collect();
                 gear.effect = Some(effect);
                 let lines = [note.as_str()];
                 let card = Card {

@@ -643,6 +643,7 @@ impl Session {
                     Effect::Echo => FxKind::Spark,
                     Effect::Ruin => FxKind::Quake { radius: RUIN_REACH },
                     Effect::Harvest | Effect::LastThread | Effect::Bastion => FxKind::Ring,
+                    _ => return,
                 };
                 self.show(kind, pos);
             }

@@ -194,6 +194,7 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
             Effect::Echo => Sfx::Burst,
             Effect::Ruin => Sfx::Shatter,
             Effect::Harvest | Effect::LastThread | Effect::Bastion => Sfx::Ready,
+            _ => return None,
         },
         Event::Spat { .. }
         | Event::Breathed { .. }

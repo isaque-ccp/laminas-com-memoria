@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::{Blade, boss_index, rarity_of};
 use crate::data::SwordId;
 use crate::data::{EnemyKind, GameData};
-use crate::gear::{AffixDef, AffixKind, EffectDef, Gear};
+use crate::gear::{AffixDef, AffixKind, EffectDef, Gear, Slot};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
@@ -116,6 +116,20 @@ pub struct DropDef {
     pub blade: (f32, f32, f32),
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct WearAffixDef {
+    pub kind: AffixKind,
+    pub tiers: [(u32, u32); 5],
+    pub slots: Vec<Slot>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct WearDef {
+    pub powers: [[f32; 7]; 5],
+    pub names: [[String; 4]; 5],
+    pub affixes: Vec<WearAffixDef>,
+}
+
 /// As tabelas de `loot.ron`, na ordem dos tipos.
 #[derive(Clone, Debug, Deserialize)]
 pub struct LootDef {
@@ -126,6 +140,7 @@ pub struct LootDef {
     pub charms: Vec<CharmDef>,
     pub drops: Vec<DropDef>,
     pub affixes: Vec<AffixDef>,
+    pub wear: WearDef,
     /// Por grau, a chance em % de cada tier, do I ao V.
     pub odds: [[u32; 5]; 7],
     pub effects: Vec<EffectDef>,
@@ -367,6 +382,7 @@ impl World {
     /// Dá ao jogador uma peça do baú, sem anunciar: quem a mostra é a tela do baú.
     pub(crate) fn grant(&mut self, item: Item, rarity: Rarity, lucky: bool) -> Reward {
         let (piece, first) = match item {
+            Item::Wear(..) => (Piece::Gear(u32::MAX), false),
             Item::Weapon(id) => {
                 let first = self.receive_blade(Blade { id, rarity });
                 let gear = self.player.gear.last().expect("a peça acabou de chegar");

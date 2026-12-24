@@ -150,6 +150,7 @@ impl World {
                     gear: number,
                 });
             }
+            Item::Wear(..) => {}
             // Os amuletos ainda são contadores por grau.
             Item::Amulet(kind) => {
                 let rarity = gear.rarity;

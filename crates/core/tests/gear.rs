@@ -88,7 +88,7 @@ fn only_mythic_and_celestial_reach_tier_five_or_have_effects() {
         }
         if high {
             assert_eq!(seen, [true; 6], "{rarity:?}");
-            assert_eq!(Effect::ALL.len(), 6);
+            assert_eq!(Effect::of(item()).len(), 6);
         }
     }
 }

@@ -4,9 +4,61 @@ use serde::{Deserialize, Serialize};
 
 use crate::blades::EDGE;
 use crate::data::{GameData, SwordId};
+use crate::lands::Realm;
 use crate::loot::{LootDef, Rarity};
 use crate::math::Rng;
 use crate::workshop::Item;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Slot {
+    Helm,
+    Glove,
+    Belt,
+    Boot,
+    Ring,
+    Amulet,
+}
+
+impl Slot {
+    pub const ALL: [Self; 6] = [
+        Self::Helm,
+        Self::Glove,
+        Self::Belt,
+        Self::Boot,
+        Self::Ring,
+        Self::Amulet,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Family {
+    Wanderer,
+    Forge,
+    Blood,
+    Venom,
+}
+
+impl Family {
+    pub const ALL: [Self; 4] = [Self::Wanderer, Self::Forge, Self::Blood, Self::Venom];
+
+    pub fn realm(self) -> Option<Realm> {
+        match self {
+            Self::Wanderer => None,
+            Self::Forge => Some(Realm::Forge),
+            Self::Blood => Some(Realm::Blood),
+            Self::Venom => Some(Realm::Venom),
+        }
+    }
+
+    pub fn of(realm: Option<Realm>) -> Self {
+        match realm {
+            None => Self::Wanderer,
+            Some(Realm::Forge) => Self::Forge,
+            Some(Realm::Blood) => Self::Blood,
+            Some(Realm::Venom) => Self::Venom,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AffixKind {
@@ -24,10 +76,14 @@ pub enum AffixKind {
     Thirst,
     /// Leveza: a esquiva gasta menos fôlego.
     Light,
+    Life,
+    Breath,
+    Mend,
+    Luck,
 }
 
 impl AffixKind {
-    pub const ALL: [AffixKind; 7] = [
+    pub const SWORD: [AffixKind; 7] = [
         AffixKind::Edge,
         AffixKind::Keen,
         AffixKind::Weight,
@@ -35,6 +91,19 @@ impl AffixKind {
         AffixKind::Guard,
         AffixKind::Thirst,
         AffixKind::Light,
+    ];
+    pub const ALL: [Self; 11] = [
+        Self::Edge,
+        Self::Keen,
+        Self::Weight,
+        Self::Rhythm,
+        Self::Guard,
+        Self::Thirst,
+        Self::Light,
+        Self::Life,
+        Self::Breath,
+        Self::Mend,
+        Self::Luck,
     ];
 }
 
@@ -55,17 +124,38 @@ pub enum Effect {
     Harvest,
     LastThread,
     Bastion,
+    RedDrop,
+    SharpSwap,
+    SteelBreath,
+    SecondChance,
+    LiveStep,
+    ThickHide,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 6] = [
+    pub const ALL: [Effect; 12] = [
         Effect::GhostCut,
         Effect::Echo,
         Effect::Ruin,
         Effect::Harvest,
         Effect::LastThread,
         Effect::Bastion,
+        Self::RedDrop,
+        Self::SharpSwap,
+        Self::SteelBreath,
+        Self::SecondChance,
+        Self::LiveStep,
+        Self::ThickHide,
     ];
+
+    pub fn of(item: Item) -> &'static [Effect] {
+        match item {
+            Item::Weapon(_) => &Self::ALL[..6],
+            Item::Wear(Slot::Ring, _) => &Self::ALL[6..9],
+            Item::Amulet(_) => &Self::ALL[9..],
+            Item::Wear(..) => &[],
+        }
+    }
 }
 
 /// As faixas de um status, do tier I ao V.
@@ -140,23 +230,38 @@ impl Gear {
         true
     }
 
+    pub fn power(&self, loot: &LootDef) -> f32 {
+        let grade = self.rarity as usize;
+        match self.item {
+            Item::Weapon(_) | Item::Wear(Slot::Amulet, _) => 0.0,
+            Item::Wear(slot, _) => loot.wear.powers[slot as usize][grade],
+            Item::Amulet(kind) => loot.charm(kind).powers[grade],
+        }
+    }
+
     /// Dá à peça o que o grau dela pede e ela ainda não tem.
     fn complete(&mut self, loot: &LootDef, rng: &mut Rng) {
         while self.affixes.len() < self.rarity.affixes() {
             let free: Vec<_> = AffixKind::ALL
                 .into_iter()
+                .filter(|&kind| match self.item.slot() {
+                    None => AffixKind::SWORD.contains(&kind),
+                    Some(slot) => loot.wear.affixes[kind as usize].slots.contains(&slot),
+                })
                 .filter(|&kind| self.affixes.iter().all(|a| a.kind != kind))
                 .collect();
             let kind = free[rng.below(free.len())];
             let tier = draw_tier(&loot.odds[self.rarity as usize], rng);
-            self.affixes.push(draw_value(kind, tier, loot, rng));
+            self.affixes
+                .push(draw_value(self.item, kind, tier, loot, rng));
         }
-        if self.rarity >= Rarity::Mythic && self.effect.is_none() {
-            self.effect = Some(Effect::ALL[rng.below(Effect::ALL.len())]);
+        let effects = Effect::of(self.item);
+        if self.rarity >= Rarity::Mythic && self.effect.is_none() && !effects.is_empty() {
+            self.effect = Some(effects[rng.below(effects.len())]);
         }
         if self.rarity == Rarity::Celestial && self.affixes.iter().all(|a| a.tier < 5) {
             let at = rng.below(self.affixes.len());
-            self.affixes[at] = draw_value(self.affixes[at].kind, 5, loot, rng);
+            self.affixes[at] = draw_value(self.item, self.affixes[at].kind, 5, loot, rng);
         }
     }
 
@@ -169,7 +274,7 @@ impl Gear {
     pub fn sword(&self) -> Option<SwordId> {
         match self.item {
             Item::Weapon(id) => Some(id),
-            Item::Amulet(_) => None,
+            Item::Amulet(_) | Item::Wear(..) => None,
         }
     }
 
@@ -197,8 +302,12 @@ fn draw_tier(odds: &[u32; 5], rng: &mut Rng) -> u8 {
     tier
 }
 
-fn draw_value(kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
-    let (low, high) = loot.affixes[kind as usize].tiers[tier as usize - 1];
+fn draw_value(item: Item, kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
+    let tiers = match item.slot() {
+        None => &loot.affixes[kind as usize].tiers,
+        Some(_) => &loot.wear.affixes[kind as usize].tiers,
+    };
+    let (low, high) = tiers[tier as usize - 1];
     let value = low + rng.below((high - low + 1) as usize) as u32;
     Affix { kind, tier, value }
 }

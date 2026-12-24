@@ -123,7 +123,7 @@ mod tests {
         for gear in world.player.gear() {
             let foot = footer(&world.player, gear, 1999, 2000);
             assert!(font.width(&foot) <= max, "{foot}");
-            for effect in Effect::ALL {
+            for &effect in Effect::of(gear.item) {
                 let mut gear: Gear = gear.clone();
                 gear.effect = Some(effect);
                 let lines = [foot.as_str()];

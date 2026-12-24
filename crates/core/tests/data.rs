@@ -136,3 +136,29 @@ fn loot_tables_that_break_the_ceiling_are_refused() {
     let missing = LOOT.replace("kind: Light,", "kind: Edge,");
     assert!(parse(&missing).is_err(), "tipo faltando ou repetido");
 }
+
+#[test]
+fn broken_wear_tables_are_refused() {
+    let parse = |loot: &str| GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot);
+    assert!(parse(LOOT).is_ok());
+    for (from, to) in [
+        ("Chapéu de Palha", "  "),
+        ("(11, 14)", "(15, 14)"),
+        ("(11, 14)", "(0, 14)"),
+        ("(11, 14)", "(11, 101)"),
+        ("(8, 12, 17, 23, 30, 38, 46)", "(8, 12, 17, 23, 30, 38)"),
+        ("Gota Rubra", ""),
+    ] {
+        let broken = LOOT.replace(from, to);
+        assert_ne!(broken, LOOT, "{from}");
+        assert!(parse(&broken).is_err(), "{to}");
+    }
+    let missing = LOOT
+        .lines()
+        .filter(|line| !line.contains("kind: Luck, tiers:"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(parse(&missing).is_err());
+    let sparse = LOOT.replace("[Glove, Ring]", "[Glove]");
+    assert!(parse(&sparse).is_err());
+}

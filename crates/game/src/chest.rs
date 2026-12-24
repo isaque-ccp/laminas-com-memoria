@@ -92,6 +92,7 @@ fn gear_of(player: &Player, reward: &Reward) -> Gear {
 fn against(player: &Player, gear: &Gear, t: &Treasure) -> Option<Gear> {
     let given = |id| t.rewards.iter().any(|r| r.piece == Piece::Gear(id));
     match gear.item {
+        Item::Wear(..) => None,
         Item::Weapon(_) => {
             let hands = std::iter::once(player.sword()).chain(player.equipped);
             let held = hands.flatten().filter_map(|id| player.gear_of(id).cloned());
@@ -163,6 +164,7 @@ pub fn sample(world: &mut World) -> Treasure {
     ];
     let rewards = pieces.map(|(item, rarity)| {
         let (piece, first) = match item {
+            Item::Wear(..) => (Piece::Gear(u32::MAX), false),
             Item::Weapon(id) => {
                 let first = !world.player.owned.contains(&id);
                 let mut events = Vec::new();
@@ -202,6 +204,7 @@ pub fn sample(world: &mut World) -> Treasure {
 
 fn icon(sprites: &Sprites, item: Item, x: f32, y: f32) {
     match item {
+        Item::Wear(..) => {}
         Item::Weapon(id) => hud::sword_icon(sprites, id as u32, x, y, 0.62),
         Item::Amulet(kind) => hud::charm_icon(sprites, kind, (x, y), 1.2, WHITE),
     }
