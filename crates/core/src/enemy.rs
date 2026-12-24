@@ -712,6 +712,7 @@ impl Enemy {
                     self.hit_by.clear();
                     self.stitches = 0;
                     self.bleed = None;
+                    self.marks = Default::default();
                     self.state = EnemyState::Idle;
                 } else {
                     self.dir = home.normalized();

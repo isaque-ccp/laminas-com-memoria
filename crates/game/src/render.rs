@@ -622,12 +622,11 @@ impl Canvas {
             serpent::hole(fx.pos, (left * 4.0).min(1.0), &self.sprites);
         }
         self.summoning(session);
+        if let Some(mark) = world.fuse_mark() {
+            aura::pavio(&mark, world.fuse_left(), session.clock);
+        }
         self.warnings(session);
         aura::ground(&world.player, session.clock);
-        if let Some(mark) = world.fuse_mark() {
-            let radius = aura::area_radius(mark.skill);
-            aura::pavio(mark.pos, radius, world.fuse_left(), session.clock, mark.effect);
-        }
         let struck = |e: &Enemy| e.kind == EnemyKind::Murasaki && session.flash.contains_key(&e.id);
         serpent::body(world, world.enemies.iter().any(struck), session.clock);
         if let Some(farewell) = &session.farewell {
@@ -830,6 +829,12 @@ impl Canvas {
             let grown = 1.0 - thorn.wait as f32 / thorn.warned.max(1) as f32;
             let color = aura::burst_color(thorn.kind);
             aura::danger_ring(thorn.pos, thorn.radius, grown, color);
+        }
+        // Os avisos de Murasaki voltam por cima só quando um golpe do jogador pode tapá-los.
+        let casting = matches!(&world.player.action, Action::Attack(a) if matches!(a.mv, Move::Skill(_)));
+        let blast = |fx: &Fx| matches!(fx.kind, FxKind::Blast { .. } | FxKind::Quake { .. });
+        if casting || !world.waves.is_empty() || session.fx.iter().any(blast) {
+            serpent::warnings(world, session.clock);
         }
         let Some(boss) = &world.boss else { return };
         let Some(body) = world.enemies.iter().find(|e| e.kind == boss.kind) else {

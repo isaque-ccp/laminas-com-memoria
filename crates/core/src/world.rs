@@ -930,7 +930,6 @@ impl World {
             && blow.mods.form() == Some(ModId::Pavio)
         {
             if attack.just_opened() {
-                let blow = blow.sharpened(&self.player).braced(&self.player);
                 self.arm_fuse(skill, attack, blow, events);
             }
             return;
@@ -1013,14 +1012,12 @@ impl World {
                         let rest = enemy.marks.burst_venom();
                         let doses = enemy.drain_doses();
                         let shown = doses.max(u8::from(rest > 0));
-                        let pos = touch.at;
-                        events.push(Event::VenomBurst { pos, doses: shown });
-                        wound(
-                            enemy,
-                            (burst * i32::from(doses) + rest, sword.id),
-                            Echo::Venom,
-                            events,
-                        );
+                        if shown > 0 {
+                            let pos = touch.at;
+                            events.push(Event::VenomBurst { pos, doses: shown });
+                            let all = (burst * i32::from(doses) + rest, sword.id);
+                            wound(enemy, all, Echo::Venom, events);
+                        }
                     }
                     _ => enemy.dose(1, pulse(DOSE_POWER), sword.id),
                 }

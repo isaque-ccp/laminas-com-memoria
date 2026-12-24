@@ -8,11 +8,11 @@ use laminas_core::enemy::{Enemy, EnemyState, MAX_DOSES};
 use laminas_core::field::Rampart;
 use laminas_core::lands::Realm;
 use laminas_core::math::{Vec2 as Pos, ticks};
-use laminas_core::modifier::ModId;
+use laminas_core::modifier::{FuseMark, ModId};
 use laminas_core::player::{Action, Player};
 use laminas_core::soul::{FULL_MOON, charge_level};
 use laminas_core::skill::{
-    BADALADA_RADIUS, DESAFIO_PULL_RADIUS, DESAFIO_RADIUS, DESAFIO_SPOT, MACHADADA_RADIUS, RODA_RADIUS, SkillId,
+    BADALADA_COS, BADALADA_RADIUS, DESAFIO_COS, DESAFIO_PULL_RADIUS, DESAFIO_RADIUS, DESAFIO_SPOT, MACHADADA_RADIUS, RODA_RADIUS, SkillId,
     TIDE_DEPTH, TIDE_HALF};
 use laminas_core::world::World;
 use macroquad::prelude::*;
@@ -423,29 +423,61 @@ pub fn lamina_rubra(at: Pos, dir: Pos, radius: f32, time: f32, effect: Option<Mo
 
 /// O Pavio armado no chão: o contorno é a área que vai sair, e o anel de fogo encolhe com o tempo.
 /// `left` vai de 1, ao armar, a 0.
-pub fn pavio(at: Pos, radius: f32, left: f32, clock: u32, effect: Option<ModId>) {
-    let center = vec2(at.x, at.y);
+pub fn pavio(mark: &FuseMark, left: f32, clock: u32) {
+    let FuseMark {
+        pos: at,
+        dir,
+        skill,
+        effect,
+    } = *mark;
+    let (center, radius) = (vec2(at.x, at.y), area_radius(skill));
     let color = tinted(Color::new(1.0, 0.78, 0.26, 1.0), effect);
     let urgent = left < 0.28 && (clock / 4).is_multiple_of(2);
     let line = if urgent { WHITE } else { color };
-    draw_ellipse(center.x, center.y, radius, radius * 0.84, 0.0, faded(NIGHT, 0.16));
-    draw_ellipse(center.x, center.y, radius, radius * 0.84, 0.0, faded(color, 0.10));
-    let turn = clock as f32 * 0.012;
-    for i in 0..12 {
-        let from = turn + i as f32 * TAU / 12.0;
-        let dash = (from, from + TAU / 12.0 * 0.62);
-        draw_arc_ribbon(center, radius, dash.0, dash.1, 4, 4.0, faded(NIGHT, 0.75));
-        draw_arc_ribbon(center, radius, dash.0, dash.1, 4, 2.2, line);
+    // A forma é a do golpe de verdade: a volta toda, meia volta ou só o cone à frente.
+    let half = match skill {
+        SkillId::Badalada => BADALADA_COS.acos(),
+        SkillId::Desafio => DESAFIO_COS.acos(),
+        _ => PI,
+    };
+    let aim = dir.y.atan2(dir.x);
+    let point = |a: f32, far: f32| center + Vec2::from_angle(a) * far;
+    let angle = |i: usize| aim - half + 2.0 * half * i as f32 / 24.0;
+    for i in 0..24 {
+        let (a, b) = (point(angle(i), radius), point(angle(i + 1), radius));
+        draw_triangle(center, a, b, faded(NIGHT, 0.16));
+        draw_triangle(center, a, b, faded(color, 0.10));
+    }
+    let stroke = |a: Vec2, b: Vec2| {
+        draw_line(a.x, a.y, b.x, b.y, 3.6, faded(NIGHT, 0.7));
+        draw_line(a.x, a.y, b.x, b.y, 1.8, line);
+    };
+    for i in (0..24).filter(|i| i % 3 != 2) {
+        stroke(point(angle(i), radius), point(angle(i + 1), radius));
+    }
+    if half < PI {
+        for side in [aim - half, aim + half] {
+            stroke(point(side, 5.0), point(side, radius));
+        }
+    }
+    if skill == SkillId::Desafio {
+        // Até onde ele puxa, bem de leve.
+        draw_circle_lines(center.x, center.y, DESAFIO_PULL_RADIUS, 1.0, faded(color, 0.35));
     }
     let inner = radius * left.clamp(0.0, 1.0);
     if inner > 3.0 {
-        draw_ellipse_lines(center.x, center.y, inner, inner * 0.84, 0.0, 2.6, faded(NIGHT, 0.5));
-        draw_ellipse_lines(center.x, center.y, inner, inner * 0.84, 0.0, 1.2, faded(color, 0.9));
-        let spark = center + Vec2::from_angle(clock as f32 * 0.14) * vec2(inner, inner * 0.84);
+        for i in 0..24 {
+            let (a, b) = (point(angle(i), inner), point(angle(i + 1), inner));
+            draw_line(a.x, a.y, b.x, b.y, 2.6, faded(NIGHT, 0.5));
+            draw_line(a.x, a.y, b.x, b.y, 1.2, faded(color, 0.9));
+        }
+        // A centelha corre pelo que falta queimar.
+        let spark = point(aim + half * (clock as f32 * 0.07).sin(), inner);
         draw_circle(spark.x, spark.y, 3.0, faded(ORANGE, 0.9));
         draw_circle(spark.x, spark.y, 1.5, WHITE);
     }
-    mod_accents(center, inner.max(8.0), clock as f32 / 60.0, effect, 0.8);
+    let middle = if half < PI { point(aim, radius * 0.5) } else { center };
+    mod_accents(middle, (inner * 0.6).max(8.0), clock as f32 / 60.0, effect, 0.8);
 }
 
 /// Contorno puro de `trick_mark`, desenhado por cima dos efeitos do jogador para o aviso nunca sumir.

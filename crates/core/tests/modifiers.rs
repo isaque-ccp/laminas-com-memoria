@@ -455,6 +455,30 @@ fn a_new_fuse_replaces_one_due_on_the_same_step() {
 }
 
 #[test]
+fn a_pavio_uses_the_edge_of_a_dodge_only_when_it_fires() {
+    let total = |focus: u32| {
+        let mut w = with_modifier(Roda, Pavio);
+        w.player.focus = focus;
+        dummy(&mut w, vec2(16., 0.));
+        let mut events = tap(&mut w, SKILL, 30);
+        events.extend(tap(&mut w, LIGHT, 200));
+        hits(&events)
+    };
+    let (plain, sharp) = (total(0), total(200));
+    // O golpe leve gastou o fio; a marca sai com a força de sempre.
+    assert!(sharp[0] > plain[0]);
+    assert_eq!(sharp[1], plain[1]);
+}
+
+#[test]
+fn a_return_from_a_close_wall_still_cuts() {
+    let mut w = with_modifier(Risco, Retorno);
+    w.player.pos = vec2(290., 88.);
+    dummy(&mut w, vec2(8., 0.));
+    assert_eq!(hits(&tap(&mut w, SKILL, 60)).len(), 2);
+}
+
+#[test]
 fn an_armed_area_acts_from_its_mark() {
     // Desafio puxa para a marca, a Machadada cai nela, e a Badalada abala o que estiver à frente dela.
     for (skill, foe) in [(Desafio, vec2(60., 0.)), (Machadada, vec2(44., 20.)), (Badalada, vec2(30., 0.))] {

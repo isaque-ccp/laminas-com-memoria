@@ -219,7 +219,7 @@ impl Marks {
                 out.push(((amount as i32, wound.sword), echo));
             }
         }
-        self.wounds.retain(|w| w.pulses > 0);
+        self.wounds.retain(|w| w.pulses > 0 && w.left >= 0.5);
         out
     }
 }
@@ -320,6 +320,8 @@ impl World {
         let mark = fuse.mark;
         events.push(Event::FuseFired(mark));
         self.open_area(mark.skill, mark.pos, mark.dir, events);
-        self.melee(fuse.attack, mark.pos, fuse.blow, events);
+        // O fio da esquiva e o Bastião valem só quando a marca sai, como em um disparo que acerta.
+        let blow = fuse.blow.sharpened(&self.player).braced(&self.player);
+        self.melee(fuse.attack, mark.pos, blow, events);
     }
 }

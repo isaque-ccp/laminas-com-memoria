@@ -574,6 +574,7 @@ impl App {
                         let at = ModId::ALL.iter().position(|&m| Some(m) == first);
                         book.panel = Panel::Mods(at.unwrap_or(0));
                     }
+                    None if slot >= world.player.open_slots() => {}
                     None => book.note = FILL_FIRST,
                 },
                 Back => return false,

@@ -10,7 +10,7 @@ use laminas_core::math::vec2;
 use laminas_core::modifier::ModId;
 use laminas_core::player::Player;
 use laminas_core::progress::Stat;
-use laminas_core::save::{from_text, to_text};
+use laminas_core::save::{to_text, training_from_text};
 use laminas_core::skill::SkillId;
 use laminas_core::world::World;
 
@@ -577,7 +577,9 @@ impl App {
         // Quem não tem jogo salvo treina com a skill da espada do chefe.
         if world.player.loadout.slots[0].is_none() {
             let skill = SkillId::taught_by(sword);
-            world.player.loadout.taught.push(skill);
+            if !world.player.knows(skill) {
+                world.player.loadout.taught.push(skill);
+            }
             world.player.put_skill(0, Some(skill));
         }
         world.flags.bragar = boss != EnemyKind::Bragar;
@@ -605,7 +607,7 @@ impl App {
         let Some(text) = &self.training else {
             return Ok(());
         };
-        let mut world = from_text(text, self.data.clone(), self.lands.clone())
+        let mut world = training_from_text(text, self.data.clone(), self.lands.clone())
             .map_err(|e| format!("treino: {e}"))?;
         world.enemies.retain(|e| e.kind.boss());
         let thrones = [
@@ -1525,6 +1527,26 @@ mod tests {
         app.go(Screen::Title);
         app.act(MenuAction::Confirm);
         assert!(!app.session.as_ref().unwrap().world.flags.bragar);
+    }
+
+    #[test]
+    fn training_keeps_a_build_won_from_the_same_boss() {
+        let dir = folder("treino-build");
+        let mut app = open(&dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        world.flags.bragar = true;
+        world.player.workshop.fragments = 60;
+        assert!(world.learn(SkillId::Risco));
+        world.player.loadout.mods = vec![ModId::Leque, ModId::Brasa];
+        assert!(world.player.put_skill(0, Some(SkillId::Risco)));
+        assert!(world.fit(0, ModId::Leque) && world.fit(0, ModId::Brasa));
+        let mine = world.player.loadout.clone();
+        assert!(app.save());
+
+        let mut app = open(&dir);
+        app.train(EnemyKind::Bragar).unwrap();
+        assert_eq!(app.session.as_ref().unwrap().world.player.loadout, mine);
     }
 
     #[test]

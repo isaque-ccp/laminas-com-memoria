@@ -189,7 +189,8 @@ impl PadChord {
         if !held.north {
             self.swallow_y = false;
         }
-        if held.north && !held.lt && !self.swallow_y {
+        // LT não solta um pesado que já estava carregando.
+        if held.north && !self.swallow_y {
             input.heavy = true;
         }
         self.lt = held.lt;
@@ -579,6 +580,20 @@ mod tests {
             },
         );
         assert!(lt_defense.dodge && lt_defense.guard);
+    }
+
+    #[test]
+    fn lt_does_not_release_a_charging_heavy() {
+        let mut chord = PadChord::default();
+        let north = PadHeld {
+            north: true,
+            ..PadHeld::default()
+        };
+        assert!(chord.step(&[PadEvent::Pressed(Button::North)], north).heavy);
+        let both = PadHeld { lt: true, ..north };
+        let input = chord.step(&[PadEvent::Pressed(Button::LeftTrigger2)], both);
+        assert!(input.heavy && input.skills == [false; 3]);
+        assert!(!chord.step(&[], PadHeld { lt: true, ..PadHeld::default() }).heavy);
     }
 
     #[test]

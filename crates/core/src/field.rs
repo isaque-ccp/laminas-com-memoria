@@ -265,7 +265,9 @@ impl World {
                         && (wave.kind != WaveKind::Tide || self.map.clear(wave.pos, at))
                 });
                 let free = !enemy.airborne() && !wave.hit.contains(&enemy.id) && wave.rest == 0;
-                if let Some(touch) = touch.filter(|_| free && wave.left > 0.0) {
+                // O último passo ainda corta; só a serpente some na última mordida.
+                let alive = wave.kind != WaveKind::Serpent || wave.left > 0.0;
+                if let Some(touch) = touch.filter(|_| free && alive) {
                     let blow = wave.blow.sharpened(&player).braced(&player);
                     if wave.kind == WaveKind::Serpent {
                         (wave.bites, wave.rest) = (wave.bites + 1, SERPENT_REST);

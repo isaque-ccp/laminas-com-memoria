@@ -176,6 +176,25 @@ pub fn to_text(world: &World) -> String {
 
 /// Recria a partida, com o jogador na última fogueira.
 pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<World, SaveError> {
+    open(text, data, lands, true)
+}
+
+/// Uma partida de treino, em que um chefe já vencido volta a estar de pé. A build do jogador fica como
+/// está, mesmo que dependa daquela vitória.
+pub fn training_from_text(
+    text: &str,
+    data: GameData,
+    lands: impl Into<Lands>,
+) -> Result<World, SaveError> {
+    open(text, data, lands, false)
+}
+
+fn open(
+    text: &str,
+    data: GameData,
+    lands: impl Into<Lands>,
+    strict: bool,
+) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
     if !matches!(version, 5 | SAVE_VERSION) {
         return Err(SaveError::Version(version));
@@ -224,7 +243,7 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
         file.loadout
             .ok_or_else(|| SaveError::Unreadable("faltam as skills".into()))?
     };
-    if !p.valid_loadout(&world.flags) {
+    if strict && !p.valid_loadout(&world.flags) {
         return Err(SaveError::Unreadable("skill ou encaixe impossível".into()));
     }
     p.worn = file.worn;
