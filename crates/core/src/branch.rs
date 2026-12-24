@@ -6,6 +6,8 @@ use crate::math::Vec2;
 
 /// De quantos em quantos passos sai cada estocada da Trinca.
 const STAB_EVERY: u32 = 3;
+/// Até onde vai a onda do cajado, a partir de quem a solta.
+pub const NOVA_RADIUS: f32 = 40.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Branch {
@@ -25,6 +27,14 @@ pub enum Branch {
     Sweep,
     /// Lança: uma corrida que atravessa tudo na linha.
     Skewer,
+    /// Arco: um chute que afasta.
+    Kick,
+    /// Arco: três flechas em leque.
+    Fan,
+    /// Cajado: um orbe que fica parado, girando.
+    Orbit,
+    /// Cajado: uma onda em volta.
+    Nova,
 }
 
 impl Branch {
@@ -39,7 +49,11 @@ impl Branch {
             (SwordKind::Rapier, 2) => Branch::Triple,
             (SwordKind::Lance, 1) => Branch::Sweep,
             (SwordKind::Lance, 2) => Branch::Skewer,
-            // Os golpes mais parecidos de hoje, até a tarefa 3. Arco e cajado dão o pesado comum até a 4.
+            (SwordKind::Bow, 1) => Branch::Kick,
+            (SwordKind::Bow, 2) => Branch::Fan,
+            (SwordKind::Staff, 1) => Branch::Orbit,
+            (SwordKind::Staff, 2) => Branch::Nova,
+            // Os golpes mais parecidos de hoje, até a tarefa 3.
             (SwordKind::Daggers, 1) => Branch::Leap,
             (SwordKind::Daggers, 2) => Branch::Spin,
             (SwordKind::Pole, 1) => Branch::Leap,
@@ -60,6 +74,12 @@ impl Branch {
             Branch::Triple => 0.8,
             Branch::Sweep => 1.4,
             Branch::Skewer => 1.9,
+            Branch::Kick => 1.2,
+            // Um alvo só leva uma das três.
+            Branch::Fan => 1.6,
+            // De cada vez que o orbe parado acerta.
+            Branch::Orbit => 0.5,
+            Branch::Nova => 1.6,
         }
     }
 
@@ -70,6 +90,10 @@ impl Branch {
             Branch::Triple => 3.0,
             Branch::Shoulder | Branch::Leap => 14.0,
             Branch::Spin | Branch::Retreat | Branch::Skewer => 10.0,
+            Branch::Kick => 30.0,
+            Branch::Fan => 6.0,
+            Branch::Orbit => 2.0,
+            Branch::Nova => 20.0,
         }
     }
 
@@ -78,6 +102,7 @@ impl Branch {
         match self {
             Branch::Shoulder => 2.5,
             Branch::Triple => 1.0,
+            Branch::Orbit => 0.5,
             _ => 2.0,
         }
     }
@@ -85,10 +110,10 @@ impl Branch {
     /// Duração, em vezes a do golpe leve.
     pub(crate) fn time(self) -> f32 {
         match self {
-            Branch::Draw => 1.0,
+            Branch::Draw | Branch::Kick => 1.0,
             Branch::Shoulder => 0.8,
-            Branch::Sweep => 1.2,
-            Branch::Spin | Branch::Leap | Branch::Retreat | Branch::Skewer => 1.5,
+            Branch::Sweep | Branch::Fan | Branch::Orbit => 1.2,
+            Branch::Spin | Branch::Leap | Branch::Retreat | Branch::Skewer | Branch::Nova => 1.5,
             Branch::Triple => 2.0,
         }
     }
@@ -101,6 +126,8 @@ impl Branch {
             Branch::Leap => [dir * 30.0, Vec2::ZERO],
             Branch::Retreat => [Vec2::ZERO, dir * -26.0],
             Branch::Skewer => [Vec2::ZERO, dir * 40.0],
+            Branch::Kick => [dir * 6.0, Vec2::ZERO],
+            Branch::Fan | Branch::Orbit | Branch::Nova => [Vec2::ZERO; 2],
         }
     }
 
@@ -129,6 +156,16 @@ impl Branch {
                 cos: -0.3,
             },
             Branch::Skewer => Shape::Thrust { reach },
+            Branch::Kick => Shape::Arc {
+                reach: reach + 4.0,
+                cos: 0.3,
+            },
+            Branch::Nova => Shape::Arc {
+                reach: NOVA_RADIUS,
+                cos: -1.1,
+            },
+            // Saem como disparos: não cortam de perto.
+            Branch::Fan | Branch::Orbit => Shape::Thrust { reach: 0.0 },
         }
     }
 

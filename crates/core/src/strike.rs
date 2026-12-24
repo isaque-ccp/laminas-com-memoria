@@ -27,6 +27,8 @@ pub(crate) struct Blow {
     pub heavy: bool,
     pub light: bool,
     pub skill: bool,
+    /// Flecha ou orbe de arma: qualquer escudo erguido segura, seja o golpe leve ou pesado.
+    pub shot: bool,
     pub mods: crate::modifier::Modifiers,
     /// O ataque de onde este golpe veio. Sem número, o Bastião não vale nele.
     pub stamp: Option<u32>,
@@ -85,6 +87,7 @@ impl Blow {
             heavy: false,
             light: false,
             skill: true,
+            shot: false,
             push,
             dir,
             ..self.clone()
@@ -127,6 +130,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
         skill: matches!(attack.mv, Move::Skill(_)),
+        shot: false,
         mods: attack.cast.mods.clone(),
         stamp: attack.stamp,
         push: attack.push(),
@@ -198,7 +202,7 @@ pub(crate) fn strike(
         return None;
     }
     enemy.alert();
-    let held = blow.light || (def.shielded && !blow.skill);
+    let held = blow.light || blow.shot || (def.shielded && !blow.skill);
     if held && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
         events.push(Event::EnemyBlocked { pos: enemy.pos });
         // Um escudo de ferro segura até o pesado, mas não a força dele.

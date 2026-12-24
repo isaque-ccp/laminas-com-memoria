@@ -406,6 +406,12 @@ impl Map {
         self.index(x, y).map_or(Tile::Tree, |i| self.tiles[i])
     }
 
+    /// Se uma flecha ou um orbe para neste ponto. Por cima da água funda eles passam.
+    pub(crate) fn stops_shots(&self, p: Vec2) -> bool {
+        let (x, y) = tile_of(p);
+        self.solid(x, y) && self.tile(x, y) != Tile::Water
+    }
+
     /// Se há água rasa e verde neste ponto.
     pub fn shallow_at(&self, p: Vec2) -> bool {
         let (x, y) = tile_of(p);

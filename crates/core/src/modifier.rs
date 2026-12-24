@@ -319,9 +319,11 @@ impl World {
 
     pub(crate) fn tick_fuse(&mut self, events: &mut Vec<Event>) {
         let Some(fuse) = &self.fuse else { return };
-        // O golpe enfileirado nasce no passo zero, o solto da carga já nasce no primeiro.
+        // O golpe enfileirado nasce no passo zero, o solto da carga já nasce no primeiro, e a flecha e o
+        // orbe, no fim da preparação.
         let released = matches!(&self.player.action, Action::Attack(a)
-            if matches!(a.mv, Move::Heavy | Move::Branch(_)) && a.t <= 1);
+            if matches!(a.mv, Move::Heavy | Move::Branch(_))
+                && (a.t <= 1 || (a.shoots() && a.t == a.marks().0)));
         if !released && self.steps < fuse.deadline {
             return;
         }

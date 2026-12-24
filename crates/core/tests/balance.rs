@@ -45,6 +45,8 @@ fn play(w: &World, sword: SwordId) -> Input {
         // Só gasta mais vida depois de recuperar a que já gastou.
         SwordId::UltimaGota => soul.drops == 0,
         SwordId::Presa => foe.doses == 5,
+        // Com as três velas, o orbe grande sai sem carregar.
+        SwordId::VelaDeOsso => soul.candles == 3,
         _ => false,
     };
     if strong && w.player.stamina >= 25.0 && w.player.action == Action::Free {

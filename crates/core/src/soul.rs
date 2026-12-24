@@ -6,6 +6,11 @@ const WIND_S: f32 = 2.0;
 /// Quanto cada ponto de vento acelera o passo e encurta o golpe leve.
 const WIND_WALK: f32 = 0.06;
 const WIND_SWING: f32 = 0.04;
+/// Fim de Tarde: flechas seguidas sem errar, e quanto cada uma encurta o leve e a puxada.
+pub const MAX_STRING: u8 = 5;
+const STRING_HASTE: f32 = 0.05;
+/// Vela de Osso: velas que os orbes acendem. Com todas, o pesado sai sem carregar.
+pub const MAX_CANDLES: u8 = 3;
 /// Fases da lua até a cheia.
 pub const FULL_MOON: u8 = 3;
 pub const MAX_ROSES: u8 = 3;
@@ -39,6 +44,10 @@ pub struct Soul {
     drops_left: u32,
     /// Passos até as armas do Sangue poderem beber de novo.
     sip_wait: u32,
+    /// Fim de Tarde: flechas seguidas sem errar.
+    pub string: u8,
+    /// Vela de Osso: velas acesas.
+    pub candles: u8,
 }
 
 impl Soul {
@@ -136,6 +145,7 @@ impl Soul {
     pub(crate) fn haste(&self, sword: SwordId) -> f32 {
         match sword {
             SwordId::VentoRaso => 1.0 - WIND_SWING * f32::from(self.wind),
+            SwordId::FimDeTarde => 1.0 - STRING_HASTE * f32::from(self.string),
             _ => 1.0,
         }
     }
@@ -149,6 +159,8 @@ impl Soul {
             SwordId::EspinhoDaRainha => f32::from(self.roses) / f32::from(MAX_ROSES),
             SwordId::Juramento => self.oath / MAX_OATH,
             SwordId::UltimaGota => f32::from(self.drops) / f32::from(MAX_DROPS),
+            SwordId::FimDeTarde => f32::from(self.string) / f32::from(MAX_STRING),
+            SwordId::VelaDeOsso => f32::from(self.candles) / f32::from(MAX_CANDLES),
             _ => 0.0,
         }
     }
@@ -166,13 +178,21 @@ pub enum Gift {
     Oath(f32),
     /// Vida gasta na Última Gota.
     Blood,
+    /// Arco solto fora do brilho, ou cajado solto da carga: a força que juntou.
+    Draw(f32),
+    /// Arco solto no brilho.
+    Glint,
+    /// O orbe grande que sai das três velas.
+    Candles,
 }
 
 impl Gift {
     /// Multiplicador do golpe pesado.
     pub(crate) fn power(self) -> f32 {
         match self {
-            Gift::None | Gift::FullMoon | Gift::Charge(0 | 1) => 1.8,
+            Gift::None | Gift::FullMoon | Gift::Charge(0 | 1) | Gift::Glint => 1.8,
+            Gift::Draw(power) => power,
+            Gift::Candles => crate::ranged::STAFF_FULL,
             Gift::Charge(2) | Gift::Blood => 2.6,
             Gift::Charge(_) => 3.6,
             Gift::Oath(force) => 1.8 + force / OATH_PER_POWER,

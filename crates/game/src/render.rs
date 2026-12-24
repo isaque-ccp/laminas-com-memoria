@@ -14,7 +14,7 @@ use laminas_core::loot::{CharmKind, Drop, ORB_STEPS, Prize, Rarity};
 use laminas_core::map::{Map, Marker, TILE, Tile};
 use laminas_core::math::{Dir8, Vec2 as Pos, ticks, vec2 as pos};
 use laminas_core::player::{
-    Action, AttackState, DODGE_DISTANCE, DODGE_S, Move, Phase, Player, on_glint,
+    Action, AttackState, DODGE_DISTANCE, DODGE_S, Move, Phase, Player,
 };
 use laminas_core::soul::Gift;
 use laminas_core::modifier::ModId;
@@ -1327,7 +1327,7 @@ impl Canvas {
                 }
                 WaveKind::Orb => {
                     let (x, y) = (wave.pos.x, wave.pos.y - 5.0);
-                    draw_circle(x, y, 4.5, aura::VIOLET);
+                    draw_circle(x, y, wave.radius() * 0.75, aura::VIOLET);
                     draw_circle(x, y, 2.0, PALE);
                     continue;
                 }
@@ -1419,9 +1419,7 @@ impl Canvas {
         match &player.action {
             Action::Thorns { t, .. } => aura::rose_storm(player.pos, *t, &self.sprites),
             Action::Attack(attack) => self.slash(session, attack),
-            Action::Charge { t, .. }
-                if on_glint(*t) && player.sword() != Some(SwordId::QuebraMuro) =>
-            {
+            Action::Charge { .. } if player.glinting() => {
                 if let Some(angle) = sword_angle(player) {
                     let tip = hand(player) + Vec2::from_angle(angle) * 27.0;
                     let (x, y) = (tip.x - 8.0, tip.y - 8.0);
@@ -1558,7 +1556,7 @@ impl Canvas {
             return;
         }
         // Um disparo não deixa rastro de corte.
-        if attack.kind.shoots() && !matches!(attack.mv, Move::Skill(_) | Move::Finisher) {
+        if attack.shoots() {
             return;
         }
         if let Move::Skill(skill) = attack.mv {

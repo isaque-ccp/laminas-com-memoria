@@ -575,6 +575,9 @@ impl Session {
                 self.show(FxKind::Word("Firme!"), player);
                 self.frozen = HIT_STOP;
             }
+            // Provisórios até a tarefa 8 desenhar os efeitos.
+            Event::Blast { pos, radius } => self.show(splash(radius, VIOLET), pos),
+            Event::Shoved { pos } => self.show(FxKind::Dust, pos),
             Event::Burst { pos, stitches } => {
                 self.show(FxKind::Burst { stitches }, pos);
                 self.shake = SHAKE;
@@ -860,6 +863,7 @@ impl Session {
             | Event::Skill(_)
             | Event::FuseVanished(_)
             | Event::Charged(_)
+            | Event::Glint
             | Event::Rooted { .. }
             | Event::Pulled { .. }
             | Event::Died => {}

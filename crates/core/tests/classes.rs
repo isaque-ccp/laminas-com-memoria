@@ -588,11 +588,18 @@ fn every_weapon_and_skill_already_works() {
         }
         // A defesa e o golpe de troca.
         let mut w = arena_of(ClassId::Ronin, sword);
-        striking_skeleton(&mut w, 1.0, 3);
+        // A pancada do arco leva uns passos para sair; o golpe do esqueleto espera por ela.
+        let delay = if sword == SwordId::FimDeTarde { 20 } else { 3 };
+        striking_skeleton(&mut w, 1.0, delay);
         // Segurado, porque o cajado e o bastão bloqueiam só assim.
         let events = run(&mut w, GUARD, 40);
         let kept = events.iter().any(|e| matches!(e, Event::Parried | Event::Blocked));
-        assert!(kept, "{sword:?} não defendeu");
+        // O arco não segura dano: a defesa dele é a pancada (tests/ranged_weapons.rs).
+        if sword == SwordId::FimDeTarde {
+            assert!(!kept && events.iter().any(|e| matches!(e, Event::Shoved { .. })));
+        } else {
+            assert!(kept, "{sword:?} não defendeu");
+        }
         let mut w = arena_of(ClassId::Ronin, SwordId::VentoRaso);
         w.player.owned.push(sword);
         w.player.equipped[1] = Some(sword);

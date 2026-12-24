@@ -301,6 +301,17 @@ pub enum Event {
     TrialWave(usize),
     /// Saiu de perto no meio da provação.
     TrialLost,
+    /// A corda do arco está no ponto de soltar.
+    Glint,
+    /// O orbe grande explodiu, ou a onda do cajado se abriu.
+    Blast {
+        pos: Vec2,
+        radius: f32,
+    },
+    /// Uma pancada com o arco.
+    Shoved {
+        pos: Vec2,
+    },
     /// Brasas de um aparo, com o conjunto da Forja completo.
     Sparks {
         pos: Vec2,
@@ -825,6 +836,7 @@ impl World {
         self.use_hands(input, &mut events);
         self.guard_arena(&mut events);
         self.player_hits(&mut events);
+        self.bow_shove(&mut events);
         self.tick_fuse(&mut events);
         self.waves_fly(&mut events);
         self.wash_under_waves(&mut events);
@@ -862,6 +874,7 @@ impl World {
         }
         if events.contains(&Event::Died) {
             self.clear_fuse(&mut events);
+            self.drop_shafts();
             self.deaths += 1;
             self.fallen = 0;
         }
@@ -919,7 +932,7 @@ impl World {
         if attack.phase() != Phase::Active {
             return;
         }
-        let dir = self.player.facing.vec();
+        let dir = self.heading(&attack);
         let sword = self.data.sword(attack.sword);
         let blow = blow_of(&attack, &self.player, sword, dir);
         if attack.just_opened() && attack.link == 1 {
@@ -978,12 +991,18 @@ impl World {
                 }),
             };
             let free = !enemy.airborne() && !attack.hit.contains(&enemy.id);
-            let Some(touch) = touch.filter(|_| free) else {
+            // A onda do cajado é longa o bastante para passar por uma parede fina.
+            let walled = attack.mv == Move::Branch(Branch::Nova) && !self.map.clear(from, enemy.pos);
+            let Some(touch) = touch.filter(|_| free && !walled) else {
                 continue;
             };
             reached.push(enemy.id);
             let mut radial;
-            let blow = if matches!(attack.mv, Move::Skill(SkillId::Roda | SkillId::Machadada)) {
+            let around = matches!(
+                attack.mv,
+                Move::Skill(SkillId::Roda | SkillId::Machadada) | Move::Branch(Branch::Nova)
+            );
+            let blow = if around {
                 radial = blow.clone();
                 radial.dir = (touch.at - from).normalized();
                 &radial
@@ -1055,7 +1074,10 @@ impl World {
             self.player.heal(life, events);
         }
         for n in 0..landed.len() {
-            self.player.landed_hit((!blow.skill).then_some(sword.base));
+            // Arco e cajado enchem a carga uma vez por ataque, também no chute e na onda.
+            let fills = !sword.kind.shoots() || (n == 0 && attack.hit.is_empty());
+            self.player
+                .landed_hit((!blow.skill && fills).then_some(sword.base));
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }

@@ -5,7 +5,7 @@ use crate::enemy::{EntityId, MAX_DOSES};
 use crate::lands::Realm;
 use crate::math::Vec2;
 use crate::player::{Action, Around, Phase};
-use crate::soul::{FULL_MOON, MAX_ROSES};
+use crate::soul::{FULL_MOON, MAX_CANDLES, MAX_ROSES, MAX_STRING};
 use crate::strike::{Blow, strike};
 use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Event, World};
 
@@ -138,7 +138,16 @@ impl World {
                 }
                 self.pull_thread(&landed, blow.sword, events);
             }
-            // As outras seguem o reino delas. As do viajante ganham o seu nas tarefas 3 e 4.
+            // O arco e o cajado enchem o que guardam, além do efeito do reino.
+            SwordId::FimDeTarde => {
+                self.player.soul.string = MAX_STRING;
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            SwordId::VelaDeOsso => {
+                self.player.soul.candles = MAX_CANDLES;
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            // As outras seguem o reino delas. As do viajante de perto ganham o seu na tarefa 3.
             _ => self.finish_of_realm(realm, (id, pos, pace), blow, events),
         }
     }

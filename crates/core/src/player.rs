@@ -19,7 +19,7 @@ use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::skill::SkillId;
 use crate::world::Event;
 
-const WALK_SPEED: f32 = 80.0;
+pub(crate) const WALK_SPEED: f32 = 80.0;
 pub const DODGE_DISTANCE: f32 = 56.0;
 pub const DODGE_S: f32 = 0.35;
 const DODGE_SAFE_S: f32 = 0.2;
@@ -36,7 +36,7 @@ const HEAVY_COST: f32 = 25.0;
 const BLOOD_COST: f32 = 0.08;
 /// O que as gotas trazem além da vida gasta, em parte da vida máxima.
 const BLOOD_GAIN: f32 = 0.04;
-const BLOCK_COST: f32 = 15.0;
+pub(crate) const BLOCK_COST: f32 = 15.0;
 const STAMINA_PER_S: f32 = 35.0;
 const STAMINA_WAIT_S: f32 = 0.5;
 /// O pesado dura mais que o leve da mesma espada.
@@ -58,8 +58,8 @@ const LUNGE_SEEK: f32 = 96.0;
 const LUNGE_STOP: f32 = 16.0;
 const HITS_PER_CHARGE: u8 = 6;
 const MAX_CHARGES: u8 = 3;
-const GLINT_FROM_S: f32 = 0.5;
-const GLINT_TO_S: f32 = 0.65;
+pub(crate) const GLINT_FROM_S: f32 = 0.5;
+pub(crate) const GLINT_TO_S: f32 = 0.65;
 /// Segurar o corte carregado além disso solta o golpe.
 const CHARGE_MAX_S: f32 = 1.0;
 /// A carga da Quebra-Muro passa por três níveis antes de sair sozinha.
@@ -186,6 +186,8 @@ pub struct AttackState {
     pub(crate) smashed: Vec<EntityId>,
     /// Bônus dos impactos do Cavaleiro gastos neste golpe.
     pub(crate) impact_bonus: f32,
+    /// Para onde o jogador apontava ao começar, para os disparos.
+    pub(crate) aim: Vec2,
     /// Trocar de roupa durante a preparação não muda o golpe já iniciado.
     pub(crate) outfit: Option<Bonus>,
     /// O número deste ataque, para o Bastião valer em um só.
@@ -241,6 +243,7 @@ impl AttackState {
             chained: false,
             smashed: Vec::new(),
             impact_bonus: 1.0,
+            aim: dir,
             outfit: None,
             stamp: None,
             swap_power: 1.0,
@@ -364,6 +367,7 @@ impl AttackState {
                 sword.posture
                     * match self.gift {
                         Gift::Charge(level) => 1.0 + f32::from(level),
+                        Gift::Draw(power) => power.min(2.0),
                         _ => 2.0,
                     },
             ),
@@ -413,12 +417,17 @@ impl AttackState {
                     cos: 0.5,
                 });
             }
-            Gift::None | Gift::Charge(_) | Gift::Blood => {}
+            Gift::None
+            | Gift::Charge(_)
+            | Gift::Blood
+            | Gift::Draw(_)
+            | Gift::Glint
+            | Gift::Candles => {}
         }
         Some(match (self.mv, self.kind) {
             (Move::Skill(id), _) => return id.shape(),
-            // O disparo sai em `unleash`. Só o golpe final chega perto.
-            (mv, kind) if kind.shoots() && mv != Move::Finisher => return None,
+            // O disparo sai em `unleash`. O chute, a onda e o golpe final chegam perto.
+            _ if self.shoots() => return None,
             (Move::Branch(branch), _) => branch.shape(reach),
             (Move::Finisher, _) => Shape::Arc {
                 reach: finish::REACH,
@@ -446,7 +455,7 @@ impl AttackState {
             // Cortes simples até a tarefa 3.
             (_, SwordKind::Daggers | SwordKind::Fists) => Shape::Arc { reach, cos: 0.5 },
             (_, SwordKind::Pole) => Shape::Arc { reach, cos: 0.2 },
-            // Só o golpe final, que já saiu acima.
+            // Não chega aqui: o que não é disparo já saiu acima.
             (_, SwordKind::Bow | SwordKind::Staff) => Shape::Arc { reach, cos: 0.5 },
         })
     }
@@ -471,10 +480,8 @@ pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> Gu
         kind if kind.holds_guard() && player.spend(BLOCK_COST) => GuardResult::Blocked {
             taken: incoming * (1.0 - sword.block),
         },
-        // O arco apara como a rapieira até a tarefa 4.
-        SwordKind::Rapier | SwordKind::Daggers | SwordKind::Fists | SwordKind::Bow if in_time => {
-            GuardResult::Parried
-        }
+        // O arco não apara: a defesa dele é a pancada, que não segura dano.
+        SwordKind::Rapier | SwordKind::Daggers | SwordKind::Fists if in_time => GuardResult::Parried,
         SwordKind::Katana if in_time => GuardResult::Countered,
         _ => GuardResult::None,
     }
@@ -568,6 +575,8 @@ pub struct Player {
     push: Push,
     heavy_was_down: bool,
     guard_was_down: bool,
+    /// Para onde o direcional aponta neste passo, sem arredondar para as oito direções.
+    pointing: Vec2,
     transition_wait: u32,
     /// Aparou neste passo, e o conjunto da Forja ainda não respondeu.
     pub(crate) sparked: bool,
@@ -624,6 +633,7 @@ impl Player {
             push: Push::default(),
             heavy_was_down: false,
             guard_was_down: false,
+            pointing: Vec2::ZERO,
             transition_wait: 0,
             sparked: false,
             venom: 0.0,
@@ -800,6 +810,7 @@ impl Player {
         } else {
             input.mv
         };
+        self.pointing = stick.normalized();
         if input.swap {
             self.swap(data, around.nearest, events);
         }
@@ -903,7 +914,10 @@ impl Player {
             self.start_heavy(stick, sword, 0, around);
         } else if free && input.light {
             self.start_light(stick, sword, 1);
-        } else if (free || recovering) && (pressed.guard || (holds && input.guard)) {
+        } else if (free || recovering)
+            && (pressed.guard || (holds && input.guard))
+            && self.raise_guard(sword)
+        {
             self.face(stick);
             self.action = Action::Guard { t: 0 };
         }
@@ -984,6 +998,7 @@ impl Player {
     /// guardada têm prioridade.
     fn branch(&self, sword: &SwordDef, lights: u8) -> Option<Branch> {
         let saved = match sword.id {
+            SwordId::VelaDeOsso => self.candles_full(),
             SwordId::LuaPartida => self.soul.moon == FULL_MOON,
             SwordId::Juramento => self.soul.oath > 0.0,
             _ => false,
@@ -1017,6 +1032,7 @@ impl Player {
             SwordId::UltimaGota if self.give_blood() => attack.gift = Gift::Blood,
             _ => {}
         }
+        self.drawn(&mut attack, held);
         attack
     }
 
@@ -1040,7 +1056,10 @@ impl Player {
             return;
         }
         self.face(stick);
-        let holds = sword.kind == SwordKind::Katana || sword.id == SwordId::QuebraMuro;
+        // Com as velas cheias, o orbe grande sai sem carregar.
+        let holds = sword.kind == SwordKind::Katana
+            || sword.id == SwordId::QuebraMuro
+            || (sword.kind.shoots() && !self.candles_full());
         if holds {
             self.action = Action::Charge { t: 0, lights };
             return;
@@ -1094,7 +1113,11 @@ impl Player {
                     if levels && charge_level(*t) > charge_level(*t - 1) {
                         events.push(Event::Charged(charge_level(*t)));
                     }
+                    let held = *t;
                     self.face(stick);
+                    if let Some(sword) = sword {
+                        self.drawing(held, sword.kind, stick, map, events);
+                    }
                 } else if let Some(sword) = sword {
                     let (held, lights) = (*t, *lights);
                     let branch = self.branch(sword, lights).filter(|_| held <= TAP);
@@ -1103,6 +1126,10 @@ impl Player {
                         None => self.heavy_attack(sword, held),
                     };
                     attack.t = 1;
+                    // A flecha e o orbe saem assim que se solta.
+                    if attack.mv == Move::Heavy && attack.shoots() {
+                        attack.t = attack.marks().0;
+                    }
                     self.begin(attack);
                 }
             }
@@ -1152,6 +1179,8 @@ impl Player {
                 };
                 if over {
                     self.action = Action::Free;
+                } else {
+                    self.hold_barrier(sword);
                 }
             }
             Action::Thorns { t, .. } => {
@@ -1214,6 +1243,11 @@ impl Player {
         // O contra-ataque e o que volta de uma defesa não passam por aqui: foram eles que
         // concederam o Bastião, e não o levam.
         attack.stamp = self.next_stamp();
+        if self.pointing != Vec2::ZERO {
+            attack.aim = self.pointing;
+        } else {
+            attack.aim = self.facing.vec();
+        }
         // A skill já passou pela regra ao ser usada, e as emendas dela não contam de novo.
         if !matches!(attack.mv, Move::Skill(_)) {
             attack.cast.boost = self.rule_start(Strike::of(attack.mv), None);
@@ -1370,7 +1404,7 @@ impl Player {
     }
 
     /// Gasta fôlego e devolve `true`, ou devolve `false` sem gastar nada se não houver o bastante.
-    fn spend(&mut self, cost: f32) -> bool {
+    pub(crate) fn spend(&mut self, cost: f32) -> bool {
         if self.stamina < cost {
             return false;
         }
