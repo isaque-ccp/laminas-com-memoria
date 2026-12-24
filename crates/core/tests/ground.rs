@@ -330,20 +330,20 @@ fn one_time_guards_leave_kept_pieces() {
 #[test]
 fn common_enemies_and_dens_are_not_saved() {
     let mut w = inside(Place::Ruins, ClassId::Ronin, 1);
-    // Sorte de sobra, para todo inimigo deixar as duas peças.
+    // Sorte de sobra, para todo inimigo deixar as três peças.
     w.player.bonus.luck = 1000.0;
     let skeleton = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Skeleton && e.den.is_none());
     skeleton.unwrap().hp = 0.0;
     w.step(&NONE);
     let pieces = |w: &World| w.drops.iter().filter(|d| d.prize != Prize::Orb).count();
-    assert_eq!(pieces(&w), 2);
+    assert_eq!(pieces(&w), 3);
     let champion = w.enemies.iter_mut().find(|e| e.den.is_some() && !e.kind.elite());
     let champion = champion.unwrap();
     let den = champion.den.unwrap();
     champion.hp = 0.0;
     w.step(&NONE);
     use_marker(&mut w, Marker::Den(den));
-    assert!(pieces(&w) >= 4);
+    assert!(pieces(&w) >= 6);
     assert!(w.drops.iter().all(|d| !d.kept));
     let again = from_text(&to_text(&w), data(), all_lands()).unwrap();
     assert!(!to_text(&again).contains("Blade("));

@@ -11,6 +11,7 @@ use laminas_core::workshop::Item;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::enemy::{Enemy, EnemyState, EntityId};
+use laminas_core::gear::GearId;
 use laminas_core::ground::Focus;
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
@@ -257,6 +258,15 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
     doors.get(doors.len() / 2).copied()
 }
 
+fn wear_if_better(w: &mut World, id: GearId) {
+    let gear = w.player.gear_by(id).unwrap();
+    if let Some(slot) = gear.item.slot()
+        && w.player.worn(slot).is_none_or(|old| gear.rarity > old.rarity)
+    {
+        assert!(w.wear(id));
+    }
+}
+
 fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journey {
     let mut w = World::new_game(data(), all_lands(), class, seed);
     let mut journey = Journey::default();
@@ -407,15 +417,14 @@ fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journe
                 Event::Taken {
                     gear, item, rarity, ..
                 } => {
-                    if let Some(slot) = item.slot()
-                        && w.player.worn(slot).is_none_or(|g| rarity > g.rarity)
-                    {
-                        assert!(w.wear(gear));
-                    }
+                    wear_if_better(&mut w, gear);
                     format!("{item:?} {rarity:?}")
                 }
                 Event::Treasure(t) => {
                     w.refuse(&t, &[]);
+                    for reward in t.rewards {
+                        wear_if_better(&mut w, reward.piece);
+                    }
                     "baú".into()
                 }
                 Event::LevelUp(n) => format!("nível {n}"),

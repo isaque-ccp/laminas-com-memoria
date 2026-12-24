@@ -48,11 +48,13 @@ fn charms(prizes: &[Prize]) -> Vec<Charm> {
 
 #[test]
 fn enemies_drop_charms_and_orbs_at_the_written_chance() {
-    let all = harvest(EnemyKind::Acolyte, 2000, false);
+    // Com metade da chance, dobramos as derrotas para manter a amostra de amuletos.
+    const N: usize = 4000;
+    let all = harvest(EnemyKind::Acolyte, N, false);
     let found = charms(&all);
     let part = |n: usize, of: usize| n as f32 / of as f32;
-    let rate = part(found.len(), 2000);
-    assert!((0.22..0.30).contains(&rate), "amuletos {rate}");
+    let rate = part(found.len(), N);
+    assert!((0.11..0.15).contains(&rate), "amuletos {rate}");
     // Uma gota some em 25 segundos: só restam as últimas.
     let orbs = all.iter().filter(|p| **p == Prize::Orb).count();
     let orbs = part(orbs, ORB_STEPS as usize);
@@ -69,7 +71,7 @@ fn enemies_drop_charms_and_orbs_at_the_written_chance() {
         let seen = found.iter().any(|c| c.kind == kind);
         assert_eq!(seen, kind.realm() == Realm::Blood, "{kind:?}");
     }
-    let lucky = charms(&harvest(EnemyKind::Acolyte, 2000, true)).len();
+    let lucky = charms(&harvest(EnemyKind::Acolyte, N, true)).len();
     assert!(lucky as f32 > found.len() as f32 * 1.4, "{lucky}");
 }
 

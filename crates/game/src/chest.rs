@@ -146,17 +146,18 @@ fn total(world: &World, t: &Treasure, choice: &Choice) -> String {
 
 /// Um baú com as sete peças, para as fotos e os testes. As peças são entregues de verdade.
 pub fn sample(world: &mut World) -> Treasure {
-    use CharmKind::{Ember, Shell};
+    use CharmKind::Shell;
+    use laminas_core::gear::{Family, Slot};
     use Rarity::*;
     use SwordId::{Aticador, FioDaForja, Juramento};
     let pieces = [
         (Item::Weapon(Juramento), Legendary),
         (Item::Amulet(Shell), Rare),
-        (Item::Weapon(FioDaForja), Epic),
-        (Item::Weapon(FioDaForja), Mythic),
-        (Item::Amulet(Shell), Uncommon),
+        (Item::Wear(Slot::Ring, Family::Forge), Epic),
+        (Item::Wear(Slot::Glove, Family::Forge), Mythic),
+        (Item::Amulet(Shell), Epic),
         (Item::Weapon(Aticador), Celestial),
-        (Item::Amulet(Ember), Epic),
+        (Item::Weapon(FioDaForja), Epic),
     ];
     let rewards = pieces.map(|(item, rarity)| world.grant(item, rarity, rarity == Celestial));
     Treasure {
@@ -327,6 +328,15 @@ mod tests {
         let root = crate::root();
         let data = crate::load_data(&root).unwrap();
         World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1)
+    }
+
+    #[test]
+    fn sample_includes_a_ring_and_a_glove() {
+        use laminas_core::gear::{Family, Slot};
+        let t = sample(&mut world());
+        assert_eq!(t.rewards.len(), 7);
+        assert_eq!(t.rewards[2].item, Item::Wear(Slot::Ring, Family::Forge));
+        assert_eq!(t.rewards[3].item, Item::Wear(Slot::Glove, Family::Forge));
     }
 
     #[test]

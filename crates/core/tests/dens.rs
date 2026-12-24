@@ -155,3 +155,28 @@ fn the_duelist_of_a_den_is_not_the_one_of_the_quest() {
     let duelists = w.enemies.iter().filter(|e| e.kind == EnemyKind::Duelist);
     assert_eq!(duelists.count(), 2);
 }
+
+#[test]
+fn a_den_leaves_three_pieces() {
+    for place in Place::WORLDS {
+        for den in 0..3 {
+            let mut w = arrived(place);
+            prizes(&mut w, den);
+            assert_eq!(w.drops.len(), 3);
+            let events = pick_up(&mut w);
+            let items: Vec<_> = events
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Taken { item, .. } => Some(*item),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(items.len(), 3);
+            assert!(
+                items
+                    .iter()
+                    .any(|i| matches!(i, Item::Wear(..)) && i.realm() == place.realm())
+            );
+        }
+    }
+}

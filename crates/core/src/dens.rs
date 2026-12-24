@@ -7,6 +7,7 @@ use crate::enemy::Enemy;
 use crate::loot::{CharmKind, Prize};
 use crate::map::Marker;
 use crate::math::{Vec2, vec2};
+use crate::wardrobe::draw_wear;
 use crate::workshop::Item;
 use crate::world::{Event, World};
 
@@ -85,7 +86,6 @@ impl World {
             Some(realm) => CharmKind::of(realm).collect(),
             None => CharmKind::ALL.to_vec(),
         };
-        // Embaixo do baú, um de cada lado.
         if !weapons.is_empty() {
             let id = weapons[self.luck.below(weapons.len())];
             let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
@@ -98,5 +98,11 @@ impl World {
         let rarity = self.lucky_grade(rarity, fortune, events);
         let gear = self.roll_gear(Item::Amulet(kind), rarity);
         self.let_fall(Prize::Gear(gear), at + vec2(9.0, 15.0));
+
+        let item = draw_wear(realm, &mut self.luck);
+        let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
+        let rarity = self.lucky_grade(rarity, fortune, events);
+        let gear = self.roll_gear(item, rarity);
+        self.let_fall(Prize::Gear(gear), at + vec2(0.0, 22.0));
     }
 }

@@ -1,4 +1,4 @@
-//! O que os inimigos deixam ao cair: gotas de vida, amuletos e armas.
+//! O que os inimigos deixam ao cair: gotas de vida e equipamentos.
 
 use serde::{Deserialize, Serialize};
 
@@ -9,6 +9,7 @@ use crate::gear::{AffixDef, AffixKind, EffectDef, Gear, GearId, Slot};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
+use crate::wardrobe::draw_wear;
 use crate::workshop::{Item, Piece, Salvage, promotion_chance};
 use crate::world::{Event, World};
 
@@ -106,6 +107,7 @@ pub struct DropDef {
     pub kind: EnemyKind,
     pub likes: CharmKind,
     pub charm: f32,
+    pub wear: f32,
     pub rare: f32,
     pub legendary: f32,
     pub orb: f32,
@@ -386,6 +388,11 @@ impl World {
             return;
         };
         let realm = Realm::ALL[index];
+        let def = self.data.loot.drop(boss);
+        let base = rarity_of(def.rare, def.legendary, &mut self.luck).max(Rarity::Rare);
+        let rarity = promote(base, fortune, &mut self.luck);
+        let item = draw_wear(Some(realm), &mut self.luck);
+        rewards.push(self.grant(item, rarity, rarity != base));
         let weapons: Vec<_> = SwordId::of(realm).filter(|id| !id.exclusive()).collect();
         // O bônus usa um sorteio próprio para não deslocar o próximo drop do mundo.
         let seed = self.luck.below(u32::MAX as usize) as u32;
@@ -393,7 +400,7 @@ impl World {
         let fragments = 12 + seed % 14;
         self.player.workshop.fragments = self.player.workshop.fragments.saturating_add(fragments);
         let count = 1 + self.luck.below(3);
-        let bonus = bonus_rng.below(3);
+        let bonus = bonus_rng.below(2);
         for i in 0..count + bonus {
             let rng = if i < count {
                 &mut self.luck
@@ -402,10 +409,10 @@ impl World {
             };
             let base = rarity_of(0.55, 0.12, rng);
             let rarity = promote(base, fortune, rng);
-            let item = if rng.below(2) == 0 {
-                Item::Weapon(weapons[rng.below(weapons.len())])
-            } else {
-                Item::Amulet(CharmKind::of(realm).nth(rng.below(3)).unwrap())
+            let item = match rng.below(100) {
+                0..35 => Item::Weapon(weapons[rng.below(weapons.len())]),
+                35..80 => draw_wear(Some(realm), rng),
+                _ => Item::Amulet(CharmKind::of(realm).nth(rng.below(3)).unwrap()),
             };
             rewards.push(self.grant(item, rarity, rarity != base));
         }
@@ -507,6 +514,17 @@ impl World {
         if roll(&mut self.luck) < def.orb + feast {
             let aside = self.luck.below(17) as f32 - 8.0;
             self.let_fall(Prize::Orb, pos + Vec2 { x: aside, y: 5.0 });
+        }
+        if !kind.boss() && roll(&mut self.luck) < def.wear * (1.0 + self.player.bonus.luck) {
+            let item = draw_wear(realm, &mut self.luck);
+            let mut base = rarity_of(def.rare, def.legendary, &mut self.luck);
+            if kind.elite() {
+                base = base.max(Rarity::Rare);
+            }
+            let rarity = self.lucky_grade(base, fortune, events);
+            let gear = self.roll_gear(item, rarity);
+            let aside = Vec2 { x: 10.0, y: -5.0 };
+            self.leave(Prize::Gear(gear), pos + aside, kind.elite());
         }
         let thirst = self.player.bonus.thirst + self.player.affix(AffixKind::Thirst);
         self.player.heal(thirst, events);

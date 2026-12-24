@@ -559,7 +559,8 @@ fn the_first_copy_cannot_be_refused() {
             // Cada arma ou tipo de amuleto é novo só na primeira vez que aparece.
             let mut seen = Vec::new();
             for reward in &chest.rewards {
-                assert_eq!(reward.first, !seen.contains(&reward.item), "{chest:?}");
+                let protected = !matches!(reward.item, Item::Wear(..)) && !seen.contains(&reward.item);
+                assert_eq!(reward.first, protected, "{chest:?}");
                 seen.push(reward.item);
                 new_weapons += u32::from(reward.first && matches!(reward.item, Item::Weapon(_)));
             }

@@ -32,5 +32,6 @@ pub mod technique;
 pub mod trial;
 pub mod trick;
 pub mod venom;
+mod wardrobe;
 pub mod workshop;
 pub mod world;
