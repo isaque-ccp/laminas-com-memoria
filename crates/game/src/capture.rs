@@ -247,7 +247,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "pesado" => input.heavy = true,
                 "esquiva" => input.dodge = true,
                 "defesa" => input.guard = true,
-                "tecnica" => input.technique = true,
+                "tecnica" => input.skills[0] = true,
                 "troca" => input.swap = true,
                 "usa" => input.interact = true,
                 "segura" => {

@@ -9,7 +9,7 @@ use laminas_core::map::Marker;
 use laminas_core::math::vec2;
 use laminas_core::progress::Stat;
 use laminas_core::save::{SAVE_VERSION, SaveError, from_text, to_text, version_of};
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::world::World;
 
 /// Uma partida já bem avançada.
@@ -26,7 +26,7 @@ fn advanced() -> World {
     w.player.gain_sword_xp(SwordId::VentoRaso, 680);
     w.player.gain_sword_xp(SwordId::QuebraMuro, 75);
     assert!(w.player.equip(1, SwordId::EspinhoDaRainha));
-    assert!(w.player.pin_technique(Some(TechniqueId::PassoCortante)));
+    assert!(w.player.put_skill(0, Some(SkillId::PassoCortante)));
     w.flags.duelist = true;
     w.flags.bragar = true;
     w.deaths = 4;
@@ -55,8 +55,8 @@ fn everything_that_matters_survives_closing_the_game() {
     assert_eq!((a.max_hp, a.max_stamina), (b.max_hp, b.max_stamina));
     assert_eq!(b.hp, b.max_hp);
     assert_eq!(
-        (&a.owned, a.equipped, a.pinned),
-        (&b.owned, b.equipped, b.pinned)
+        (&a.owned, a.equipped, &a.loadout),
+        (&b.owned, b.equipped, &b.loadout)
     );
     for id in SwordId::ALL {
         assert_eq!(a.memory(id), b.memory(id), "{id:?}");

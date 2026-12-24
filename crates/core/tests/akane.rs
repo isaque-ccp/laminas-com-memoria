@@ -411,7 +411,7 @@ fn careful(w: &World) -> Input {
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
-        technique: w.player.charges > 0,
+        skills: [w.player.charges > 0, false, false],
         ..NONE
     };
     let chase = Input {

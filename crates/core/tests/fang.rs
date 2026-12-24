@@ -66,8 +66,9 @@ fn the_living_sword_hunts_and_bites_three_times() {
     let mut w = arena(SwordId::Presa);
     // Fora da linha em que ela sai, para ter de virar.
     let foe = dummy(&mut w, vec2(60.0, 40.0));
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
-    let mut events = w.step(&TECHNIQUE);
+    let mut events = w.step(&SKILL);
     let mut flew = false;
     for _ in 0..200 {
         events.extend(w.step(&NONE));

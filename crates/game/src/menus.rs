@@ -3,7 +3,7 @@ use laminas_core::data::{ClassId, EnemyKind, SwordId, SwordKind};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::progress::{MAX_SWORD_LEVEL, sword_xp_for_next, xp_for_next};
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::workshop::Item;
 use macroquad::prelude::*;
 
@@ -525,7 +525,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     );
     font.draw(&grade, 40.0, 1.0, rarity_color(rarity));
     let in_first = player.equipped[0] == Some(id);
-    let keys = weapon_hint(in_first, player.mastered(id), app.status_view);
+    let keys = weapon_hint(in_first, app.status_view);
     if app.status_view && let Some(gear) = player.gear_of(id) {
         let note = copies_note(player.stock(Item::Weapon(id)).iter().sum());
         let lines = [note.as_str()];
@@ -561,19 +561,15 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let level = format!("{}/{MAX_SWORD_LEVEL}", memory.level);
     font.draw(&level, X + 95.0, 37.0, PAPER);
 
-    let technique = TechniqueId::of(id);
-    font.draw(&text.technique, X, 49.0, BREATH);
-    let state = match (player.pinned == Some(technique), player.mastered(id)) {
-        (true, _) => "fixada",
-        (_, true) => "aprendida",
-        _ => "",
+    let skill = SkillId::taught_by(id);
+    let name = &app.data.skill(skill).name;
+    font.draw(name, X, 49.0, BREATH);
+    let state = if player.knows(skill) {
+        "aprendida"
+    } else {
+        "no nível 5"
     };
-    font.draw(
-        state,
-        X + font.width(&text.technique) as f32 + 8.0,
-        49.0,
-        GOLD,
-    );
+    font.draw(state, X + font.width(name) as f32 + 8.0, 49.0, GOLD);
     let y = font.paragraph(&text.effect, X, 60.0, W, FADED);
     let y = font.paragraph(&text.soul, X, y + 1.0, W, aura::color_of(id));
     let y = font.paragraph(&text.memory, X, y + 2.0, W, PAPER);
@@ -594,11 +590,10 @@ const STATUS: Rect = Rect {
 };
 
 /// Os comandos da arma escolhida. Quem já está na primeira mão vai para a segunda.
-fn weapon_hint(in_first: bool, mastered: bool, status: bool) -> String {
+fn weapon_hint(in_first: bool, status: bool) -> String {
     let hand = if in_first { "E mão 2" } else { "E mão 1" };
-    let pin = if mastered { "M fixar   " } else { "" };
     let view = if status { "F memória" } else { "F status" };
-    format!("{hand}   {pin}X cópias   {view}   Tab equipamento")
+    format!("{hand}   X cópias   {view}   Tab equipamento")
 }
 
 fn copies_note(copies: u32) -> String {
@@ -987,8 +982,8 @@ mod tests {
         use laminas_core::gear::{Affix, AffixKind, Effect, Gear, MAX_AFFIX_VALUE};
         let font = crate::font::for_tests();
         let data = crate::load_data(&crate::root()).unwrap();
-        for (second, pin, status) in [(false, true, false), (true, true, true)] {
-            let text = weapon_hint(second, pin, status);
+        for (second, status) in [(false, false), (true, true)] {
+            let text = weapon_hint(second, status);
             assert!(font.width(&text) <= 316, "{text}");
         }
         let note = copies_note(9999);

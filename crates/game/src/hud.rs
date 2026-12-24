@@ -1,3 +1,5 @@
+use laminas_core::modifier::ModId;
+use laminas_core::skill::SkillId;
 use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
@@ -20,7 +22,6 @@ use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::Font;
 use crate::session::Session;
 use crate::sprites::{Look, Sheet, Sprites};
-use crate::texts::Texts;
 
 pub const DARK: Color = Color::new(0.10, 0.08, 0.14, 1.0);
 pub const EMPTY: Color = Color::new(0.24, 0.24, 0.34, 1.0);
@@ -157,6 +158,27 @@ pub fn rarity_color(rarity: Rarity) -> Color {
     }
 }
 
+/// O ícone de uma skill, com o centro em `at`. Com `scale` 1 ele tem 16 pixels.
+#[allow(dead_code)]
+pub fn skill_icon(sprites: &Sprites, id: SkillId, at: (f32, f32), scale: f32, tint: Color) {
+    build_icon(sprites, id as u32, at, scale, tint);
+}
+
+/// O ícone de um modificador. Na folha, eles vêm depois das skills.
+#[allow(dead_code)]
+pub fn mod_icon(sprites: &Sprites, id: ModId, at: (f32, f32), scale: f32, tint: Color) {
+    build_icon(sprites, SkillId::ALL.len() as u32 + id as u32, at, scale, tint);
+}
+
+fn build_icon(sprites: &Sprites, frame: u32, (x, y): (f32, f32), scale: f32, tint: Color) {
+    let look = Look {
+        tint,
+        scale,
+        ..Look::default()
+    };
+    sprites.draw(Sheet::Skills, frame, (x - 8.0, y - 8.0), look);
+}
+
 /// Um amuleto centrado em (`x`, `y`).
 pub fn charm_icon(sprites: &Sprites, kind: CharmKind, (x, y): (f32, f32), scale: f32, tint: Color) {
     let look = Look {
@@ -188,11 +210,11 @@ pub fn item_icon(sprites: &Sprites, item: Item, (x, y): (f32, f32), scale: f32) 
     }
 }
 
-pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
+pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
     let player = &session.world.player;
     vitals(player, session.clock, font, sprites);
     venom(player, session.clock, font);
-    swords(player, font, sprites, texts);
+    swords(&session.world, font, sprites);
     soul(&session.world, session.clock, sprites);
     boss(session, font);
     // Antes dos avisos, que passam por cima dela por um instante.
@@ -360,7 +382,8 @@ fn venom(player: &Player, clock: u32, font: &Font) {
     bar(4.0, y + 11.0, 60.0, 5.0, player.venom, aura::VENOM);
 }
 
-fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
+fn swords(world: &World, font: &Font, sprites: &Sprites) {
+    let player = &world.player;
     let top = VIEW_H - 29.0;
     for (i, slot) in player.equipped.iter().enumerate() {
         let x = 4.0 + i as f32 * 27.0;
@@ -375,9 +398,6 @@ fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
         }
     }
     relic_mark(player, top);
-    let Some(technique) = player.current_technique() else {
-        return;
-    };
     let x = 62.0;
     for i in 0..3_u8 {
         let left = x + f32::from(i) * 11.0;
@@ -398,7 +418,10 @@ fn swords(player: &Player, font: &Font, sprites: &Sprites, texts: &Texts) {
             gem(GEM_FULL, part);
         }
     }
-    let name = &texts.sword(technique.sword()).technique;
+    let Some(skill) = player.loadout.slots[0] else {
+        return;
+    };
+    let name = &world.data.skill(skill).name;
     let color = if player.charges > 0 { PAPER } else { FADED };
     shade(x - 2.0, top + 13.0, font.width(name) as f32 + 5.0, 11.0);
     font.draw(name, x, top + 12.0, color);

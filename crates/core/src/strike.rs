@@ -24,7 +24,7 @@ pub(crate) struct Blow {
     pub posture: PostureHit,
     pub heavy: bool,
     pub light: bool,
-    pub technique: bool,
+    pub skill: bool,
     /// O ataque de onde este golpe veio. Sem número, o Bastião não vale nele.
     pub stamp: Option<u32>,
     pub push: f32,
@@ -76,7 +76,7 @@ impl Blow {
             posture: PostureHit::Points(posture),
             heavy: false,
             light: false,
-            technique: true,
+            skill: true,
             push,
             dir,
             ..*self
@@ -116,7 +116,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         },
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
-        technique: matches!(attack.mv, Move::Technique(_)),
+        skill: matches!(attack.mv, Move::Skill(_)),
         stamp: attack.stamp,
         push: attack.push(),
         dir,
@@ -135,7 +135,7 @@ pub(crate) fn strike(
         return None;
     }
     enemy.alert();
-    let held = blow.light || (def.shielded && !blow.technique);
+    let held = blow.light || (def.shielded && !blow.skill);
     if held && enemy.guarding && enemy.dir.dot(blow.dir) <= 0.0 {
         events.push(Event::EnemyBlocked { pos: enemy.pos });
         // Um escudo de ferro segura até o pesado, mas não a força dele.
@@ -220,7 +220,7 @@ pub(crate) fn receive(
         }
         enemy.root(def);
         events.push(Event::Rooted { pos: enemy.pos });
-        player.landed_hit(true);
+        player.landed_hit(None);
         if id == SwordId::EspinhoDaRainha {
             player.soul.grow_rose();
         }
@@ -250,7 +250,7 @@ pub(crate) fn receive(
             enemy.stagger(def);
             let blow = blow_of(&attack, player, sword, toward).sharpened(player);
             strike(enemy, def, &blow, events);
-            player.landed_hit(false);
+            player.landed_hit(Some(sword.base));
             player.remember(sword.id, Move::Counter, true);
         }
         _ if player.unstoppable() => player.endure(def.damage, events),

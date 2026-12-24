@@ -258,9 +258,10 @@ fn one_bastion_never_strengthens_two_attacks() {
     let fight = |effect, bastion| {
         let mut w = knight(sword, effect);
         w.player.relic.bastion = bastion;
+        equip_sword_skill(&mut w);
         w.player.charges = 1;
         dummy(&mut w, vec2(60.0, 0.0));
-        let mut events = w.step(&TECHNIQUE);
+        let mut events = w.step(&SKILL);
         while w.waves.is_empty() {
             events.extend(w.step(&NONE));
         }
@@ -294,8 +295,9 @@ fn one_bastion_never_strengthens_two_attacks() {
     let shards = |bastion| {
         let mut w = knight(SwordId::QuebraMuro, Some(Effect::Bastion));
         w.player.relic.bastion = bastion;
+        equip_sword_skill(&mut w);
         w.player.charges = 1;
-        tap(&mut w, TECHNIQUE, 60);
+        tap(&mut w, SKILL, 60);
         assert!(w.rampart.is_some());
         w.player.relic.bastion = 0;
         dummy(&mut w, vec2(60.0, 0.0));

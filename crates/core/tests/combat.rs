@@ -15,6 +15,7 @@ fn arena() -> World {
         include_str!("../../../data/akane.ron"),
         include_str!("../../../data/murasaki.ron"),
         include_str!("../../../data/loot.ron"),
+        include_str!("../../../data/skills.ron"),
     )
     .unwrap();
     let mut w = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
@@ -36,7 +37,7 @@ const NONE: Input = Input {
     mv: Vec2::ZERO,
     light: false,
     heavy: false,
-    technique: false,
+    skills: [false; 3],
     dodge: false,
     guard: false,
     swap: false,

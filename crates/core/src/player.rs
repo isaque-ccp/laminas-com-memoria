@@ -7,13 +7,14 @@ use crate::enemy::EntityId;
 use crate::finish;
 use crate::gear::{AffixKind, Effect, Gear, GearId};
 use crate::input::Input;
+use crate::loadout::Loadout;
 use crate::loot::Bonus;
 use crate::map::Map;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
 use crate::relic::RelicState;
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
-use crate::technique::TechniqueId;
+use crate::skill::SkillId;
 use crate::world::Event;
 
 const WALK_SPEED: f32 = 80.0;
@@ -61,9 +62,9 @@ const GLINT_TO_S: f32 = 0.65;
 const CHARGE_MAX_S: f32 = 1.0;
 /// A carga da Quebra-Muro passa por três níveis antes de sair sozinha.
 const WALL_CHARGE_MAX_S: f32 = 1.5;
-/// Quantos Passos Cortantes cabem em uma carga, e a força do último.
+/// Quantos Passos Cortantes cabem em uma carga.
 const LINKS: u8 = 3;
-const LAST_LINK_POWER: f32 = 2.4;
+const LAST_LINK_BONUS: f32 = 1.5;
 const HURT_S: f32 = 0.25;
 const HURT_SAFE_S: f32 = 0.75;
 const HURT_PUSH: f32 = 12.0;
@@ -97,6 +98,7 @@ pub enum Action {
     /// A Roseira: todo golpe recebido vira contra-ataque.
     Thorns {
         t: u32,
+        cast: Cast,
     },
     Hurt {
         t: u32,
@@ -125,7 +127,14 @@ pub enum Move {
     Counter,
     /// Golpe da espada que entra em uma troca.
     Transition,
-    Technique(TechniqueId),
+    Skill(SkillId),
+}
+
+/// O botão e a força ficam decididos no uso, inclusive para as emendas e os espinhos.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cast {
+    pub slot: usize,
+    pub power: f32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,6 +153,7 @@ pub struct AttackState {
     pub gift: Gift,
     /// Qual dos passos seguidos do Passo Cortante é este, de 1 a 3.
     pub link: u8,
+    pub cast: Cast,
     /// Se a técnica foi apertada de novo para emendar.
     chained: bool,
     /// Quem a Investida já esmagou contra a parede.
@@ -177,12 +187,12 @@ impl AttackState {
             Move::Branch(branch) => ticks(sword.light_s * branch.time()),
             Move::Finisher => ticks(finish::TIME_S),
             Move::Transition => ticks(TRANSITION_S),
-            Move::Technique(id) => id.total(),
+            Move::Skill(id) => id.total(),
         };
         let advance = match (mv, sword.kind) {
             (Move::Heavy, SwordKind::Rapier) => [Vec2::ZERO, dir * RAPIER_CHARGE],
             (Move::Heavy, SwordKind::Lance) => [Vec2::ZERO, dir * LANCE_CHARGE],
-            (Move::Technique(id), _) => [Vec2::ZERO, dir * id.dash()],
+            (Move::Skill(id), _) => [Vec2::ZERO, dir * id.dash()],
             (Move::Branch(branch), _) => branch.advance(dir),
             _ => [dir * ATTACK_ADVANCE, Vec2::ZERO],
         };
@@ -197,6 +207,7 @@ impl AttackState {
             target: None,
             gift: Gift::None,
             link: 1,
+            cast: Cast::default(),
             chained: false,
             smashed: Vec::new(),
             impact_bonus: 1.0,
@@ -216,7 +227,7 @@ impl AttackState {
 
     /// Um espinho da Roseira.
     pub(crate) fn thorn(sword: &SwordDef) -> Self {
-        AttackState::new(Move::Technique(TechniqueId::Roseira), sword, Vec2::ZERO)
+        AttackState::new(Move::Skill(SkillId::Roseira), sword, Vec2::ZERO)
     }
 
     /// Se é um golpe forte: pesado, do meio do combo ou final.
@@ -227,7 +238,7 @@ impl AttackState {
     /// Se neste passo uma nova estocada começa e pode acertar os mesmos alvos.
     fn repeats(&self) -> bool {
         match self.mv {
-            Move::Technique(id) => id.repeats(self.t),
+            Move::Skill(id) => id.repeats(self.t),
             Move::Branch(branch) => {
                 self.phase() == Phase::Active && branch.repeats(self.t - self.marks().0 - 1)
             }
@@ -237,7 +248,7 @@ impl AttackState {
 
     /// Passos feitos quando a preparação e o corte terminam: 30% e 60% do golpe.
     pub(crate) fn marks(&self) -> (u32, u32) {
-        if let Move::Technique(id) = self.mv {
+        if let Move::Skill(id) = self.mv {
             return id.marks();
         }
         (
@@ -283,8 +294,10 @@ impl AttackState {
             Move::Branch(branch) => branch.power(),
             Move::Finisher => finish::power(self.sword),
             Move::Transition => 1.2,
-            Move::Technique(TechniqueId::PassoCortante) if self.link == LINKS => LAST_LINK_POWER,
-            Move::Technique(id) => id.power(),
+            Move::Skill(SkillId::PassoCortante) if self.link == LINKS => {
+                self.cast.power * LAST_LINK_BONUS
+            }
+            Move::Skill(_) => self.cast.power,
         }
     }
 
@@ -294,16 +307,14 @@ impl AttackState {
             Move::Heavy if matches!(self.gift, Gift::Oath(_)) => 30.0,
             Move::Heavy | Move::Finisher => 14.0,
             Move::Branch(branch) => branch.push(),
-            Move::Technique(id) => id.push(),
+            Move::Skill(id) => id.push(),
             _ => 4.0,
         }
     }
 
     /// Se este passo cortante ainda pode emendar outro.
     fn links(&self) -> bool {
-        self.mv == Move::Technique(TechniqueId::PassoCortante)
-            && self.link < LINKS
-            && !self.hit.is_empty()
+        self.mv == Move::Skill(SkillId::PassoCortante) && self.link < LINKS && !self.hit.is_empty()
     }
 
     /// Se o golpe leva o jogador por cima do que estiver no caminho.
@@ -327,7 +338,7 @@ impl AttackState {
             ),
             Move::Branch(branch) => PostureHit::Points(sword.posture * branch.posture()),
             Move::Counter => PostureHit::Points(sword.posture * 2.0),
-            Move::Technique(id) => id.posture(sword),
+            Move::Skill(id) => id.posture(sword),
             Move::Transition if self.kind == SwordKind::Greatsword => PostureHit::Break,
             Move::Transition if self.kind == SwordKind::Lance => {
                 PostureHit::Points(sword.posture * 2.0)
@@ -339,7 +350,7 @@ impl AttackState {
     /// Se este golpe é uma estocada, e não um corte.
     pub fn stabs(&self) -> bool {
         match (self.mv, self.kind) {
-            (Move::Technique(_) | Move::Finisher | Move::Counter, _) => false,
+            (Move::Skill(_) | Move::Finisher | Move::Counter, _) => false,
             (Move::Branch(branch), _) => {
                 matches!(branch, Branch::Triple | Branch::Skewer | Branch::Retreat)
             }
@@ -374,7 +385,7 @@ impl AttackState {
             Gift::None | Gift::Charge(_) | Gift::Blood => {}
         }
         Some(match (self.mv, self.kind) {
-            (Move::Technique(id), _) => return id.shape(),
+            (Move::Skill(id), _) => return id.shape(),
             (Move::Branch(branch), _) => branch.shape(reach),
             (Move::Finisher, _) => Shape::Arc {
                 reach: finish::REACH,
@@ -464,6 +475,9 @@ pub struct Player {
     /// Cargas de técnica prontas e acertos na próxima.
     pub charges: u8,
     pub charge_hits: u8,
+    /// A força de cada carga: a média do dano base das armas que a encheram. A última posição junta os
+    /// acertos da carga que ainda enche.
+    pub(crate) charge_power: [f32; MAX_CHARGES as usize + 1],
     pub level: u32,
     pub xp: u32,
     /// Pontos para gastar.
@@ -482,8 +496,7 @@ pub struct Player {
     /// E o que os do anel e do amuleto guardam.
     pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
-    /// Técnica fixada, se não for a da espada na mão.
-    pub pinned: Option<TechniqueId>,
+    pub loadout: Loadout,
     pub(crate) memories: [SwordProgress; SwordId::ALL.len()],
     pub workshop: crate::workshop::Workshop,
     /// Cada peça guardada.
@@ -535,6 +548,7 @@ impl Player {
             active: 0,
             charges: 0,
             charge_hits: 0,
+            charge_power: Default::default(),
             level: 1,
             xp: 0,
             points: 0,
@@ -547,7 +561,7 @@ impl Player {
             relic: RelicState::default(),
             charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
-            pinned: None,
+            loadout: Loadout::default(),
             memories: Default::default(),
             workshop: Default::default(),
             gear: Vec::new(),
@@ -667,7 +681,7 @@ impl Player {
         let shielded = matches!(&self.action, Action::Attack(a)
         if a.phase() != Phase::Recovery
             && match a.mv {
-                Move::Technique(id) => id.protects(),
+                Move::Skill(id) => id.protects(),
                 mv => mv == Move::Finisher,
             });
         dodging || shielded || self.recently_hurt() || !self.alive()
@@ -744,7 +758,7 @@ impl Player {
             self.swap(data, around.nearest, events);
         }
         let sword = self.sword().map(|id| data.sword(id));
-        self.start_action(input, pressed, stick, (sword, around), events);
+        self.start_action(input, pressed, stick, (sword, around), data, events);
         self.advance_action(input, pressed, stick, sword, (map, around), events);
     }
 
@@ -800,6 +814,7 @@ impl Player {
         pressed: Pressed,
         stick: Vec2,
         (sword, around): (Option<&SwordDef>, Around),
+        data: &GameData,
         events: &mut Vec<Event>,
     ) {
         let free = matches!(self.action, Action::Free);
@@ -824,11 +839,19 @@ impl Player {
         let Some(sword) = sword else { return };
         // O bloqueio do montante e o da lança valem enquanto segurado; as outras defesas, a cada toque.
         let holds = sword.kind.holds_guard();
-        let linking = matches!(&self.action, Action::Attack(a) if a.links());
-        if linking && input.technique {
-            // Continua o passo cortante, sem gastar outra carga.
-        } else if (free || recovering) && input.technique && self.charges > 0 {
-            self.start_technique(stick, sword, events);
+        let linking =
+            matches!(&self.action, Action::Attack(a) if a.links() && input.skills[a.cast.slot]);
+        if linking {
+            // A emenda é resolvida ao entrar na recuperação, sem gastar outra carga.
+            return;
+        }
+        let slot =
+            (0..self.open_slots()).find(|&i| input.skills[i] && self.loadout.slots[i].is_some());
+        if (free || recovering)
+            && self.charges > 0
+            && let Some(slot) = slot
+        {
+            self.start_skill(slot, stick, sword, data, events);
         } else if pressed.heavy && (free || (recovering && around.broken.is_some())) {
             self.start_heavy(stick, sword, 0, around);
         } else if free && input.light {
@@ -852,25 +875,44 @@ impl Player {
         self.begin(attack);
     }
 
-    fn start_technique(&mut self, stick: Vec2, sword: &SwordDef, events: &mut Vec<Event>) {
-        let Some(id) = self.current_technique() else {
+    fn start_skill(
+        &mut self,
+        slot: usize,
+        stick: Vec2,
+        sword: &SwordDef,
+        data: &GameData,
+        events: &mut Vec<Event>,
+    ) {
+        let Some(id) = self.loadout.slots[slot] else {
             return;
         };
-        self.charges -= 1;
+        let cast = Cast {
+            slot,
+            power: data.skill(id).power * self.spend_charge(sword),
+        };
         self.face(stick);
-        if id == TechniqueId::Roseira {
-            self.action = Action::Thorns { t: 0 };
+        if id == SkillId::Roseira {
+            self.action = Action::Thorns { t: 0, cast };
         } else {
-            let attack = AttackState::new(Move::Technique(id), sword, self.facing.vec());
+            let mut attack = AttackState::new(Move::Skill(id), sword, self.facing.vec());
+            attack.cast = cast;
             self.begin(attack);
         }
-        events.push(Event::Technique(id));
+        events.push(Event::Skill(id));
+    }
+
+    /// Gasta uma carga. Devolve a força dela contra a da arma na mão, para trocar de arma só na hora da
+    /// skill não render mais.
+    fn spend_charge(&mut self, sword: &SwordDef) -> f32 {
+        self.charges -= 1;
+        let power = std::mem::take(&mut self.charge_power[usize::from(self.charges)]);
+        if power > 0.0 { power / sword.base } else { 1.0 }
     }
 
     /// Emenda outro passo cortante, para onde o jogador aponta ou para o inimigo mais próximo.
     fn next_link(
         &mut self,
-        link: u8,
+        (link, cast): (u8, Cast),
         stick: Vec2,
         sword: &SwordDef,
         nearest: Option<Vec2>,
@@ -878,11 +920,12 @@ impl Player {
     ) {
         let toward = nearest.map_or(Vec2::ZERO, |n| n - self.pos);
         self.face(if stick == Vec2::ZERO { toward } else { stick });
-        let mv = Move::Technique(TechniqueId::PassoCortante);
+        let mv = Move::Skill(SkillId::PassoCortante);
         let mut attack = AttackState::new(mv, sword, self.facing.vec());
         attack.link = link;
+        attack.cast = cast;
         self.begin(attack);
-        events.push(Event::Technique(TechniqueId::PassoCortante));
+        events.push(Event::Skill(SkillId::PassoCortante));
     }
 
     /// O golpe que um toque no pesado solta depois de `lights` leves. A lua cheia e a promessa
@@ -1018,7 +1061,7 @@ impl Player {
                 }
                 self.pos = map.slide(self.pos, PLAYER_HALF, attack.movement());
                 if attack.phase() != Phase::Windup {
-                    attack.chained |= input.technique;
+                    attack.chained |= input.skills[attack.cast.slot];
                     if pressed.heavy {
                         attack.queued = Some(Queued::Heavy);
                     } else if input.light {
@@ -1026,7 +1069,7 @@ impl Player {
                     }
                 }
                 if attack.chained && attack.links() && attack.phase() == Phase::Recovery {
-                    let link = attack.link + 1;
+                    let link = (attack.link + 1, attack.cast);
                     if let Some(sword) = sword {
                         self.next_link(link, stick, sword, around.nearest, events);
                     }
@@ -1059,9 +1102,9 @@ impl Player {
                     self.action = Action::Free;
                 }
             }
-            Action::Thorns { t } => {
+            Action::Thorns { t, .. } => {
                 *t += 1;
-                if *t >= TechniqueId::Roseira.total() {
+                if *t >= SkillId::Roseira.total() {
                     self.action = Action::Free;
                 }
             }
@@ -1075,17 +1118,22 @@ impl Player {
         }
     }
 
-    /// Conta um acerto, que gasta o fio da esquiva perfeita. Os de técnica não enchem cargas, para
-    /// uma não pagar a outra.
-    pub(crate) fn landed_hit(&mut self, technique: bool) {
+    /// Conta um acerto, que gasta o fio da esquiva perfeita. `base` é o dano base da arma; os acertos
+    /// de skill não o têm e não enchem cargas, para uma não pagar a outra.
+    pub(crate) fn landed_hit(&mut self, base: Option<f32>) {
         self.since_hit = 0;
         self.focus = 0;
         if self.class == ClassId::Ronin {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
-        if self.charges < MAX_CHARGES && !technique {
+        if let Some(base) = base
+            && self.charges < MAX_CHARGES
+        {
             self.charge_hits += 1;
+            self.charge_power[usize::from(MAX_CHARGES)] += base;
             if self.charge_hits == HITS_PER_CHARGE {
+                let sum = std::mem::take(&mut self.charge_power[usize::from(MAX_CHARGES)]);
+                self.charge_power[usize::from(self.charges)] = sum / f32::from(HITS_PER_CHARGE);
                 self.charge_hits = 0;
                 self.charges += 1;
             }
@@ -1118,7 +1166,11 @@ impl Player {
 
     /// Um espinho, que sai sem tirar o jogador do que está fazendo.
     pub(crate) fn thorn(&mut self, sword: &SwordDef) -> AttackState {
-        self.keen(AttackState::thorn(sword))
+        let mut thorn = AttackState::thorn(sword);
+        if let Action::Thorns { cast, .. } = self.action {
+            thorn.cast = cast;
+        }
+        self.keen(thorn)
     }
 
     /// A Precisão. Todo ataque do jogador passa por aqui uma vez, ao começar; estilhaços e brasas

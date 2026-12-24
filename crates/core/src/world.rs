@@ -21,7 +21,7 @@ use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
 use crate::progress::lesson;
 use crate::seen::Seen;
 use crate::strike::{blow_of, pierce, receive, strike, strike_at, wound};
-use crate::technique::TechniqueId;
+use crate::skill::SkillId;
 use crate::trial::Trial;
 use crate::trick::Shot;
 use crate::venom::{SPLASH, SPORES, VIPER_BITE, Venom};
@@ -139,7 +139,7 @@ pub enum Event {
     Transition {
         kind: SwordKind,
     },
-    Technique(TechniqueId),
+    Skill(SkillId),
     LevelUp(u32),
     SwordLevel {
         id: SwordId,
@@ -321,6 +321,8 @@ const SPARKS_POWER: f32 = 0.6;
 /// O que só acontece uma vez por partida.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Flags {
+    #[serde(default)]
+    pub embers: [bool; 3],
     pub chests: [bool; 2],
     pub stone: bool,
     pub duelist: bool,
@@ -898,9 +900,7 @@ impl World {
         let Action::Attack(attack) = self.player.action.clone() else {
             return;
         };
-        let Some(sword) = self.player.sword().map(|id| self.data.sword(id).clone()) else {
-            return;
-        };
+        let sword = self.data.sword(attack.sword).clone();
         if attack.phase() != Phase::Active {
             return;
         }
@@ -936,7 +936,15 @@ impl World {
                 continue;
             };
             reached.push(enemy.id);
-            let Some(amount) = strike_at(enemy, def, (touch, &blow), events) else {
+            let mut radial;
+            let blow = if attack.mv == Move::Skill(SkillId::Roda) {
+                radial = blow.clone();
+                radial.dir = (touch.at - from).normalized();
+                &radial
+            } else {
+                &blow
+            };
+            let Some(amount) = strike_at(enemy, def, (touch, blow), events) else {
                 continue;
             };
             landed.push((enemy.id, amount));
@@ -978,7 +986,7 @@ impl World {
                 let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, dir).amount();
                 enemy.poison(pulse, sword.id);
             }
-            if sword.id == SwordId::Agulha && (blow.light || blow.technique) {
+            if sword.id == SwordId::Agulha && (blow.light || blow.skill) {
                 enemy.stitch();
             }
             if attack.mv == Move::Branch(Branch::Shoulder) && !enemy.elite() {
@@ -989,7 +997,7 @@ impl World {
             if roses > 0 {
                 self.player.soul.roses = 0;
             }
-            if attack.mv == Move::Technique(TechniqueId::MilPontos) {
+            if attack.mv == Move::Skill(SkillId::MilPontos) {
                 self.sew(first);
             }
             if attack.mv == Move::Finisher {
@@ -1007,7 +1015,7 @@ impl World {
             self.player.heal(life, events);
         }
         for n in 0..landed.len() {
-            self.player.landed_hit(blow.technique);
+            self.player.landed_hit((!blow.skill).then_some(sword.base));
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }

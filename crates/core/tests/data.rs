@@ -8,9 +8,10 @@ const BOSS: &str = include_str!("../../../data/boss.ron");
 const AKANE: &str = include_str!("../../../data/akane.ron");
 const MURASAKI: &str = include_str!("../../../data/murasaki.ron");
 const LOOT: &str = include_str!("../../../data/loot.ron");
+const SKILLS: &str = include_str!("../../../data/skills.ron");
 
 fn real() -> GameData {
-    GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT)
+    GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT, SKILLS)
         .expect("os dados do jogo devem ser válidos")
 }
 
@@ -93,28 +94,45 @@ fn enemies_have_the_designed_numbers() {
 #[test]
 fn a_missing_sword_is_reported_by_name() {
     let without = SWORDS.replace("id: Agulha", "id: VentoRaso");
-    let err = GameData::parse(&without, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT)
-        .expect_err("deveria falhar");
+    let err = GameData::parse(
+        &without, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT, SKILLS,
+    )
+    .expect_err("deveria falhar");
     assert!(err.contains("VentoRaso"), "deve citar a repetida: {err}");
 
     let start = SWORDS.find("(id: Agulha").expect("Agulha nos dados");
     let end = start + SWORDS[start..].find("),").expect("fim da entrada") + 2;
     let removed = format!("{}{}", &SWORDS[..start], &SWORDS[end..]);
-    let err = GameData::parse(&removed, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT)
-        .expect_err("deveria falhar");
+    let err = GameData::parse(
+        &removed, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, LOOT, SKILLS,
+    )
+    .expect_err("deveria falhar");
     assert!(err.contains("Agulha"), "deve citar a que falta: {err}");
 }
 
 #[test]
 fn a_broken_file_is_reported_by_file_name() {
-    let err = GameData::parse(SWORDS, "[(id: Ronin", ENEMIES, BOSS, AKANE, MURASAKI, LOOT)
-        .expect_err("deveria falhar");
+    let err = GameData::parse(
+        SWORDS,
+        "[(id: Ronin",
+        ENEMIES,
+        BOSS,
+        AKANE,
+        MURASAKI,
+        LOOT,
+        SKILLS,
+    )
+    .expect_err("deveria falhar");
     assert!(err.contains("classes.ron"), "{err}");
 }
 
 #[test]
 fn loot_tables_that_break_the_ceiling_are_refused() {
-    let parse = |loot: &str| GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot);
+    let parse = |loot: &str| {
+        GameData::parse(
+            SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot, SKILLS,
+        )
+    };
     assert!(parse(LOOT).is_ok());
     // Comum com chance de tier II passa do teto, mesmo somando 100.
     let ceiling = LOOT.replace("(100, 0, 0, 0, 0)", "(90, 10, 0, 0, 0)");
@@ -139,7 +157,11 @@ fn loot_tables_that_break_the_ceiling_are_refused() {
 
 #[test]
 fn broken_wear_tables_are_refused() {
-    let parse = |loot: &str| GameData::parse(SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot);
+    let parse = |loot: &str| {
+        GameData::parse(
+            SWORDS, CLASSES, ENEMIES, BOSS, AKANE, MURASAKI, loot, SKILLS,
+        )
+    };
     assert!(parse(LOOT).is_ok());
     for (from, to) in [
         ("Chapéu de Palha", "  "),

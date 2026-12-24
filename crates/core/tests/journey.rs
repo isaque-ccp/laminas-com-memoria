@@ -121,7 +121,7 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
-        technique: w.player.charges > 0,
+        skills: [w.player.charges > 0, false, false],
         ..NONE
     };
     let open = matches!(
@@ -269,6 +269,8 @@ fn wear_if_better(w: &mut World, id: GearId) {
 
 fn play(class: ClassId, starter: SwordId, seed: u64, distracted: bool) -> Journey {
     let mut w = World::new_game(data(), all_lands(), class, seed);
+    let first = laminas_core::skill::SkillId::of_class(class)[0];
+    assert!(w.start_build(first, laminas_core::modifier::ModId::Brasa));
     let mut journey = Journey::default();
     let (mut resting, mut lost) = (false, 0);
     // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos

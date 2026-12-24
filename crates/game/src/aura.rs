@@ -10,7 +10,7 @@ use laminas_core::lands::Realm;
 use laminas_core::math::{Vec2 as Pos, ticks};
 use laminas_core::player::{Action, Player};
 use laminas_core::soul::{FULL_MOON, charge_level};
-use laminas_core::technique::{TIDE_DEPTH, TIDE_HALF};
+use laminas_core::skill::{TIDE_DEPTH, TIDE_HALF};
 use laminas_core::world::World;
 use macroquad::prelude::*;
 

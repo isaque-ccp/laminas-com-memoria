@@ -218,8 +218,9 @@ fn a_parried_lance_goes_back_and_the_wall_stops_it() {
     assert_eq!((hurts(&events), hits(&events).len()), (0, 1));
 
     let mut w = garden(SwordId::QuebraMuro);
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
-    tap(&mut w, TECHNIQUE, 39);
+    tap(&mut w, SKILL, 39);
     assert!(w.rampart.is_some());
     w.spawn(EnemyKind::Acolyte, w.player.pos + vec2(90.0, 0.0));
     w.enemies[0].state = EnemyState::Windup { left: 1 };

@@ -6,9 +6,10 @@ use crate::enemy::{EnemyState, EntityId};
 use crate::math::{Vec2, ticks};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, PLAYER_RADIUS, Phase};
 use crate::strike::{Blow, strike, strike_at, wound};
-use crate::technique::{
+use crate::skill::{
+    RISCO_RADIUS, RISCO_RANGE, RISCO_SPEED,
     SERPENT_BITES, SERPENT_RADIUS, SERPENT_RANGE, SERPENT_SPEED, TIDE_DEPTH, TIDE_DRINK, TIDE_HALF,
-    TIDE_MOST, TIDE_RANGE, TIDE_SPEED, TechniqueId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
+    TIDE_MOST, TIDE_RANGE, TIDE_SPEED, SkillId, WAVE_RADIUS, WAVE_RANGE, WAVE_SPEED,
 };
 use crate::world::{DOSE_POWER, Echo, Event, World};
 
@@ -19,7 +20,9 @@ const SHARD_SPREAD: f32 = 0.28;
 const SHARD_RANGE: f32 = 96.0;
 const SHARD_SPEED: f32 = 5.0;
 const SHARD_RADIUS: f32 = 5.0;
+// Frações do golpe original para que os efeitos também acompanhem a velocidade da arma.
 const SHARD_POWER: f32 = 0.8;
+const TREMOR_POWER: f32 = 1.5;
 const RETURNED_SPEED: f32 = 4.5;
 const RETURNED_RANGE: f32 = 220.0;
 
@@ -27,6 +30,7 @@ const RETURNED_RANGE: f32 = 220.0;
 const SERPENT_SIGHT: f32 = 170.0;
 const SERPENT_TURN: f32 = 0.17;
 const SERPENT_REST: u32 = 16;
+const SERPENT_DOSE_SHARE: f32 = DOSE_POWER / 0.9;
 
 /// Duração do muro e distância dele até quem o ergueu.
 pub const RAMPART_S: f32 = 6.0;
@@ -45,13 +49,14 @@ const BURST_REACH: f32 = 140.0;
 const BURST_POWER: f32 = 0.35;
 const BURST_PULL: f32 = 8.0;
 
-const SMASH_POWER: f32 = 1.5;
+const SMASH_SHARE: f32 = 1.5 / 2.0;
 const SMASH_POSTURE: f32 = 40.0;
 /// Quanto a parede precisa segurar o inimigo para ele ser esmagado.
 const SMASH_GAP: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WaveKind {
+    Risco,
     /// O corte do Crescente, indo ou já voltando.
     Crescent { back: bool },
     /// Um estilhaço do muro.
@@ -110,6 +115,7 @@ impl Wave {
                 let aside = (to - self.dir * ahead).length();
                 return ahead.abs() <= TIDE_DEPTH + size && aside <= TIDE_HALF + size;
             }
+            WaveKind::Risco => RISCO_RADIUS,
             WaveKind::Shard => SHARD_RADIUS,
             WaveKind::Serpent => SERPENT_RADIUS,
             WaveKind::Crescent { .. } | WaveKind::Returned => WAVE_RADIUS,
@@ -145,25 +151,31 @@ impl World {
     /// O que um golpe solta no primeiro passo do corte. O que voa se afia só quando acerta.
     pub(crate) fn unleash(&mut self, mv: Move, blow: &Blow, events: &mut Vec<Event>) {
         match mv {
-            Move::Technique(TechniqueId::Crescente) => self.waves.push(Wave::new(
+            Move::Skill(SkillId::Risco) => self.waves.push(Wave::new(
+                self.player.pos,
+                WaveKind::Risco,
+                RISCO_RANGE,
+                blow.clone(),
+            )),
+            Move::Skill(SkillId::Crescente) => self.waves.push(Wave::new(
                 self.player.pos,
                 WaveKind::Crescent { back: false },
                 WAVE_RANGE,
                 blow.clone(),
             )),
-            Move::Technique(TechniqueId::MareRubra) => self.waves.push(Wave::new(
+            Move::Skill(SkillId::MareRubra) => self.waves.push(Wave::new(
                 self.player.pos,
                 WaveKind::Tide,
                 TIDE_RANGE,
                 blow.clone(),
             )),
-            Move::Technique(TechniqueId::SerpenteViva) => self.waves.push(Wave::new(
+            Move::Skill(SkillId::SerpenteViva) => self.waves.push(Wave::new(
                 self.player.pos,
                 WaveKind::Serpent,
                 SERPENT_RANGE,
                 blow.clone(),
             )),
-            Move::Technique(TechniqueId::Tremor) => {
+            Move::Skill(SkillId::Tremor) => {
                 self.shatter(blow.dir, events);
                 self.raise_rampart(blow, events);
             }
@@ -182,6 +194,7 @@ impl World {
         for wave in &mut self.waves {
             let speed = match wave.kind {
                 WaveKind::Crescent { .. } => WAVE_SPEED,
+                WaveKind::Risco => RISCO_SPEED,
                 WaveKind::Shard => SHARD_SPEED,
                 WaveKind::Returned => RETURNED_SPEED,
                 WaveKind::Tide => TIDE_SPEED,
@@ -225,7 +238,11 @@ impl World {
                         wave.left = 0.0;
                     }
                 }
-                WaveKind::Shard | WaveKind::Returned | WaveKind::Tide | WaveKind::Serpent => {
+                WaveKind::Risco
+                | WaveKind::Shard
+                | WaveKind::Returned
+                | WaveKind::Tide
+                | WaveKind::Serpent => {
                     if self.map.solid_at(next) {
                         if wave.kind == WaveKind::Serpent {
                             // Dá a volta em vez de se quebrar na parede.
@@ -258,7 +275,8 @@ impl World {
                     }
                     if let Some(amount) = strike_at(enemy, def, (touch, &blow), events) {
                         if wave.kind == WaveKind::Serpent {
-                            let pulse = blow.offshoot(DOSE_POWER, 0.0, 0.0, blow.dir).amount();
+                            let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
+                            let pulse = blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
                             enemy.dose(1, pulse, wave.blow.sword);
                         }
                         landed.push(((enemy.id, amount), wave.blow.sword));
@@ -277,7 +295,7 @@ impl World {
         self.player.heal(drunk, events);
         self.player.relic = player.relic;
         for (hit, sword) in landed {
-            self.player.landed_hit(true);
+            self.player.landed_hit(None);
             self.pull_thread(&[hit], sword, events);
         }
     }
@@ -306,10 +324,11 @@ impl World {
         let Some(rampart) = self.rampart.take() else {
             return;
         };
+        let power = rampart.blow.damage.mv / TREMOR_POWER * SHARD_POWER;
         for n in 0..SHARDS {
             let from = rampart.blocks[n as usize * rampart.blocks.len() / SHARDS as usize];
             let dir = dir.turned(f32::from(n - SHARDS / 2) * SHARD_SPREAD);
-            let mut blow = rampart.blow.offshoot(SHARD_POWER, 12.0, 10.0, dir);
+            let mut blow = rampart.blow.offshoot(power, 12.0, 10.0, dir);
             // O muro espera por segundos: os estilhaços já não são o ataque que o ergueu.
             blow.stamp = None;
             self.waves
@@ -329,7 +348,7 @@ impl World {
     ) {
         let strong = match attack.mv {
             Move::Heavy | Move::Branch(_) | Move::Finisher => true,
-            Move::Technique(id) => id != TechniqueId::Tremor,
+            Move::Skill(id) => id != SkillId::Tremor,
             _ => false,
         };
         let from = self.player.pos;
@@ -486,7 +505,7 @@ impl World {
         let Action::Attack(attack) = &mut self.player.action else {
             return;
         };
-        let charging = attack.mv == Move::Technique(TechniqueId::Investida)
+        let charging = attack.mv == Move::Skill(SkillId::Investida)
             && attack.phase() == Phase::Active
             && !attack.hit.is_empty();
         if !charging {
@@ -494,9 +513,8 @@ impl World {
         }
         let dir = self.player.facing.vec();
         let last = attack.t == attack.marks().1;
-        let Some(sword) = self.player.equipped[self.player.active] else {
-            return;
-        };
+        let sword = attack.sword;
+        let power = attack.cast.power * SMASH_SHARE;
         let mut smashed = Vec::new();
         for enemy in &mut self.enemies {
             let held = attack.hit.contains(&enemy.id) && !enemy.elite();
@@ -525,7 +543,7 @@ impl World {
         let blow =
             crate::strike::blow_of(&attack.clone(), &self.player, self.data.sword(sword), dir)
                 .braced(&self.player)
-                .offshoot(SMASH_POWER, SMASH_POSTURE, 0.0, dir);
+                .offshoot(power, SMASH_POSTURE, 0.0, dir);
         let mut landed = Vec::new();
         for enemy in &mut self.enemies {
             if smashed.contains(&enemy.id) {

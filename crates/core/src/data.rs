@@ -7,6 +7,9 @@ use crate::enemy::Enemy;
 use crate::gear::{AffixKind, Effect, MAX_AFFIX_VALUE, Slot};
 use crate::lands::Realm;
 use crate::loot::{CharmKind, LootDef, Rarity};
+use crate::modifier::{ModDef, ModId};
+pub use crate::skill::SkillBook;
+use crate::skill::{SkillDef, SkillId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum SwordKind {
@@ -447,9 +450,11 @@ pub struct GameData {
     pub akane: AkaneDef,
     pub murasaki: MurasakiDef,
     pub loot: LootDef,
+    pub skills: SkillBook,
 }
 
 impl GameData {
+    #[allow(clippy::too_many_arguments)]
     pub fn parse(
         swords: &str,
         classes: &str,
@@ -458,7 +463,19 @@ impl GameData {
         akane: &str,
         murasaki: &str,
         loot: &str,
+        skills: &str,
     ) -> Result<Self, String> {
+        let file = "skills.ron";
+        let mut skills: SkillBook = ron::from_str(skills).map_err(|e| format!("{file}: {e}"))?;
+        skills.skills = in_order(file, skills.skills, &SkillId::ALL, |s| s.id)?;
+        skills.mods = in_order(file, skills.mods, &ModId::ALL, |m| m.id)?;
+        if skills
+            .skills
+            .iter()
+            .any(|s| !s.power.is_finite() || s.power <= 0.0)
+        {
+            return Err(format!("{file}: dano inválido"));
+        }
         let file = "loot.ron";
         let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;
         loot.charms = in_order(file, loot.charms, &CharmKind::ALL, |c| c.kind)?;
@@ -479,7 +496,16 @@ impl GameData {
             akane: ron::from_str(akane).map_err(|e| format!("akane.ron: {e}"))?,
             murasaki: ron::from_str(murasaki).map_err(|e| format!("murasaki.ron: {e}"))?,
             loot,
+            skills,
         })
+    }
+
+    pub fn skill(&self, id: SkillId) -> &SkillDef {
+        &self.skills.skills[id as usize]
+    }
+
+    pub fn modifier(&self, id: ModId) -> &ModDef {
+        &self.skills.mods[id as usize]
     }
 
     pub fn sword(&self, id: SwordId) -> &SwordDef {

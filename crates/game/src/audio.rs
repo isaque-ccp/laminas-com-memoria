@@ -4,7 +4,7 @@ use laminas_core::data::SwordId;
 use laminas_core::gear::Effect;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::world::Event;
 use macroquad::audio::{PlaySoundParams, Sound, load_sound_from_bytes, play_sound};
 
@@ -151,8 +151,8 @@ pub fn prize_sound(rarity: Rarity) -> Sfx {
 pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
     Some(match event {
         // O Tremor soa pelo muro que ergue; as outras técnicas, pela espada de onde vieram.
-        Event::Swung(Move::Technique(TechniqueId::Tremor)) => return None,
-        Event::Swung(Move::Technique(id)) => Sfx::swing(id.sword()),
+        Event::Swung(Move::Skill(SkillId::Tremor)) => return None,
+        Event::Swung(Move::Skill(id)) => Sfx::swing(id.sword().or(sword)?),
         Event::Swung(_) => Sfx::swing(sword?),
         Event::PerfectDodge { .. } => Sfx::Perfect,
         Event::Finished { .. } => Sfx::Finish,
@@ -167,7 +167,7 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Burst { .. } => Sfx::Burst,
         Event::RampartRaised { .. } => Sfx::Rise,
         Event::RampartBroken { .. } | Event::Smashed { .. } => Sfx::Shatter,
-        Event::Rooted { .. } | Event::Technique(TechniqueId::Roseira) => Sfx::Roots,
+        Event::Rooted { .. } | Event::Skill(SkillId::Roseira) => Sfx::Roots,
         Event::Endured { .. } => Sfx::Hurt,
         Event::Hit { .. } | Event::Quake { .. } => Sfx::Hit,
         Event::Blocked | Event::Parried | Event::EnemyBlocked { .. } | Event::ArenaLocked => {

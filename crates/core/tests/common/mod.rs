@@ -10,7 +10,9 @@ use laminas_core::lands::{Lands, Place};
 use laminas_core::loot::{Prize, Rarity};
 use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
+use laminas_core::modifier::ModId;
 use laminas_core::player::Action;
+use laminas_core::skill::SkillId;
 use laminas_core::progress::Stat;
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
@@ -19,7 +21,7 @@ pub const NONE: Input = Input {
     mv: Vec2::ZERO,
     light: false,
     heavy: false,
-    technique: false,
+    skills: [false; 3],
     dodge: false,
     guard: false,
     swap: false,
@@ -39,8 +41,8 @@ pub const GUARD: Input = Input {
     ..NONE
 };
 pub const SWAP: Input = Input { swap: true, ..NONE };
-pub const TECHNIQUE: Input = Input {
-    technique: true,
+pub const SKILL: Input = Input {
+    skills: [true, false, false],
     ..NONE
 };
 pub const INTERACT: Input = Input {
@@ -72,6 +74,7 @@ fn with_swords(swords: &str) -> GameData {
         include_str!("../../../../data/akane.ron"),
         include_str!("../../../../data/murasaki.ron"),
         include_str!("../../../../data/loot.ron"),
+        include_str!("../../../../data/skills.ron"),
     )
     .unwrap()
 }
@@ -85,6 +88,32 @@ pub fn arena_with(class: ClassId, sword: SwordId) -> World {
 
 pub fn arena(sword: SwordId) -> World {
     arena_with(ClassId::Ronin, sword)
+}
+
+pub fn equip_skill(w: &mut World, skill: SkillId) {
+    if !w.player.knows(skill) {
+        w.player.loadout.taught.push(skill);
+    }
+    assert!(w.player.put_skill(0, Some(skill)));
+}
+
+pub fn equip_sword_skill(w: &mut World) {
+    let skill = SkillId::taught_by(w.player.sword().unwrap());
+    equip_skill(w, skill);
+}
+
+pub fn with_skill(skill: SkillId) -> World {
+    let mut w = arena(SwordId::VentoRaso);
+    equip_skill(&mut w, skill);
+    w.player.charges = 1;
+    w
+}
+
+pub fn with_modifier(skill: SkillId, id: ModId) -> World {
+    let mut w = with_skill(skill);
+    w.player.loadout.mods.push(id);
+    assert!(w.fit(0, id));
+    w
 }
 
 /// Um alvo que não reage nem cai, a `offset` do jogador. Devolve o índice dele.
@@ -171,6 +200,7 @@ pub fn prepare(w: &mut World, level: u32, id: SwordId) {
         }
     }
     w.player.gain_sword_xp(id, 1000);
+    assert!(w.player.put_skill(0, Some(SkillId::taught_by(id))));
     w.player.hp = w.player.max_hp;
 }
 
@@ -356,7 +386,7 @@ pub fn read_serpent(w: &World, her: &Enemy, boss: &Boss) -> Input {
     let hit = |to: Vec2| Input {
         mv: to.normalized() * 0.01,
         light: true,
-        technique: w.player.charges > 0,
+        skills: [w.player.charges > 0, false, false],
         ..NONE
     };
     let to = her.pos - here;

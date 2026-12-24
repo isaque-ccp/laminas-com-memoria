@@ -12,7 +12,7 @@ use crate::loot::{LootDef, Prize, Rarity};
 use crate::map::TILE;
 use crate::math::vec2;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
-use crate::technique::TechniqueId;
+use crate::loadout::Loadout;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
@@ -82,7 +82,8 @@ struct SaveFile {
     endurance: u32,
     swords: Vec<SavedSword>,
     equipped: [Option<SwordId>; 2],
-    pinned: Option<TechniqueId>,
+    #[serde(default)]
+    loadout: Loadout,
     flags: Flags,
     last_campfire: u8,
     /// O castelo cuja porta do chefe é o checkpoint.
@@ -126,7 +127,7 @@ pub fn to_text(world: &World) -> String {
             })
             .collect(),
         equipped: p.equipped,
-        pinned: p.pinned,
+        loadout: p.loadout.clone(),
         flags: world.flags,
         last_campfire: world.last_campfire,
         doorstep: world.doorstep,
@@ -212,7 +213,10 @@ pub fn from_text(text: &str, data: GameData, lands: impl Into<Lands>) -> Result<
     p.next_gear = file.next_gear;
     p.equipped = file.equipped;
     p.active = usize::from(p.equipped[0].is_none() && p.equipped[1].is_some());
-    p.pinned = file.pinned;
+    p.loadout = file.loadout;
+    if !p.valid_loadout(world.flags.bragar) {
+        return Err(SaveError::Unreadable("skill ou encaixe impossível".into()));
+    }
     p.worn = file.worn;
     p.boons = file.boons;
     p.dress(&world.data);
@@ -376,13 +380,6 @@ fn check(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
     rule(
         file.swords.is_empty() || equipped.iter().any(Option::is_some),
         "nenhuma espada na mão",
-    )?;
-    rule(
-        file.pinned.is_none_or(|t| {
-            let mut mine = file.swords.iter();
-            mine.any(|s| TechniqueId::of(s.id) == t && s.level == MAX_SWORD_LEVEL)
-        }),
-        "técnica fixada sem ter sido aprendida",
     )?;
     for boss in [
         (EnemyKind::Bragar, file.flags.bragar),

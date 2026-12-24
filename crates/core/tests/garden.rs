@@ -42,13 +42,14 @@ fn the_portal_is_solid_until_it_opens() {
 #[test]
 fn dodging_does_not_cross_the_sealed_portal() {
     let mut w = small();
+    equip_sword_skill(&mut w);
     let gate = w.map.first(GATE).unwrap();
     for _ in 0..6 {
         tap(&mut w, Input { dodge: true, ..UP }, 40);
         tap(
             &mut w,
             Input {
-                technique: true,
+                skills: [true, false, false],
                 ..UP
             },
             40,

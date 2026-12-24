@@ -37,7 +37,7 @@ pub fn read_input() -> Input {
         ),
         light: is_key_pressed(KeyCode::J),
         heavy: is_key_down(KeyCode::K),
-        technique: is_key_pressed(KeyCode::L),
+        skills: [KeyCode::L, KeyCode::U, KeyCode::O].map(is_key_pressed),
         dodge: is_key_pressed(KeyCode::Space),
         guard: down(&[KeyCode::LeftShift, KeyCode::RightShift]),
         swap: is_key_pressed(KeyCode::Q),
@@ -98,7 +98,7 @@ pub fn merge(keyboard: Input, pad: Input) -> Input {
         mv: if strongest { keyboard.mv } else { pad.mv },
         light: keyboard.light || pad.light,
         heavy: keyboard.heavy || pad.heavy,
-        technique: keyboard.technique || pad.technique,
+        skills: std::array::from_fn(|i| keyboard.skills[i] || pad.skills[i]),
         dodge: keyboard.dodge || pad.dodge,
         guard: keyboard.guard || pad.guard,
         swap: keyboard.swap || pad.swap,
@@ -112,7 +112,7 @@ fn tap(input: &mut Input, button: Button) {
     match button {
         Button::West => input.light = true,
         Button::North => input.heavy = true,
-        Button::RightTrigger => input.technique = true,
+        Button::RightTrigger => input.skills[0] = true,
         Button::South => input.dodge = true,
         Button::LeftTrigger => input.guard = true,
         Button::RightTrigger2 => input.swap = true,
@@ -243,7 +243,9 @@ impl Latch {
         let t = &mut self.tapped;
         t.light |= input.light;
         t.heavy |= input.heavy;
-        t.technique |= input.technique;
+        for (tap, down) in t.skills.iter_mut().zip(input.skills) {
+            *tap |= down;
+        }
         t.dodge |= input.dodge;
         t.guard |= input.guard;
         t.swap |= input.swap;
@@ -362,6 +364,24 @@ mod tests {
     }
 
     #[test]
+    fn skill_taps_from_both_devices_survive_one_step() {
+        let mut latch = Latch::default();
+        let mut pad = Input::default();
+        tap(&mut pad, Button::RightTrigger);
+        let keyboard = Input {
+            skills: [false, true, false],
+            ..Input::default()
+        };
+        latch.read(merge(keyboard, pad));
+        latch.read(Input {
+            skills: [false, false, true],
+            ..Input::default()
+        });
+        assert_eq!(latch.take().skills, [true; 3]);
+        assert_eq!(latch.take().skills, [false; 3]);
+    }
+
+    #[test]
     fn pad_buttons_follow_the_design() {
         let pressed = |button| {
             let mut input = Input::default();
@@ -369,7 +389,7 @@ mod tests {
             input
         };
         assert!(pressed(Button::West).light && pressed(Button::North).heavy);
-        assert!(pressed(Button::RightTrigger).technique && pressed(Button::South).dodge);
+        assert!(pressed(Button::RightTrigger).skills[0] && pressed(Button::South).dodge);
         assert!(pressed(Button::LeftTrigger).guard && pressed(Button::RightTrigger2).swap);
         assert!(pressed(Button::East).interact);
         assert_eq!(menu_button(Button::Start, true), Some(MenuAction::Pause));

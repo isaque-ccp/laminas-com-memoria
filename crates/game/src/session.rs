@@ -10,7 +10,7 @@ use laminas_core::relic::{CUT_REACH, RUIN_REACH};
 use laminas_core::workshop::Item;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
-use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
+use laminas_core::skill::{TREMOR_RADIUS, SkillId};
 use laminas_core::trial::Trial;
 use laminas_core::world::{Echo, Event, SPARKS_REACH, World};
 use macroquad::color::Color;
@@ -430,7 +430,7 @@ impl Session {
                     self.shake = SHAKE;
                 }
             }
-            Event::Swung(Move::Technique(TechniqueId::Tremor)) => {
+            Event::Swung(Move::Skill(SkillId::Tremor)) => {
                 let radius = TREMOR_RADIUS;
                 self.show(FxKind::Quake { radius }, player);
                 self.shake = SHAKE;
@@ -786,7 +786,7 @@ impl Session {
             | Event::ThornsRose { .. }
             | Event::Drank { .. }
             | Event::Transition { .. }
-            | Event::Technique(_)
+            | Event::Skill(_)
             | Event::Charged(_)
             | Event::Rooted { .. }
             | Event::Died => {}

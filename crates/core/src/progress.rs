@@ -1,6 +1,5 @@
 use crate::data::{ClassId, SwordId};
 use crate::player::Player;
-use crate::technique::TechniqueId;
 
 pub const MAX_LEVEL: u32 = 40;
 pub const MAX_SWORD_LEVEL: u32 = 5;
@@ -132,24 +131,5 @@ impl Player {
 
     pub fn mastered(&self, id: SwordId) -> bool {
         self.memory(id).level == MAX_SWORD_LEVEL
-    }
-
-    /// Se domina alguma das espadas que têm esta técnica.
-    pub fn learned(&self, technique: TechniqueId) -> bool {
-        let mut swords = SwordId::ALL.into_iter();
-        swords.any(|id| TechniqueId::of(id) == technique && self.mastered(id))
-    }
-
-    /// Fixa uma técnica já aprendida, ou volta a usar a da espada na mão com `None`.
-    pub fn pin_technique(&mut self, technique: Option<TechniqueId>) -> bool {
-        if technique.is_some_and(|t| !self.learned(t)) {
-            return false;
-        }
-        self.pinned = technique;
-        true
-    }
-
-    pub fn current_technique(&self) -> Option<TechniqueId> {
-        self.pinned.or_else(|| self.sword().map(TechniqueId::of))
     }
 }

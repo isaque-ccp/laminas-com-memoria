@@ -119,10 +119,11 @@ fn red_drop_heals_on_a_crit_once_every_three_seconds() {
 #[test]
 fn red_drop_answers_a_wave_in_flight() {
     let mut w = red_drop(SwordId::LuaPartida);
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
     dummy(&mut w, vec2(60.0, 0.0));
     let half = w.player.hp;
-    let events = tap(&mut w, TECHNIQUE, 90);
+    let events = tap(&mut w, SKILL, 90);
     assert!(hits(&events).len() > 1, "o crescente vai e volta");
     assert_eq!(told(&events, Effect::RedDrop), 1);
     about(w.player.hp, half + w.player.max_hp * 0.02);

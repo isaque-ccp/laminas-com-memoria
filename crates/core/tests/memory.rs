@@ -4,11 +4,12 @@ use common::*;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::math::vec2;
 use laminas_core::player::Action;
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::world::{Event, World};
 
 fn charged(sword: SwordId) -> World {
     let mut w = arena(sword);
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
     w
 }
@@ -61,33 +62,31 @@ fn every_sword_that_hit_learns_the_same_and_the_idle_one_nothing() {
 }
 
 #[test]
-fn a_technique_is_learned_at_level_five_and_used_with_any_sword() {
+fn a_skill_is_learned_at_level_five_and_used_with_any_sword() {
     let mut w = charged(SwordId::Agulha);
-    assert_eq!(w.player.current_technique(), Some(TechniqueId::MilPontos));
-    assert!(!w.player.pin_technique(Some(TechniqueId::PassoCortante)));
+    assert_eq!(w.player.loadout.slots[0], Some(SkillId::MilPontos));
+    assert!(!w.player.put_skill(0, Some(SkillId::PassoCortante)));
 
     w.player.gain_sword_xp(SwordId::VentoRaso, 680);
-    assert!(w.player.pin_technique(Some(TechniqueId::PassoCortante)));
-    assert_eq!(
-        w.player.current_technique(),
-        Some(TechniqueId::PassoCortante)
-    );
+    assert!(w.player.put_skill(0, Some(SkillId::PassoCortante)));
+    assert_eq!(w.player.loadout.slots[0], Some(SkillId::PassoCortante));
     dummy(&mut w, vec2(30.0, 0.0));
-    assert_eq!(hits(&tap(&mut w, TECHNIQUE, 40)), [13]);
+    assert_eq!(hits(&tap(&mut w, SKILL, 40)), [13]);
 
-    assert!(w.player.pin_technique(None));
-    assert_eq!(w.player.current_technique(), Some(TechniqueId::MilPontos));
+    assert!(w.player.put_skill(0, None));
+    assert_eq!(w.player.loadout.slots[0], None);
 }
 
 #[test]
-fn a_technique_needs_and_spends_one_charge() {
+fn a_skill_needs_and_spends_one_charge() {
     let mut w = arena(SwordId::VentoRaso);
-    w.step(&TECHNIQUE);
+    equip_sword_skill(&mut w);
+    w.step(&SKILL);
     assert_eq!(w.player.action, Action::Free);
     w.player.charges = 2;
-    let events = w.step(&TECHNIQUE);
+    let events = w.step(&SKILL);
     assert_eq!(w.player.charges, 1);
-    assert!(events.contains(&Event::Technique(TechniqueId::PassoCortante)));
+    assert!(events.contains(&Event::Skill(SkillId::PassoCortante)));
 }
 
 #[test]
@@ -96,7 +95,7 @@ fn passo_cortante_crosses_the_enemy_unharmed() {
     dummy(&mut w, vec2(34.0, 0.0));
     striking_skeleton(&mut w, 1.0, 4);
     let from = w.player.pos;
-    let events = tap(&mut w, TECHNIQUE, 30);
+    let events = tap(&mut w, SKILL, 30);
     assert!(hits(&events).iter().all(|a| *a >= 16) && hits(&events).len() == 2);
     assert_eq!(hurts(&events), 0);
     assert!(w.player.pos.x - from.x > 60.0);
@@ -113,7 +112,7 @@ fn tremor_shakes_everyone_around() {
     ] {
         dummy(&mut w, offset);
     }
-    let events = tap(&mut w, TECHNIQUE, 50);
+    let events = tap(&mut w, SKILL, 50);
     assert_eq!(hits(&events).len(), 3);
     assert_eq!(hits(&events)[0], 30);
     let posture: Vec<f32> = w.enemies.iter().map(|e| 100_000.0 - e.posture).collect();
@@ -124,7 +123,7 @@ fn tremor_shakes_everyone_around() {
 fn mil_pontos_stabs_eight_times() {
     let mut w = charged(SwordId::Agulha);
     dummy(&mut w, vec2(16.0, 0.0));
-    let events = tap(&mut w, TECHNIQUE, 70);
+    let events = tap(&mut w, SKILL, 70);
     assert_eq!(hits(&events).len(), 8);
     assert_eq!(hits(&events)[0], 4);
     assert_eq!(
@@ -141,7 +140,7 @@ fn crescente_flies_120_pixels_and_cuts_again_on_the_way_back() {
     dummy(&mut w, vec2(60.0, 0.0));
     dummy(&mut w, vec2(110.0, 0.0));
     dummy(&mut w, vec2(160.0, 0.0));
-    let events = tap(&mut w, TECHNIQUE, 90);
+    let events = tap(&mut w, SKILL, 90);
     assert_eq!(hits(&events).len(), 4, "dois na ida e os mesmos na volta");
     assert_eq!(hits(&events)[0], 15);
     assert!(w.waves.is_empty());
@@ -152,13 +151,13 @@ fn crescente_stops_at_a_wall() {
     let mut w = charged(SwordId::LuaPartida);
     w.player.pos = vec2(280.0, 88.0);
     w.spawn(EnemyKind::Slime, vec2(330.0, 88.0));
-    assert!(hits(&tap(&mut w, TECHNIQUE, 90)).is_empty());
+    assert!(hits(&tap(&mut w, SKILL, 90)).is_empty());
 }
 
 #[test]
 fn roseira_answers_every_hit_for_a_second() {
     let mut w = charged(SwordId::EspinhoDaRainha);
-    let mut events = w.step(&TECHNIQUE);
+    let mut events = w.step(&SKILL);
     for side in [1.0, -1.0] {
         striking_skeleton(&mut w, side, 1);
         events.extend(run(&mut w, NONE, 10));
@@ -174,7 +173,7 @@ fn investida_ignores_damage_and_throws_back() {
     dummy(&mut w, vec2(40.0, 0.0));
     let target = w.enemies[0].pos;
     striking_skeleton(&mut w, -1.0, 3);
-    let events = tap(&mut w, TECHNIQUE, 40);
+    let events = tap(&mut w, SKILL, 40);
     assert!(hits(&events).contains(&40));
     assert_eq!(hurts(&events), 0);
     assert!(w.enemies[0].pos.x - target.x > 10.0);

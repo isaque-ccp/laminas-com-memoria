@@ -95,7 +95,6 @@ pub enum Sheet {
     /// Os bônus dos chefes.
     Boons,
     /// Os ícones das skills e dos modificadores.
-    #[allow(dead_code)]
     Skills,
     /// Os sinais do mapa.
     Pins,

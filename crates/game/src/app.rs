@@ -7,10 +7,11 @@ use laminas_core::lands::{Lands, Place};
 use laminas_core::loot::Rarity;
 use laminas_core::map::{Marker, TILE};
 use laminas_core::math::vec2;
+use laminas_core::modifier::ModId;
 use laminas_core::player::Player;
 use laminas_core::progress::Stat;
 use laminas_core::save::{from_text, to_text};
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::world::World;
 
 use crate::audio::Sfx;
@@ -527,7 +528,12 @@ impl App {
         let seed = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(1, |t| t.as_secs());
-        let world = World::new_game(self.data.clone(), self.lands.clone(), class, seed);
+        let mut world = World::new_game(self.data.clone(), self.lands.clone(), class, seed);
+        // Provisório até a tela de criação deixar o jogador escolher.
+        let skill = SkillId::of_class(class)[0];
+        if let Some(id) = ModId::ALL.into_iter().find(|id| id.fits(skill)) {
+            world.start_build(skill, id);
+        }
         self.training = None;
         let mut session = Session::new(world);
         session.toast("M abre o mapa");
@@ -562,6 +568,12 @@ impl App {
         let used = world.player.gear_of(sword).map(|g| g.id);
         let mine = world.player.gear().iter().filter(|g| g.sword() == Some(sword));
         let strongest = mine.max_by_key(|g| (g.rarity, Some(g.id) == used)).map(|g| g.id);
+        // Quem não tem jogo salvo treina com a skill da espada do chefe.
+        if world.player.loadout.slots[0].is_none() {
+            let skill = SkillId::taught_by(sword);
+            world.player.loadout.taught.push(skill);
+            world.player.put_skill(0, Some(skill));
+        }
         world.flags.bragar = boss != EnemyKind::Bragar;
         world.flags.akane = boss == EnemyKind::Murasaki;
         world.flags.murasaki = false;
@@ -628,7 +640,7 @@ impl App {
         }
     }
 
-    /// Comandos do inventário: pôr na mão, fixar a técnica e gastar pontos.
+    /// Comandos do inventário: pôr na mão e gastar pontos.
     fn work(&mut self, action: MenuAction) {
         let Some(s) = &mut self.session else { return };
         let w = &mut s.world;
@@ -719,12 +731,6 @@ impl App {
                 // Quem já está em uma mão passa para a outra.
                 let hand = usize::from(player.equipped[0] == Some(id));
                 player.equip(hand, id).then_some(Sfx::Block)
-            }
-            (Some(id), MenuAction::Map) => {
-                let technique = TechniqueId::of(id);
-                let pinned = player.pinned == Some(technique);
-                let done = player.pin_technique((!pinned).then_some(technique));
-                done.then_some(Sfx::Block)
             }
             (None, MenuAction::Confirm) => {
                 let stat = [Stat::Strength, Stat::Vigor, Stat::Stamina][self.cursor - RACK.len()];
@@ -1491,7 +1497,7 @@ mod tests {
     }
 
     #[test]
-    fn the_inventory_equips_spends_points_and_pins() {
+    fn the_inventory_equips_and_spends_points_without_changing_skills() {
         let dir = folder("inventario");
         let mut app = open(&dir);
         start(&mut app);
@@ -1518,7 +1524,8 @@ mod tests {
         }
         app.act(MenuAction::Confirm);
         let player = &app.session.as_ref().unwrap().world.player;
-        assert_eq!(player.pinned, Some(TechniqueId::MilPontos));
+        assert_eq!(player.loadout.slots[0], Some(SkillId::Badalada));
+        assert!(player.knows(SkillId::MilPontos));
         assert_eq!(player.strength, 1);
         assert_eq!(player.points, 0);
     }

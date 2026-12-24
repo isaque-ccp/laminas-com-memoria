@@ -17,7 +17,7 @@ use laminas_core::player::{
     Action, AttackState, DODGE_DISTANCE, DODGE_S, Move, Phase, Player, on_glint,
 };
 use laminas_core::soul::Gift;
-use laminas_core::technique::{TREMOR_RADIUS, TechniqueId};
+use laminas_core::skill::{TREMOR_RADIUS, SkillId};
 use laminas_core::trick::ShotKind;
 use laminas_core::world::{Echo, MATRON_CUP};
 use macroquad::prelude::*;
@@ -203,7 +203,7 @@ impl Canvas {
                 draw_rectangle(0.0, VIEW_H - high, VIEW_W, high, BLACK);
             } else {
                 if !matches!(app.screen, Screen::Chest(..)) {
-                    hud::draw(session, &self.font, &self.sprites, &app.texts);
+                    hud::draw(session, &self.font, &self.sprites);
                 }
             }
         } else {
@@ -1280,7 +1280,7 @@ impl Canvas {
                     aura::tide(wave.pos, wave.dir, session.clock);
                     continue;
                 }
-                WaveKind::Crescent { back: false } => ahead,
+                WaveKind::Risco | WaveKind::Crescent { back: false } => ahead,
                 // Na volta, a lua gira até chegar à mão.
                 WaveKind::Crescent { back: true } => spin,
             };
@@ -1343,7 +1343,7 @@ impl Canvas {
             }
         }
         match &player.action {
-            Action::Thorns { t } => aura::rose_storm(player.pos, *t, &self.sprites),
+            Action::Thorns { t, .. } => aura::rose_storm(player.pos, *t, &self.sprites),
             Action::Attack(attack) => self.slash(session, attack),
             Action::Charge { t, .. }
                 if on_glint(*t) && player.sword() != Some(SwordId::QuebraMuro) =>
@@ -1389,7 +1389,7 @@ impl Canvas {
     fn trail(&self, player: &Player, attack: &AttackState, frame: u32, look: Look) {
         // Para que lado ele corre: 1 em frente, -1 recuando.
         let way = match attack.mv {
-            Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida) => 1.0,
+            Move::Skill(SkillId::PassoCortante | SkillId::Investida) => 1.0,
             Move::Heavy if attack.stabs() => 1.0,
             Move::Branch(Branch::Shoulder | Branch::Skewer) => 1.0,
             Move::Branch(Branch::Retreat) => -1.0,
@@ -1400,7 +1400,7 @@ impl Canvas {
             return;
         }
         let color = match attack.mv {
-            Move::Technique(id) => aura::color_of(id.sword()),
+            Move::Skill(id) => aura::color_of(id.sword().unwrap_or(attack.sword)),
             _ => player.sword().map_or(SKY, aura::color_of),
         };
         let dir = player.facing.vec();
@@ -1492,7 +1492,7 @@ impl Canvas {
             ..Look::default()
         };
         let trail = match (attack.mv, player.sword()) {
-            (Move::Technique(id), _) => id.sword() as u32,
+            (Move::Skill(id), _) => id.sword().unwrap_or(attack.sword) as u32,
             _ if attack.gift == Gift::FullMoon => SwordId::LuaPartida as u32,
             _ if attack.crit && attack.gift != Gift::Blood => CRIT_TRAIL,
             (_, Some(id)) => id as u32,
@@ -1500,8 +1500,8 @@ impl Canvas {
         };
         let sweep = trail * SLASH_ROW + ((cut * 3.6) as u32).min(SLASH_ROW - 1);
         let (sheet, frame) = match (attack.mv, attack.kind) {
-            (Move::Technique(TechniqueId::Tremor | TechniqueId::Roseira), _) => return,
-            (Move::Technique(TechniqueId::MilPontos), _) => {
+            (Move::Skill(SkillId::Tremor | SkillId::Roseira), _) => return,
+            (Move::Skill(SkillId::MilPontos), _) => {
                 if cut > 1.0 {
                     return;
                 }
@@ -1509,7 +1509,7 @@ impl Canvas {
                 look.turn += [-0.22, 0.12, -0.05, 0.25][(attack.t / 4 % 4) as usize];
                 (Sheet::Thrust, trail * THRUST_ROW + attack.t % 4)
             }
-            (Move::Technique(TechniqueId::PassoCortante | TechniqueId::Investida), _) => {
+            (Move::Skill(SkillId::PassoCortante | SkillId::Investida), _) => {
                 look.scale = 1.3;
                 (Sheet::Slash, sweep)
             }

@@ -4,6 +4,7 @@
 use crate::blades::rarity_of;
 use crate::data::{EnemyKind, SwordId};
 use crate::enemy::Enemy;
+use crate::lands::Place;
 use crate::loot::{CharmKind, Prize};
 use crate::map::Marker;
 use crate::math::{Vec2, vec2};
@@ -62,6 +63,12 @@ impl World {
             Den::Looted => {}
             Den::Open => {
                 self.dens[usize::from(n)] = Den::Looted;
+                match self.place {
+                    Place::Forest => self.flags.embers[0] = true,
+                    Place::Crimson => self.flags.embers[1] = true,
+                    Place::Swamp => self.flags.embers[2] = true,
+                    _ => {}
+                }
                 if let Some(at) = self.map.first(Marker::Den(n)) {
                     self.den_prizes(at, events);
                 }

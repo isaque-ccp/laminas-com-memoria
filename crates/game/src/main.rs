@@ -86,6 +86,7 @@ fn load_data(root: &Path) -> Result<GameData, String> {
         &read("akane.ron")?,
         &read("murasaki.ron")?,
         &read("loot.ron")?,
+        &read("skills.ron")?,
     )
 }
 

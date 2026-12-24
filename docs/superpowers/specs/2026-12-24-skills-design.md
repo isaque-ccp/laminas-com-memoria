@@ -60,9 +60,11 @@ O espaço 1 é o da skill **principal**.
 **Custo:** uma carga por uso, das mesmas três de hoje. Seis acertos de arma enchem uma. Skills, e tudo que elas causam,
 não enchem carga. Emendar o Passo Cortante continua de graça, no mesmo botão. Não há mana nem espera.
 
-**Dano:** parte do dano da arma na mão *por segundo de golpe leve*, guardado no momento do uso. Assim, trocar para um
-montante só para soltar a skill não rende mais. Cada técnica de hoje é calibrada para dar exatamente o mesmo dano de hoje
-com a arma que lhe dá o nome. Nível, Força, classe, Fio, bônus vestidos e crítico valem como hoje.
+**Dano:** um múltiplo do golpe leve da arma que **encheu a carga**: cada carga guarda a força dos seis acertos que a fizeram.
+Assim, trocar para um montante só para soltar a skill não rende mais, e quem luta com uma arma só tem exatamente o dano de
+hoje, com qualquer arma. Nível, Força, classe, raridade e Fio da arma na mão, bônus vestidos e crítico valem como hoje.
+*(Mudou na construção: medir pelo dano por segundo quase dobrava a Investida nas armas rápidas e cortava pela metade a de
+armas lentas.)*
 
 | Skill | Origem | O que faz | Etiquetas |
 |---|---|---|---|

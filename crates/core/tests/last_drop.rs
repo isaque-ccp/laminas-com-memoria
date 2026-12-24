@@ -8,7 +8,7 @@ use laminas_core::enemy::EnemyState;
 use laminas_core::field::WaveKind;
 use laminas_core::math::vec2;
 use laminas_core::save::{from_text, to_text};
-use laminas_core::technique::TechniqueId;
+use laminas_core::skill::SkillId;
 use laminas_core::world::{Event, World};
 
 /// Quanta vida os acontecimentos devolveram.
@@ -120,6 +120,7 @@ fn the_finisher_is_free_and_returns_the_whole_debt() {
 
 fn tide(hp: f32) -> World {
     let mut w = arena_with(ClassId::Knight, SwordId::UltimaGota);
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
     w.player.hp = hp;
     w
@@ -131,7 +132,7 @@ fn the_tide_is_wide_and_heals_a_fifth_of_its_damage() {
     dummy(&mut w, vec2(60.0, 0.0));
     dummy(&mut w, vec2(60.0, 26.0));
     dummy(&mut w, vec2(60.0, -48.0));
-    let events = tap(&mut w, TECHNIQUE, 70);
+    let events = tap(&mut w, SKILL, 70);
     let dealt = hits(&events);
     assert_eq!(dealt.len(), 2, "o de fora da onda escapa");
     let fifth = dealt.iter().sum::<i32>() as f32 * 0.2;
@@ -146,12 +147,12 @@ fn one_tide_heals_at_most_fifteen_percent() {
     for n in 0..4 {
         dummy(&mut w, vec2(40.0 + n as f32 * 12.0, 0.0));
     }
-    tap(&mut w, TECHNIQUE, 70);
+    tap(&mut w, SKILL, 70);
     assert!((w.player.hp - 50.0 - 125.0 * 0.15).abs() < 0.01);
 
     let mut w = tide(124.0);
     dummy(&mut w, vec2(40.0, 0.0));
-    tap(&mut w, TECHNIQUE, 70);
+    tap(&mut w, SKILL, 70);
     assert_eq!(w.player.hp, 125.0, "nunca passa do máximo");
 }
 
@@ -160,7 +161,7 @@ fn a_tide_already_flying_does_not_wake_the_dead() {
     let mut w = tide(50.0);
     dummy(&mut w, vec2(80.0, 0.0));
     while w.waves.is_empty() {
-        w.step(&TECHNIQUE);
+        w.step(&SKILL);
     }
     w.player.hp = 1.0;
     striking_skeleton(&mut w, -1.0, 1);
@@ -173,11 +174,11 @@ fn a_tide_already_flying_does_not_wake_the_dead() {
 fn the_mastered_tide_heals_with_any_sword() {
     let mut w = arena(SwordId::VentoRaso);
     w.player.gain_sword_xp(SwordId::UltimaGota, 10_000);
-    assert!(w.player.pin_technique(Some(TechniqueId::MareRubra)));
+    assert!(w.player.put_skill(0, Some(SkillId::MareRubra)));
     w.player.charges = 1;
     w.player.hp = 50.0;
     dummy(&mut w, vec2(40.0, 0.0));
-    let events = run(&mut w, TECHNIQUE, 30);
+    let events = run(&mut w, SKILL, 30);
     assert!(w.waves.iter().any(|w| w.kind == WaveKind::Tide));
     assert!(w.player.hp > 50.0 && healed(&events) > 0);
 }

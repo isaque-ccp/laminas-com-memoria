@@ -214,8 +214,9 @@ fn keen_reaches_counters_finishers_and_thorns() {
     assert_eq!(crits(&events), [true], "golpe final");
 
     let mut w = armed_with(SwordId::EspinhoDaRainha, SURE);
+    equip_sword_skill(&mut w);
     w.player.charges = 1;
-    w.step(&TECHNIQUE);
+    w.step(&SKILL);
     assert!(matches!(w.player.action, Action::Thorns { .. }));
     striking_skeleton(&mut w, 1.0, 1);
     let events = run(&mut w, NONE, 3);
