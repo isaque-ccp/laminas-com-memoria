@@ -49,15 +49,6 @@ pub enum Upgrade {
     Charm(CharmKind),
 }
 
-impl From<Piece> for Upgrade {
-    fn from(piece: Piece) -> Self {
-        match piece {
-            Piece::Gear(id) => Upgrade::Gear(id),
-            Piece::Charm { kind, .. } => Upgrade::Charm(kind),
-        }
-    }
-}
-
 impl Rarity {
     pub fn next(self) -> Option<Self> {
         Self::ALL.get(self as usize + 1).copied()
@@ -93,14 +84,6 @@ impl Player {
             Item::Weapon(id) => Rarity::ALL.map(|r| self.copies(id, r)),
             Item::Amulet(kind) => self.bag.counts[kind as usize],
         }
-    }
-
-    pub fn highest(&self, item: Item) -> Option<Rarity> {
-        let stock = self.stock(item);
-        Rarity::ALL
-            .into_iter()
-            .rev()
-            .find(|&r| stock[r as usize] > 0)
     }
 
     /// A peça que a Forja mostra e usa: a arma em uso, ou o melhor amuleto do tipo.

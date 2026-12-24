@@ -25,9 +25,9 @@ const ROW: f32 = 23.0;
 /// As auras são feitas para o chão; aqui encolhem para não cobrir o título nem a ficha.
 const AURA: f32 = 0.62;
 const SHEET: Rect = Rect {
-    x: 50.0,
+    x: 20.0,
     y: 36.0,
-    w: 220.0,
+    w: 280.0,
     h: 133.0,
 };
 const HINT: &str = "←→ escolhe   X reciclar   E concluir   Esc guarda tudo";
@@ -456,7 +456,10 @@ mod tests {
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
             };
-            let height = spoils::layout(&card, &data, &font, SHEET).1;
+            let (rows, height) = spoils::layout(&card, &data, &font, SHEET);
+            for tone in [spoils::Tone::Rival, spoils::Tone::Detail] {
+                assert!(rows.iter().any(|row| row.tone == tone), "falta {tone:?}");
+            }
             assert!(SHEET.y + height <= VIEW_H - 11.0, "{height}");
         }
     }

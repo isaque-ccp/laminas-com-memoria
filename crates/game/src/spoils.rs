@@ -442,20 +442,26 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
     let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, data)
         .into_iter()
         .partition(|l| l.tone == Tone::Detail);
-    let mut rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
+    let rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
     let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
     let tall = |n: usize| ((n + footer) as f32 * STEP + PAD).ceil();
     let detail: Vec<Line> = detail.into_iter().flat_map(wrap).collect();
-    // O texto do efeito vale mais que dizer contra o quê, ou o grau, que a cor já mostra.
-    for spare in [Tone::Rival, Tone::Grade] {
-        let short = tall(rows.len() + detail.len()) > area.h;
-        if short && !detail.is_empty() && !(spare == Tone::Grade && card.new) {
-            rows.retain(|row| row.tone != spare);
-        }
-    }
-    if tall(rows.len() + detail.len()) <= area.h {
+    // O texto do efeito vale mais que o grau, que a cor já mostra, e que dizer que a comparação é
+    // com a mesma arma. Contra outra arma, a ficha sempre diz qual.
+    let same = card.against.is_some_and(|old| old.item == card.gear.item);
+    let spare: &[Tone] = if same {
+        &[Tone::Rival, Tone::Grade]
+    } else {
+        &[Tone::Grade]
+    };
+    for cut in 0..=spare.len() {
         // O efeito é sempre o último, então o texto fica embaixo do nome dele.
-        rows.extend(detail);
+        let kept = rows.iter().filter(|row| !spare[..cut].contains(&row.tone));
+        let whole: Vec<Line> = kept.chain(&detail).cloned().collect();
+        let height = tall(whole.len());
+        if height <= area.h {
+            return (whole, height);
+        }
     }
     let height = tall(rows.len());
     (rows, height)
@@ -492,7 +498,10 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
             _ => FADED,
         };
         right(&mark(row), y, change);
-        if row.tone == Tone::Grade && card.new {
+        // Sem a linha do grau, o aviso vai para a do nome.
+        let graded = rows.iter().any(|row| row.tone == Tone::Grade);
+        let badge = if graded { Tone::Grade } else { Tone::Name };
+        if row.tone == badge && card.new {
             right("Nova!", y, GOLD);
         }
         y += STEP;
@@ -545,20 +554,25 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
     };
     let can_scrap = world.can_scrap(drop);
     let scrap = format!("segure E  reciclar +{}", gear.rarity.value());
-    let footer = ["E  pegar", scrap.as_str()];
+    // À esquerda sobra menos altura, e o rodapé cabe em uma linha.
+    let short = format!("E pegar   segure: +{}", gear.rarity.value());
     let against = rival(&world.player, &gear);
     let held = world.picking.filter(|_| can_scrap).map(|p| p.held);
-    let card = Card {
-        gear: &gear,
-        against: against.as_ref(),
-        new: never_owned(&world.player, &gear),
-        footer: &footer[..if can_scrap { 2 } else { 1 }],
-        progress: held.map(|h| h as f32 / RECYCLE_HOLD as f32),
-    };
     let at = world.player.pos;
     let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
     let (left, top) = corner((at.x, at.y), size);
     let area = place(vec2(at.x - left, at.y - top));
+    let card = Card {
+        gear: &gear,
+        against: against.as_ref(),
+        new: never_owned(&world.player, &gear),
+        footer: match (can_scrap, area.x < VIEW_W / 2.0) {
+            (false, _) => &["E  pegar"],
+            (true, true) => &[&short],
+            (true, false) => &["E  pegar", &scrap],
+        },
+        progress: held.map(|h| h as f32 / RECYCLE_HOLD as f32),
+    };
     let height = layout(&card, &world.data, font, area).1;
     let low = Rect::new(area.x, area.bottom() - height, area.w, height);
     sheet(&card, &world.data, font, low);
@@ -736,7 +750,8 @@ mod tests {
     #[test]
     fn every_possible_sheet_fits() {
         let (data, font) = (data(), for_tests());
-        let footer = ["E  pegar", "segure E  reciclar +1000"];
+        let two = ["E  pegar", "segure E  reciclar +1000"];
+        let one = ["E pegar   segure: +1000"];
         let pieces = every_piece(&data);
         // Com o jogador no meio e encostado nas bordas do mundo.
         for player in [
@@ -758,13 +773,17 @@ mod tests {
                     gear,
                     against: against.as_ref(),
                     new: false,
-                    footer: &footer,
+                    footer: if area.x < 160.0 { &one } else { &two },
                     progress: Some(0.5),
                 };
                 let (rows, height) = layout(&card, &data, &font, area);
                 assert!(height <= area.h, "{gear:?}: {height} > {}", area.h);
                 let told = rows.iter().any(|row| row.tone == Tone::Detail);
                 assert_eq!(told, gear.effect.is_some(), "{gear:?} sem o texto do efeito");
+                // Contra outra arma, a ficha sempre diz qual.
+                let other = against.as_ref().is_some_and(|old| old.item != gear.item);
+                let named = rows.iter().any(|row| row.tone == Tone::Rival);
+                assert!(named || !other, "{gear:?} sem dizer contra o quê");
                 for row in rows {
                     let used = row_width(&font, &row);
                     assert!(used as f32 <= area.w - 2.0 * SIDE, "{used}: {}", row.text);

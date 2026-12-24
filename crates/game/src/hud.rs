@@ -151,9 +151,15 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
     for (i, (text, age)) in session.toasts.iter().enumerate() {
         let alpha = ((170 - age) as f32 / 30.0).min(1.0);
         let color = Color { a: alpha, ..GOLD };
-        // Com a ficha à direita, os avisos ficam no espaço que sobra ao lado dela.
-        let room = sheet.filter(|area| area.x > VIEW_W / 2.0).map_or(VIEW_W, |area| area.x);
-        tag_in(font, sprites, text, (room, 32.0 + i as f32 * 16.0), color);
+        // Os avisos ficam no espaço que sobra ao lado da ficha.
+        let room = sheet.map_or((0.0, VIEW_W), |area| {
+            if area.x > VIEW_W / 2.0 {
+                (0.0, area.x)
+            } else {
+                (area.right(), VIEW_W)
+            }
+        });
+        tag_in(font, sprites, text, room, 32.0 + i as f32 * 16.0, color);
     }
     // Os cartões ficam do mesmo lado da ficha e repetiriam o que ela diz.
     if sheet.is_none() {
@@ -184,17 +190,24 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites, texts: &Texts) {
 
 /// Texto centralizado sobre uma faixa, para ser lido em qualquer chão.
 fn tag(font: &Font, sprites: &Sprites, text: &str, y: f32, color: Color) {
-    tag_in(font, sprites, text, (VIEW_W, y), color);
+    tag_in(font, sprites, text, (0.0, VIEW_W), y, color);
 }
 
-/// Uma faixa no meio dos primeiros `room` pixels da tela.
-fn tag_in(font: &Font, sprites: &Sprites, text: &str, (room, y): (f32, f32), color: Color) {
+/// Uma faixa no meio do espaço entre `from` e `to`, sem sair da tela.
+fn tag_in(
+    font: &Font,
+    sprites: &Sprites,
+    text: &str,
+    (from, to): (f32, f32),
+    y: f32,
+    color: Color,
+) {
     let w = font.width(text) as f32 + 18.0;
     let back = Color {
         a: 0.92 * color.a,
         ..WHITE
     };
-    let left = (room / 2.0 - w / 2.0).round().max(1.0);
+    let left = ((from + to - w) / 2.0).min(VIEW_W - w - 1.0).max(1.0).round();
     sprites.frame(STRIP, Rect::new(left, y - 1.0, w, 15.0), back);
     font.centered(text, left + w / 2.0, y - 1.0, color);
 }

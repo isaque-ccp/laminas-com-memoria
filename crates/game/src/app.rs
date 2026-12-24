@@ -553,9 +553,10 @@ impl App {
         }
         let rarity = Rarity::Rare;
         world.collect_blade(Blade { id: sword, rarity }, &mut Vec::new());
-        // Quem já tinha uma melhor treina com ela.
+        // Quem já tinha uma melhor treina com ela. Entre iguais, com a que usa.
+        let used = world.player.gear_of(sword).map(|g| g.id);
         let mine = world.player.gear().iter().filter(|g| g.sword() == Some(sword));
-        let strongest = mine.max_by_key(|g| g.rarity).map(|g| g.id);
+        let strongest = mine.max_by_key(|g| (g.rarity, Some(g.id) == used)).map(|g| g.id);
         world.flags.bragar = boss != EnemyKind::Bragar;
         world.flags.akane = boss == EnemyKind::Murasaki;
         world.flags.murasaki = false;
