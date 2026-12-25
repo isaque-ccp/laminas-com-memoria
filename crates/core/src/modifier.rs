@@ -145,9 +145,9 @@ impl Modifiers {
         self.back = true;
     }
 
-    pub fn pay(&self, player: &mut Player) {
+    pub fn pay(&self, player: &mut Player, events: &mut Vec<Event>) {
         if self.effect() == Some(ModId::Sangria) {
-            player.spend_life(BLOOD_PRICE);
+            player.spend_life(BLOOD_PRICE, events);
         }
     }
 

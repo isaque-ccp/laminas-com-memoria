@@ -608,7 +608,7 @@ fn piece_sheet(
         gear,
         against,
         set: set_count(p, gear),
-        trade: Trade::of(p, gear, against),
+        trade: Trade::of(p, &app.data.loot, gear, against),
         damage: p.bonus.damage,
         new: false,
         footer,
@@ -750,7 +750,7 @@ fn sets_view(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
         }
         y += 8.0;
     }
-    cells(font, &totals(p), 164.0, 16.0, 9.4);
+    cells(font, &totals(p), 164.0, 16.0, 9.0);
     draw_rectangle(166.0, 82.0, 148.0, 1.0, EMPTY);
     font.draw("Bônus dos chefes", 166.0, 85.0, GOLD);
     if p.boons.is_empty() {

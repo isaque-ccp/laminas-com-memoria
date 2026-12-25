@@ -281,9 +281,11 @@ fn open(
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
     let bed = world.wake();
     world.player.revive(bed);
-    // Abrir o jogo não é descansar.
-    world.player.charmed.spent = file.second_chance_used;
-    world.player.flasks = file.flasks;
+    // Abrir o jogo não é descansar. O treino é: cada luta começa do zero.
+    if strict {
+        world.player.charmed.spent = file.second_chance_used;
+        world.player.flasks = file.flasks;
+    }
     world.seen.look(bed);
     Ok(world)
 }

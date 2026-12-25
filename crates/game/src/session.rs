@@ -415,17 +415,12 @@ impl Session {
                 self.skill_hint = None;
             } else if let Some(slot) = input.skills.iter().position(|&p| p) {
                 let player = &self.world.player;
-                let linking = matches!(
-                    &player.action,
-                    laminas_core::player::Action::Attack(a)
-                        if a.mv == Move::Skill(SkillId::PassoCortante) && a.cast.slot == slot
-                );
                 if slot >= player.open_slots() {
                     let level = hud::SLOT_LEVELS[slot];
                     self.skill_hint = Some((slot, format!("Abre no nível {level}"), 0));
                 } else if player.loadout.slots[slot].is_none() {
                     self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
-                } else if short && !linking {
+                } else if short {
                     self.skill_hint = Some((slot, NO_MANA.into(), 0));
                 }
             }
@@ -938,9 +933,10 @@ impl Session {
                 // A peça que fica no save já vale, mesmo se o jogo fechar antes de ela ser pega.
                 self.save_due |= kept;
                 self.celebrate(rarity);
-                let gear = self.world.drops.iter().find(|d| d.pos == pos).and_then(|d| match &d.prize {
-                    Prize::Gear(gear) => Some(gear),
-                    Prize::Orb => None,
+                // Duas peças podem cair no mesmo ponto: vale a última igual a esta.
+                let gear = self.world.drops.iter().rev().find_map(|d| match &d.prize {
+                    Prize::Gear(g) if d.pos == pos && (g.item, g.rarity) == (item, rarity) => Some(g),
+                    _ => None,
                 });
                 let origin = gear.and_then(|g| g.origin);
                 let ethereal = gear.is_some_and(|g| g.ethereal);

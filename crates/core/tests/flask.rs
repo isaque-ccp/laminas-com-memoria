@@ -639,3 +639,34 @@ fn same_step_drink_with_hit_death_or_travel() {
     assert_eq!(w.player.flasks[0].uses, FLASK_USES);
     assert_eq!(w.player.sipping(FlaskKind::Life), None);
 }
+
+#[test]
+fn a_bar_that_fills_during_the_gulp_costs_no_use() {
+    for (drink, i) in [(DRINK_LIFE, 0), (DRINK_MANA, 1)] {
+        let mut w = arena(SwordId::VentoRaso);
+        (w.player.hp, w.player.mana) = (10.0, 10.0);
+        w.step(&drink);
+        // Um inimigo caiu sangrando, e subir de nível encheu tudo.
+        w.player.gain_xp(100_000);
+        run(&mut w, NONE, DRINK_STEPS);
+        assert_eq!(w.player.flasks[i].uses, FLASK_USES);
+        assert_eq!(w.player.action, Action::Free);
+    }
+}
+
+#[test]
+fn both_flasks_at_once_drink_the_one_that_is_needed() {
+    let mut w = arena(SwordId::VentoRaso);
+    w.player.mana = 10.0;
+    w.step(&Input {
+        flasks: [true, true],
+        ..NONE
+    });
+    assert!(matches!(
+        w.player.action,
+        Action::Drink {
+            kind: FlaskKind::Mana,
+            ..
+        }
+    ));
+}

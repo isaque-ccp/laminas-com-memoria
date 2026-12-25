@@ -993,9 +993,9 @@ impl World {
         let sword = self.data.sword(attack.sword);
         let blow = blow_of(&attack, &self.player, sword, dir);
         if attack.just_opened() && attack.link == 1 {
-            blow.mods.pay(&mut self.player);
+            blow.mods.pay(&mut self.player, events);
             if attack.mv == Move::Skill(SkillId::LaminaRubra) {
-                self.player.spend_life(LAMINA_RUBRA_COST);
+                self.player.spend_life(LAMINA_RUBRA_COST, events);
             }
         }
         if let Move::Skill(skill) = attack.mv

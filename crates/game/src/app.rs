@@ -1892,6 +1892,27 @@ mod tests {
     }
 
     #[test]
+    fn training_always_starts_with_full_flasks() {
+        use laminas_core::flask::Flask;
+        let dir = folder("treino-frascos");
+        let mut app = open(&dir);
+        start(&mut app);
+        let empty = Flask { uses: 0, quarters: 0 };
+        app.session.as_mut().unwrap().world.player.flasks = [empty; 2];
+        app.save();
+        app.train(EnemyKind::Akane).unwrap();
+        let flasks = |app: &App| app.session.as_ref().unwrap().world.player.flasks;
+        assert_eq!(flasks(&app), [Flask::full(); 2]);
+        app.session.as_mut().unwrap().world.deaths = 1;
+        app.tick(&mut Latch::default());
+        assert_eq!(flasks(&app), [Flask::full(); 2]);
+        // O jogo de verdade continua como estava.
+        let mut again = open(&dir);
+        again.act(MenuAction::Confirm);
+        assert_eq!(flasks(&again), [empty; 2]);
+    }
+
+    #[test]
     fn drinking_and_opening_a_menu_never_double_spends_or_corrupts_the_gulp() {
         use laminas_core::flask::{DRINK_STEPS, FLASK_USES, FlaskKind};
         use laminas_core::player::Action;

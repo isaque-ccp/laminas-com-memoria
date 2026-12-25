@@ -188,6 +188,15 @@ pub const PAIR_STAMINA: f32 = 8.0;
 /// Com quatro peças do sangue, a chance a mais de uma gota de vida.
 const FEAST: f32 = 0.35;
 
+impl Gear {
+    /// Quanto a peça soma à vida máxima, com o poder e os status.
+    pub(crate) fn life(&self, loot: &LootDef) -> f32 {
+        let mut bonus = Bonus::default();
+        bonus.add_piece(self, loot);
+        bonus.hp
+    }
+}
+
 impl Bonus {
     fn add_piece(&mut self, gear: &Gear, loot: &LootDef) {
         let power = gear.power(loot);

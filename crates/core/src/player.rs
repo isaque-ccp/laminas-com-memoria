@@ -395,7 +395,7 @@ impl AttackState {
     }
 
     /// Se este passo cortante ainda pode emendar outro.
-    fn links(&self) -> bool {
+    pub(crate) fn links(&self) -> bool {
         self.mv == Move::Skill(SkillId::PassoCortante) && self.link < LINKS && !self.hit.is_empty()
     }
 
@@ -979,12 +979,10 @@ impl Player {
             events.push(Event::Dodged);
             return;
         }
-        if let Some(kind) = FlaskKind::ALL
-            .into_iter()
-            .find(|k| input.flasks[k.index()])
-            && self.try_drink(kind, events)
-        {
-            return;
+        for kind in FlaskKind::ALL {
+            if input.flasks[kind.index()] && self.try_drink(kind, events) {
+                return;
+            }
         }
         let Some(sword) = sword else { return };
         // O bloqueio do montante e o da lança valem enquanto segurado; as outras defesas, a cada toque.
@@ -1002,7 +1000,7 @@ impl Player {
         {
             self.start_skill(slot, stick, sword, data, events);
         } else if pressed.heavy && (free || (recovering && around.broken.is_some())) {
-            self.start_heavy(stick, sword, 0, around);
+            self.start_heavy(stick, sword, (0, around), events);
         } else if free && input.light {
             self.start_light(stick, sword, 1);
         } else if (free || recovering)
@@ -1049,7 +1047,7 @@ impl Player {
         };
         self.face(stick);
         if id == SkillId::Roseira {
-            cast.mods.pay(self);
+            cast.mods.pay(self, events);
             self.action = Action::Thorns { t: 0, cast };
         } else {
             let mut attack = AttackState::new(Move::Skill(id), sword, self.facing.vec());
@@ -1114,7 +1112,12 @@ impl Player {
 
     /// Cria um golpe pesado, depois de `held` passos de carga. Ele gasta o que a espada guardou,
     /// mesmo se errar.
-    fn heavy_attack(&mut self, sword: &SwordDef, held: u32) -> AttackState {
+    fn heavy_attack(
+        &mut self,
+        sword: &SwordDef,
+        held: u32,
+        events: &mut Vec<Event>,
+    ) -> AttackState {
         let mut attack = self.strong_attack(Move::Heavy, sword);
         attack.crit = sword.kind == SwordKind::Katana && on_glint(held);
         match sword.id {
@@ -1127,7 +1130,7 @@ impl Player {
             SwordId::Juramento if self.soul.oath > 0.0 => {
                 attack.gift = Gift::Oath(std::mem::take(&mut self.soul.oath));
             }
-            SwordId::UltimaGota if self.give_blood() => attack.gift = Gift::Blood,
+            SwordId::UltimaGota if self.give_blood(events) => attack.gift = Gift::Blood,
             _ => {}
         }
         self.drawn(&mut attack, held);
@@ -1146,7 +1149,13 @@ impl Player {
     }
 
     /// O golpe pesado, depois de `lights` golpes leves do combo.
-    fn start_heavy(&mut self, stick: Vec2, sword: &SwordDef, lights: u8, around: Around) {
+    fn start_heavy(
+        &mut self,
+        stick: Vec2,
+        sword: &SwordDef,
+        (lights, around): (u8, Around),
+        events: &mut Vec<Event>,
+    ) {
         if let Some(target) = around.broken {
             self.start_finisher(sword, target);
             return;
@@ -1165,7 +1174,7 @@ impl Player {
         }
         let attack = match self.branch(sword, lights) {
             Some(branch) => self.strong_branch(branch, sword, around.nearest),
-            None => self.heavy_attack(sword, 0),
+            None => self.heavy_attack(sword, 0, events),
         };
         self.begin(attack);
     }
@@ -1222,7 +1231,7 @@ impl Player {
                     let branch = self.branch(sword, lights).filter(|_| held <= TAP);
                     let mut attack = match branch {
                         Some(branch) => self.strong_branch(branch, sword, around.nearest),
-                        None => self.heavy_attack(sword, held),
+                        None => self.heavy_attack(sword, held, events),
                     };
                     attack.t = 1;
                     // A flecha e o orbe saem assim que se solta.
@@ -1266,7 +1275,7 @@ impl Player {
                         (Some(Queued::Light), Some(sword)) => self.start_light(stick, sword, combo),
                         (Some(Queued::Heavy), Some(sword)) => {
                             let lights = if let Move::Light(n) = mv { n } else { 0 };
-                            self.start_heavy(stick, sword, lights, around);
+                            self.start_heavy(stick, sword, (lights, around), events);
                         }
                         _ => {}
                     }
@@ -1432,20 +1441,21 @@ impl Player {
     }
 
     /// Gasta uma parte da vida máxima sem matar, interromper ou contar como golpe levado.
-    pub(crate) fn spend_life(&mut self, part: f32) {
+    pub(crate) fn spend_life(&mut self, part: f32, events: &mut Vec<Event>) {
         if !self.alive() || part <= 0.0 {
             return;
         }
-        self.pay_life(self.max_pool() * part);
+        self.pay_life(self.max_pool() * part, events);
     }
 
     /// Gasta vida para fortalecer o pesado. Devolve `false`, sem gastar, se isso a acabaria.
-    fn give_blood(&mut self) -> bool {
+    fn give_blood(&mut self, events: &mut Vec<Event>) -> bool {
         let cost = self.max_pool() * BLOOD_COST;
-        if self.pool() <= cost {
+        // O último ponto de vida nunca é gasto, então não conta como saldo.
+        if self.pool() - 1.0 < cost {
             return false;
         }
-        self.pay_life(cost);
+        self.pay_life(cost, events);
         self.soul.spill(cost, self.max_hp * BLOOD_GAIN);
         true
     }

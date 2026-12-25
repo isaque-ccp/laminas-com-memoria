@@ -625,8 +625,9 @@ fn the_rest_of_a_blow_reaches_life_only_once() {
     w.player.sick = true;
     w.player.hp = 60.0;
     hit(&mut w);
-    let drain = w.player.max_hp * 0.01 / 60.0;
-    close(w.player.hp, 60.0 - 14.0 - drain);
+    let drain = w.player.life_whole() * 0.01 / 60.0;
+    let left = 60.0 - (24.0 - w.player.max_ward) - drain;
+    assert!((w.player.hp - left).abs() < 0.001, "{} {left}", w.player.hp);
     assert_eq!(w.player.ward, 0.0);
 }
 
@@ -750,4 +751,76 @@ fn an_ethereal_piece_waits_in_the_bag_until_chosen() {
         w.collect_gear(gear, &mut Vec::new());
         assert_eq!(w.player.wears(id), !ethereal);
     }
+}
+
+/// O que a ficha promete é o que acontece ao vestir, com qualquer peça e qualquer roupa.
+#[test]
+fn the_trade_shown_is_the_one_that_happens() {
+    let mut w = arena_with(ClassId::Knight, SwordId::VentoRaso);
+    w.player.max_hp = 300.0;
+    let heart = |w: &mut World, effect| {
+        don(w, Item::Amulet(CharmKind::Heart), Rarity::Celestial, false, effect)
+    };
+    for amulet in [None, Some(Effect::EtherealBody)] {
+        for slot in ARMOUR {
+            w.take_off(slot);
+        }
+        w.take_off(Slot::Amulet);
+        ethereal(&mut w, Slot::Glove, Rarity::Rare);
+        let mut pieces = vec![
+            ethereal(&mut w, Slot::Helm, Rarity::Celestial),
+            don(&mut w, Item::Wear(Slot::Helm, Family::Forge), Rarity::Epic, false, None),
+        ];
+        let body = heart(&mut w, amulet);
+        pieces.push(body);
+        for id in pieces {
+            let gear = w.player.gear_by(id).unwrap().clone();
+            let slot = gear.item.slot().unwrap();
+            let shown = w.player.trade_with(&gear, &w.data.loot);
+            w.take_off(slot);
+            let bare = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
+            assert!(w.wear(id));
+            let worn = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
+            close(shown.0, worn.0 - bare.0);
+            close(shown.1, worn.1 - bare.1);
+        }
+    }
+}
+
+#[test]
+fn a_shield_broken_by_paying_life_says_so() {
+    let mut w = arena_with(ClassId::Berserker, SwordId::VentoRaso);
+    body(&mut w);
+    equip_skill(&mut w, SkillId::LaminaRubra);
+    charge(&mut w);
+    hit(&mut w);
+    w.player.ward = 2.0;
+    w.player.action = laminas_core::player::Action::Free;
+    let events = tap(&mut w, SKILL, 60);
+    assert_eq!(w.player.ward, 0.0);
+    assert_eq!(count(&events, &Event::WardBroken), 1);
+}
+
+#[test]
+fn the_last_drop_refuses_what_it_cannot_take() {
+    let mut w = arena_with(ClassId::Knight, SwordId::UltimaGota);
+    body(&mut w);
+    hit(&mut w);
+    w.player.action = laminas_core::player::Action::Free;
+    // Sobra 1 de vida sempre: o escudo sozinho não paga os 8%.
+    let cost = w.player.max_pool() * 0.08;
+    w.player.ward = cost - 0.5;
+    tap(&mut w, HEAVY, 30);
+    close(w.player.ward, cost - 0.5);
+    assert_eq!(w.player.soul.owed, 0.0);
+}
+
+#[test]
+fn a_point_of_vigor_does_not_raise_the_dead() {
+    let mut w = gloved(ClassId::Knight);
+    w.player.points = 1;
+    (w.player.hp, w.player.ward) = (0.0, 0.0);
+    w.player.action = laminas_core::player::Action::Dead;
+    assert!(w.player.spend_point(Stat::Vigor));
+    assert_eq!((w.player.hp, w.player.ward), (0.0, 0.0));
 }

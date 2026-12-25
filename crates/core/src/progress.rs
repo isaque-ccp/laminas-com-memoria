@@ -104,8 +104,10 @@ impl Player {
                 self.max_hp += HP_PER_VIGOR;
                 self.retrade();
                 // Só enche o que o ponto acrescentou.
-                self.hp += self.max_hp - life;
-                self.ward += self.max_ward - ward;
+                if self.alive() {
+                    self.hp += self.max_hp - life;
+                    self.ward += self.max_ward - ward;
+                }
             }
             Stat::Stamina => {
                 self.endurance += 1;

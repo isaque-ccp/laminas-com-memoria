@@ -2,7 +2,7 @@
 
 use crate::data::{GameData, SwordDef};
 use crate::math::TICK_RATE;
-use crate::player::Player;
+use crate::player::{Action, Player};
 
 /// O tempo do leve da Vento Raso. A força das skills é medida contra ele, para não mudar com ela.
 pub const REF_LIGHT_S: f32 = 0.30;
@@ -21,14 +21,19 @@ impl SwordDef {
 }
 
 impl Player {
-    /// O que um uso da skill deste espaço gasta agora. `None` se está vazio; zero se o Ki paga.
+    /// O que um uso da skill deste espaço gasta agora. `None` se está vazio; zero se o Ki paga ou se é
+    /// a emenda do Passo Cortante.
     pub fn mana_cost(&self, slot: usize, data: &GameData) -> Option<f32> {
         let skill = (*self.loadout.slots.get(slot)?)?;
-        Some(if self.rule_ready() {
+        Some(if self.rule_ready() || self.links_from(slot) {
             0.0
         } else {
             data.skill(skill).cost
         })
+    }
+
+    fn links_from(&self, slot: usize) -> bool {
+        matches!(&self.action, Action::Attack(a) if a.links() && a.cast.slot == slot)
     }
 
     /// Se o espaço está aberto, tem uma skill e há mana para ela.

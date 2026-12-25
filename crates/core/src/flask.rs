@@ -132,11 +132,16 @@ impl Player {
             .flatten()
     }
 
-    pub(crate) fn try_drink(&mut self, kind: FlaskKind, events: &mut Vec<Event>) -> bool {
-        let full = match kind {
+    /// Se a barra deste frasco já está cheia.
+    fn brimming(&self, kind: FlaskKind) -> bool {
+        match kind {
             FlaskKind::Life => self.hp >= self.max_hp || self.max_hp <= 0.0,
             FlaskKind::Mana => self.mana >= self.max_mana || self.max_mana <= 0.0,
-        };
+        }
+    }
+
+    pub(crate) fn try_drink(&mut self, kind: FlaskKind, events: &mut Vec<Event>) -> bool {
+        let full = self.brimming(kind);
         let has_use = self.flasks[kind.index()].uses > 0;
         if self.action != Action::Free || !has_use || full {
             events.push(Event::FlaskRefused(kind));
@@ -148,6 +153,11 @@ impl Player {
 
     pub(crate) fn finish_drink(&mut self, kind: FlaskKind, events: &mut Vec<Event>) {
         self.action = Action::Free;
+        // Subir de nível durante o gole enche a barra: o uso fica.
+        if self.brimming(kind) {
+            events.push(Event::FlaskRefused(kind));
+            return;
+        }
         let flask = &mut self.flasks[kind.index()];
         flask.uses = flask.uses.saturating_sub(1);
         // O total é fechado no fim do gole para trocar peças durante o efeito não mudar a cura.

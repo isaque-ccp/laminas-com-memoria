@@ -307,7 +307,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             gear: &gear,
             against: old.as_ref(),
             set: spoils::set_count(&world.player, &gear),
-            trade: Trade::of(&world.player, &gear, old.as_ref()),
+            trade: Trade::of(&world.player, &world.data.loot, &gear, old.as_ref()),
             damage: world.player.bonus.damage,
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,

@@ -4,7 +4,8 @@
 use std::f32::consts::{FRAC_PI_4, TAU};
 
 use laminas_core::flask::{DRINK_STEPS, FLASK_QUARTERS, FLASK_USES, FlaskKind};
-use laminas_core::gear::{Effect, Gear, Slot};
+use laminas_core::gear::Gear;
+use laminas_core::loot::LootDef;
 use laminas_core::player::{Action, Player};
 use laminas_core::workshop::Item;
 use laminas_core::world::Event;
@@ -390,30 +391,6 @@ pub fn ether_glow(sprites: &Sprites, item: Item, (x, y): (f32, f32), scale: f32,
     draw_rectangle(sx - 0.5, sy - arm, 1.0, arm * 2.0, PAPER);
 }
 
-/// A vida que sai e o escudo que entra ao vestir uma peça, para este personagem.
-fn traded(player: &Player, gear: &Gear) -> (f32, f32) {
-    let whole = player.life_whole();
-    let is_body = |g: &&Gear| g.effect == Some(Effect::EtherealBody);
-    if is_body(&gear) {
-        // O Corpo Etéreo leva o que as peças deixaram.
-        let pieces: f32 = Slot::ALL
-            .into_iter()
-            .filter(|&slot| slot != Slot::Amulet)
-            .filter_map(|slot| player.worn(slot)?.ward_trade(whole))
-            .map(|(out, _)| out)
-            .sum();
-        return gear.ward_trade(whole - pieces).unwrap_or_default();
-    }
-    let (out, ward) = gear.ward_trade(whole).unwrap_or_default();
-    match player.worn(Slot::Amulet).filter(is_body) {
-        // Com o Corpo Etéreo a vida já é toda escudo: a peça só muda o quanto ele rende.
-        Some(body) if gear.item.slot() != Some(Slot::Amulet) => {
-            (0.0, ward - body.ward_trade(out).map_or(0.0, |(_, shield)| shield))
-        }
-        _ => (out, ward),
-    }
-}
-
 /// O que a ficha diz da troca: a desta peça e a da que se compara.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Trade {
@@ -423,11 +400,11 @@ pub struct Trade {
 
 impl Trade {
     /// `None` quando nenhuma das duas troca vida por escudo.
-    pub fn of(player: &Player, gear: &Gear, against: Option<&Gear>) -> Option<Trade> {
+    pub fn of(player: &Player, loot: &LootDef, gear: &Gear, against: Option<&Gear>) -> Option<Trade> {
         let trades = gear.trades_life() || against.is_some_and(Gear::trades_life);
         trades.then(|| Trade {
-            new: traded(player, gear),
-            old: against.map(|old| traded(player, old)),
+            new: player.trade_with(gear, loot),
+            old: against.map(|old| player.trade_with(old, loot)),
         })
     }
 }
@@ -435,7 +412,7 @@ impl Trade {
 #[cfg(test)]
 mod tests {
     use laminas_core::data::{ClassId, SwordId};
-    use laminas_core::gear::Family;
+    use laminas_core::gear::{Effect, Family, Slot};
     use laminas_core::loot::{CharmKind, Rarity};
     use laminas_core::world::World;
 
@@ -494,12 +471,14 @@ mod tests {
             g
         };
         let whole = w.player.life_whole();
-        assert_eq!(Trade::of(&w.player, &plain, None), None);
-        let alone = Trade::of(&w.player, &epic, None).unwrap();
-        assert_eq!(alone.new, (whole * 0.15, whole * 0.15 * 1.27));
+        assert_eq!(Trade::of(&w.player, &w.data.loot, &plain, None), None);
+        let alone = Trade::of(&w.player, &w.data.loot, &epic, None).unwrap();
+        // O capacete soma vida, e a troca conta essa vida também.
+        let out = (whole + epic.power(&w.data.loot)) * 0.15;
+        assert!((alone.new.0 - out).abs() < 0.01 && (alone.new.1 - out * 1.27).abs() < 0.01);
         assert_eq!(alone.old, None);
         // Uma peça comum contra a etérea vestida: a vida volta e o escudo sai.
-        let back = Trade::of(&w.player, &plain, Some(&epic)).unwrap();
+        let back = Trade::of(&w.player, &w.data.loot, &plain, Some(&epic)).unwrap();
         assert_eq!((back.new, back.old), ((0.0, 0.0), Some(alone.new)));
     }
 
@@ -513,13 +492,15 @@ mod tests {
         w.collect_gear(helm.clone(), &mut Vec::new());
         assert!(w.wear(helm.id));
         let whole = w.player.life_whole();
-        let trade = Trade::of(&w.player, &body, None).unwrap();
-        assert_eq!(trade.new, (whole * 0.85 - 1.0, whole * 0.85 * 1.30));
+        let trade = Trade::of(&w.player, &w.data.loot, &body, None).unwrap();
+        let left = whole * 0.85;
+        assert!((trade.new.0 - (left - 1.0)).abs() < 0.01);
+        assert!((trade.new.1 - left * 1.30).abs() < 0.01);
         // Vestido o corpo, a ficha de uma peça conta só a diferença no escudo, que pode cair.
         w.collect_gear(body.clone(), &mut Vec::new());
         assert!(w.wear(body.id));
         let glove = ethereal(&mut w, Slot::Glove, Rarity::Common);
-        let after = Trade::of(&w.player, &glove, None).unwrap();
+        let after = Trade::of(&w.player, &w.data.loot, &glove, None).unwrap();
         assert_eq!(after.new.0, 0.0);
         let before = w.player.max_ward;
         w.collect_gear(glove.clone(), &mut Vec::new());

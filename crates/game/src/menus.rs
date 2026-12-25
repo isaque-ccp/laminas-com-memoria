@@ -869,7 +869,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let against=rival(p,gear).filter(|r|r.id!=gear.id);
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
-        let trade=Trade::of(p,gear,against.as_ref());
+        let trade=Trade::of(p,&app.data.loot,gear,against.as_ref());
         let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.damage,new:false,footer:&lines,progress:None};
         sheet(&card,&app.data,font,SHEET);
     }else{
@@ -968,7 +968,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
                 gear,
                 against: None,
                 set: crate::spoils::set_count(p, gear),
-                trade: Trade::of(p, gear, None),
+                trade: Trade::of(p, &app.data.loot, gear, None),
                 damage: p.bonus.damage,
                 new: false,
                 footer: &lines,

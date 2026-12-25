@@ -499,3 +499,29 @@ fn putting_on_and_taking_off_a_piece_fills_nothing() {
     assert!(w.player.equip(1, SwordId::VentoRaso));
     assert_eq!((w.player.mana, w.player.max_mana), (12.0, 100.0));
 }
+
+#[test]
+fn a_free_link_costs_nothing_and_only_while_it_can_happen() {
+    let mut w = with_skill(SkillId::PassoCortante);
+    dummy(&mut w, vec2(20.0, 0.0));
+    let cost = w.data.skill(SkillId::PassoCortante).cost;
+    w.player.mana = cost;
+    let mut free = false;
+    for t in 0..60 {
+        w.step(if t == 0 { &SKILL } else { &NONE });
+        let hit = w.enemies[0].hp < 100_000.0;
+        let now = w.player.mana_cost(0, &w.data).unwrap();
+        let busy = !matches!(w.player.action, laminas_core::player::Action::Free);
+        assert_eq!(now == 0.0, hit && busy, "passo {t}");
+        assert_eq!(w.player.can_cast(0, &w.data), now == 0.0 || w.player.mana >= cost);
+        free |= now == 0.0;
+    }
+    assert!(free);
+    // Sem acertar ninguém não há emenda.
+    let mut w = with_skill(SkillId::PassoCortante);
+    w.player.mana = cost;
+    for t in 0..20 {
+        w.step(if t == 0 { &SKILL } else { &NONE });
+        assert_eq!(w.player.mana_cost(0, &w.data), Some(cost));
+    }
+}

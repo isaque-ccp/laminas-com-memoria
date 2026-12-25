@@ -2,6 +2,7 @@
 //! sozinho. Ele apanha primeiro e nenhuma cura o enche.
 
 use crate::gear::{Effect, Gear, Slot};
+use crate::loot::LootDef;
 use crate::math::{TICK_RATE, ticks};
 use crate::player::Player;
 use crate::world::Event;
@@ -45,6 +46,26 @@ impl Gear {
     }
 }
 
+/// A vida que sai e o escudo que entra, de uma vida máxima `whole`, com estas peças vestidas.
+fn trade_of<'a>(whole: f32, worn: impl Iterator<Item = &'a Gear>) -> (f32, f32) {
+    let (mut out, mut shield) = (0.0, 0.0);
+    let mut body = None;
+    for gear in worn {
+        if gear.effect == Some(Effect::EtherealBody) {
+            body = Some(gear);
+        } else if let Some((life, ward)) = gear.ward_trade(whole) {
+            out += life;
+            shield += ward;
+        }
+    }
+    // O corpo vem por último: leva o que as peças deixaram.
+    if let Some((life, ward)) = body.and_then(|gear| gear.ward_trade(whole - out)) {
+        out += life;
+        shield += ward;
+    }
+    (out, shield)
+}
+
 impl Player {
     /// Vida e escudo somados.
     pub fn pool(&self) -> f32 {
@@ -65,6 +86,22 @@ impl Player {
         self.max_hp + self.warding.traded
     }
 
+    /// Quanto de vida sai e de escudo entra com esta peça no espaço dela, contra o espaço vazio. Conta a
+    /// vida que a própria peça soma.
+    pub fn trade_with(&self, gear: &Gear, loot: &LootDef) -> (f32, f32) {
+        let Some(slot) = gear.item.slot() else {
+            return (0.0, 0.0);
+        };
+        let bare = self.life_whole() - self.worn(slot).map_or(0.0, |old| old.life(loot));
+        let others = || {
+            let slots = Slot::ALL.into_iter().filter(move |s| *s != slot);
+            slots.filter_map(|s| self.worn(s))
+        };
+        let without = trade_of(bare, others());
+        let with = trade_of(bare + gear.life(loot), others().chain([gear]));
+        (with.0 - without.0, with.1 - without.1)
+    }
+
     pub(crate) fn ethereal_body(&self) -> bool {
         let amulet = self.worn(Slot::Amulet);
         amulet.is_some_and(|g| g.effect == Some(Effect::EtherealBody))
@@ -73,21 +110,7 @@ impl Player {
     /// Refaz a troca depois de a vida máxima ou as peças mudarem. Nunca enche o escudo.
     pub(crate) fn retrade(&mut self) {
         let whole = self.life_whole();
-        let (mut out, mut shield) = (0.0, 0.0);
-        let mut body = None;
-        for gear in Slot::ALL.into_iter().filter_map(|slot| self.worn(slot)) {
-            if gear.effect == Some(Effect::EtherealBody) {
-                body = Some(gear);
-            } else if let Some((life, ward)) = gear.ward_trade(whole) {
-                out += life;
-                shield += ward;
-            }
-        }
-        // O corpo vem por último: leva o que as peças deixaram.
-        if let Some((life, ward)) = body.and_then(|gear| gear.ward_trade(whole - out)) {
-            out += life;
-            shield += ward;
-        }
+        let (out, shield) = trade_of(whole, Slot::ALL.into_iter().filter_map(|s| self.worn(s)));
         self.max_hp = whole - out;
         self.warding.traded = out;
         self.max_ward = shield;
@@ -148,14 +171,18 @@ impl Player {
     }
 
     /// Paga com vida: sai da vida até sobrar 1, e o resto, do escudo. Nunca derruba.
-    pub(crate) fn pay_life(&mut self, cost: f32) {
+    pub(crate) fn pay_life(&mut self, cost: f32, events: &mut Vec<Event>) {
         let floor = self.hp.min(1.0);
         let short = (cost - (self.hp - floor)).max(0.0);
         self.hp = (self.hp - cost).max(floor);
         if short > 0.0 {
             // Sem recomeçar a espera, o que ele pagou voltaria na hora.
+            let held = self.ward > 0.0;
             self.ward = (self.ward - short).max(0.0);
             self.ward_waits_again();
+            if held && self.ward <= 0.0 {
+                events.push(Event::WardBroken);
+            }
         }
     }
 }

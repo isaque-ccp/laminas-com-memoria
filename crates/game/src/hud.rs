@@ -484,7 +484,7 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             let cost = player.mana_cost(i, &session.world.data).unwrap_or_default();
             // Zero é o Ki cheio pagando: o nome dele diz mais que o número.
             let (cost, cost_color) = if cost == 0.0 {
-                ("Ki".to_string(), GOLD)
+                (if player.rule_ready() { "Ki" } else { "0" }.to_string(), GOLD)
             } else {
                 (format!("{}", cost.round()), if ready { COST } else { ORANGE })
             };

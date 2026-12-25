@@ -822,7 +822,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
         gear: &gear,
         against: against.as_ref(),
         set: set_count(&world.player, &gear),
-        trade: Trade::of(&world.player, &gear, against.as_ref()),
+        trade: Trade::of(&world.player, &world.data.loot, &gear, against.as_ref()),
         damage: world.player.bonus.damage,
         new: never_owned(&world.player, &gear),
         footer: match (can_scrap, area.x < VIEW_W / 2.0) {
