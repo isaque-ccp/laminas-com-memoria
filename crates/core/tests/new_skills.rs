@@ -138,12 +138,12 @@ fn desafio_pulls_common_foes_and_gives_one_impact() {
     equip_skill(&mut k, Desafio);
     dummy(&mut k, vec2(40.0, 0.0));
     let plain_heavy = hits(&tap(&mut k, HEAVY, 60))[0];
-    k.player.charges = 3;
     for expected in 1..=MAX_IMPACTS {
+        mana_for(&mut k, 1);
         tap(&mut k, SKILL, 50);
         assert_eq!(k.player.impacts, expected);
     }
-    k.player.charges = 1;
+    mana_for(&mut k, 1);
     tap(&mut k, SKILL, 50);
     assert_eq!(k.player.impacts, MAX_IMPACTS);
     let boosted_heavy = hits(&tap(&mut k, HEAVY, 60))[0];
@@ -156,7 +156,7 @@ fn desafio_pulls_common_foes_and_gives_one_impact() {
     // Não puxa inimigo através de parede.
     let mut walled = walled_arena(ClassId::Knight, SwordId::VentoRaso);
     equip_skill(&mut walled, Desafio);
-    walled.player.charges = 1;
+    mana_for(&mut walled, 1);
     walled.player.pos = vec2(136.0, 88.0);
     let wall_x = 160.0;
     let behind_wall = dummy(&mut walled, vec2(48.0, 0.0));
@@ -256,7 +256,7 @@ fn machadada_leaps_and_lands_around() {
     // Não atravessa parede.
     let mut walled = walled_arena(ClassId::Berserker, SwordId::VentoRaso);
     equip_skill(&mut walled, Machadada);
-    walled.player.charges = 1;
+    mana_for(&mut walled, 1);
     walled.player.pos = vec2(138.0, 88.0);
     let wall_x = 160.0;
     let events = tap(&mut walled, SKILL, 50);
@@ -328,7 +328,7 @@ fn lamina_rubra_costs_six_percent_and_never_kills() {
     // Para na parede e não acerta quem está atrás dela.
     let mut walled = walled_arena(ClassId::Berserker, SwordId::VentoRaso);
     equip_skill(&mut walled, LaminaRubra);
-    walled.player.charges = 1;
+    mana_for(&mut walled, 1);
     walled.player.pos = vec2(128.0, 88.0);
     dummy(&mut walled, vec2(56.0, 0.0));
     assert!(hits(&tap(&mut walled, SKILL, 80)).is_empty());
@@ -382,7 +382,7 @@ fn every_skill_works_with_every_weapon() {
             let mut w = World::arena(game_data.clone(), ClassId::Ronin, sword, 1);
             w.player.facing = Dir8::Right;
             equip_skill(&mut w, skill);
-            w.player.charges = 1;
+            mana_for(&mut w, 1);
             if skill == Roseira {
                 striking_skeleton(&mut w, 1.0, 3);
             } else {
@@ -393,12 +393,12 @@ fn every_skill_works_with_every_weapon() {
                 events.contains(&Event::Skill(skill)),
                 "{skill:?} não saiu com {sword:?}"
             );
-            assert_eq!(w.player.charges, 0, "{skill:?} com {sword:?}");
+            // Só o custo saiu, e a skill não devolveu nada.
+            mana_is(&w, regen(w.steps));
             assert!(
                 !hits(&events).is_empty(),
                 "{skill:?} não acertou com {sword:?}"
             );
-            assert_eq!(w.player.charge_hits, 0, "{skill:?} encheu carga com {sword:?}");
         }
     }
 }

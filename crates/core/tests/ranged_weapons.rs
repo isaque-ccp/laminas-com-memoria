@@ -315,6 +315,7 @@ fn the_fan_hits_each_target_only_once() {
 fn the_bow_guard_hits_with_the_bow_and_pushes() {
     let mut w = bow();
     let n = dummy(&mut w, vec2(18.0, 0.0));
+    let since = drain(&mut w);
     let before = w.player.stamina;
     let events = tap(&mut w, GUARD, 30);
     assert!(
@@ -331,7 +332,7 @@ fn the_bow_guard_hits_with_the_bow_and_pushes() {
         w.player.stamina < before,
         "custa fôlego, para não virar muro"
     );
-    assert_eq!(w.player.charge_hits, 0, "a defesa não enche carga");
+    assert_eq!(paid(&w, since), 0.0, "a defesa não devolve mana");
 
     // Sem fôlego, não sai.
     let mut w = bow();
@@ -610,6 +611,7 @@ fn light_then_heavy_leaves_an_orb_circling_for_two_seconds() {
         panic!("sem centro");
     };
     let at = center - w.player.pos;
+    let since = drain(&mut w);
     let n = dummy(&mut w, at);
     let mut lived = 1;
     let mut events = Vec::new();
@@ -622,10 +624,10 @@ fn light_then_heavy_leaves_an_orb_circling_for_two_seconds() {
         }
     }
     assert!((115..=125).contains(&lived), "{lived}");
-    // Acerta de meio em meio segundo quem fica ali, e enche uma vez só.
+    // Acerta de meio em meio segundo quem fica ali, e devolve mana uma vez só.
     assert!((3..=4).contains(&hits(&events).len()), "{events:?}");
     assert_eq!(taken(&w, n), 5.0 * hits(&events).len() as f32);
-    assert_eq!(w.player.charge_hits, 1);
+    assert_eq!(paid(&w, since), 1.0);
     assert_eq!(w.player.soul.candles, 1);
 }
 
@@ -904,32 +906,35 @@ fn shots_survive_a_swap_and_vanish_on_travel() {
 }
 
 #[test]
-fn ranged_hits_fill_charges() {
+fn ranged_hits_give_mana_once_per_attack() {
     // Uma vez por ataque, acerte quantos acertar.
     let mut w = bow();
     let three = [40.0, 60.0, 80.0].map(|x| dummy(&mut w, vec2(x, 0.0)));
     let at = glint_after(&mut w);
+    let since = drain(&mut w);
     draw_for(&mut w, at);
     assert!(three.iter().all(|&n| taken(&w, n) > 0.0));
-    assert_eq!(w.player.charge_hits, 1);
+    assert_eq!(paid(&w, since), 1.0);
     shoot(&mut w);
-    assert_eq!(w.player.charge_hits, 2);
+    assert_eq!(paid(&w, since), 2.0);
 
     let mut w = staff();
     let two = [vec2(40.0, 0.0), vec2(46.0, 14.0)].map(|at| dummy(&mut w, at));
+    let since = drain(&mut w);
     draw_for(&mut w, 45);
     run(&mut w, NONE, 60);
     assert!(two.iter().all(|&n| taken(&w, n) > 0.0));
-    assert_eq!(w.player.charge_hits, 1);
+    assert_eq!(paid(&w, since), 1.0);
 
-    // Seis leves dão uma carga, com a força da arma que a encheu.
+    // Cada leve devolve o seu.
     for sword in [BOW, STAFF] {
         let mut w = arena(sword);
         dummy(&mut w, vec2(40.0, 0.0));
+        let since = drain(&mut w);
         for _ in 0..6 {
             tap(&mut w, LIGHT, 90);
         }
-        assert_eq!(w.player.charges, 1, "{sword:?}");
+        assert_eq!(paid(&w, since), 6.0, "{sword:?}");
     }
     // O chute e a onda também contam uma vez.
     let mut w = staff();
@@ -943,9 +948,9 @@ fn ranged_hits_fill_charges() {
     for at in around {
         dummy(&mut w, at);
     }
-    let before = w.player.charge_hits;
+    let since = drain(&mut w);
     tap(&mut w, HEAVY, 60);
-    assert_eq!(w.player.charge_hits, before + 1);
+    assert_eq!(paid(&w, since), 1.0);
 }
 
 #[test]
@@ -1106,7 +1111,7 @@ fn a_drawn_heavy_still_lights_the_fuse() {
     for sword in [BOW, STAFF] {
         let mut w = arena(sword);
         equip_skill(&mut w, SkillId::Roda);
-        w.player.charges = 1;
+        mana_for(&mut w, 1);
         w.player.loadout.mods.push(ModId::Pavio);
         assert!(w.fit(0, ModId::Pavio));
         tap(&mut w, SKILL, 60);

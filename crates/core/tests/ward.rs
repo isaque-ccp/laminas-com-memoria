@@ -20,7 +20,7 @@ use laminas_core::world::{Event, World};
 
 /// Deixa uma skill pronta para sair.
 fn charge(w: &mut World) {
-    w.player.charges = 1;
+    w.player.mana = w.player.max_mana;
 }
 
 /// Uma peça sem status, já vestida.

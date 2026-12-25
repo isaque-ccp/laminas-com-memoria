@@ -211,7 +211,7 @@ pub struct Session {
     pub celestial: u32,
     /// Avisos no alto da tela, com a idade em passos.
     pub toasts: Vec<(String, u32)>,
-    /// Aviso curto perto das skills ao apertar um espaço vazio, fechado ou sem carga.
+    /// Aviso curto perto das skills ao apertar um espaço vazio, fechado ou sem mana.
     pub skill_hint: Option<(usize, String, u32)>,
     pub reveals: Vec<Reveal>,
     /// O maior grau do que caiu neste passo: peças juntas tocam um som só.
@@ -383,7 +383,12 @@ impl Session {
         let place = self.world.place;
         let input = latch.take();
         let before = &self.world.player;
-        let empty = before.charges == 0 && !before.rule_ready();
+        // A mana de antes do passo, para saber se foi ela que segurou a skill.
+        let pressed = input.skills.iter().position(|&p| p);
+        let short = pressed.is_some_and(|slot| {
+            let cost = before.mana_cost(slot, &self.world.data);
+            cost.is_some_and(|cost| before.mana < cost)
+        });
         let ready_to_try = self.world.player.alive() && self.world.player.sword().is_some();
         // A onda já desapareceu quando chega o evento da explosão.
         let orbs: Vec<_> = self.world.waves.iter().filter_map(class_fx::blast_source).collect();
@@ -406,8 +411,8 @@ impl Session {
                     self.skill_hint = Some((slot, format!("Abre no nível {level}"), 0));
                 } else if player.loadout.slots[slot].is_none() {
                     self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
-                } else if empty && !linking {
-                    self.skill_hint = Some((slot, "Sem carga".into(), 0));
+                } else if short && !linking {
+                    self.skill_hint = Some((slot, "Sem mana".into(), 0));
                 }
             }
         }
@@ -1029,7 +1034,7 @@ mod tests {
         let p = &mut s.world.player;
         p.loadout.taught.push(SkillId::PrisaoDeGelo);
         p.put_skill(0, Some(SkillId::PrisaoDeGelo));
-        p.charges = 3;
+        p.mana = p.max_mana;
         p.loadout.mods.push(ModId::Pavio);
         assert!(s.world.fit(0, ModId::Pavio));
         let mut latch = Latch::default();
@@ -1398,7 +1403,7 @@ mod tests {
         let mut world = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
         world.player.loadout.taught.push(SkillId::Roda);
         world.player.put_skill(0, Some(SkillId::Roda));
-        world.player.charges = 0;
+        world.player.mana = 0.0;
         let mut s = Session::new(world);
 
         let press = |s: &mut Session, slot: usize| {
@@ -1409,11 +1414,11 @@ mod tests {
             s.tick(&mut latch, &texts);
         };
 
-        // Sem carga no espaço 1.
+        // Sem mana no espaço 1.
         press(&mut s, 0);
-        let hint = s.skill_hint.as_ref().expect("aviso sem carga");
+        let hint = s.skill_hint.as_ref().expect("aviso sem mana");
         assert_eq!(hint.0, 0);
-        assert!(hint.1.contains("Sem carga"), "{}", hint.1);
+        assert!(hint.1.contains("Sem mana"), "{}", hint.1);
 
         // Espaço 2 fechado no nível 1.
         press(&mut s, 1);
@@ -1428,8 +1433,8 @@ mod tests {
         assert_eq!(hint.0, 1);
         assert!(hint.1.contains("vazio"), "{}", hint.1);
 
-        // Com carga e skill equipada, lança normalmente e limpa o aviso.
-        s.world.player.charges = 1;
+        // Com mana e skill equipada, lança normalmente e limpa o aviso.
+        s.world.player.mana = s.world.player.max_mana;
         s.skill_hint = None;
         press(&mut s, 0);
         assert!(s.skill_hint.is_none(), "{:?}", s.skill_hint);

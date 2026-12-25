@@ -80,7 +80,7 @@ fn ice_stops_actions_for_ninety_steps_even_when_hit_again() {
     assert_eq!(first, Some(25));
     let state = w.enemies[0].state;
     run(&mut w, NONE, 35);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     assert_eq!(hits(&tap(&mut w, SKILL, 53)), [26], "4% do Ronin");
     assert_eq!(w.enemies[0].pos, pos);
     assert_eq!(w.enemies[0].state, state);
@@ -167,7 +167,7 @@ fn gust_pushes_toward_the_hand_on_return() {
 fn fists_follow_ten_times_without_protection_or_crossing() {
     let mut w = arena_with(ClassId::Monk, SwordId::VentoRaso);
     equip_skill(&mut w, CemPunhos);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     dummy(&mut w, vec2(26.0, 0.0));
     let start = w.player.pos;
     w.step(&SKILL);
@@ -187,7 +187,7 @@ fn empty_casts_finish_and_spend_once() {
     for skill in [CemPunhos, PrisaoDeGelo, PalmaDeVento, BolaDeFogo] {
         let mut w = with_skill(skill);
         assert!(hits(&tap(&mut w, SKILL, 90)).is_empty());
-        assert_eq!(w.player.charges, 0);
+        mana_is(&w, regen(w.steps));
         assert!(w.waves.is_empty());
     }
 }
@@ -246,7 +246,7 @@ fn ice_neither_guards_nor_counts_as_a_wall() {
     dummy(&mut w, vec2(30.0, 0.0));
     tap(&mut w, SKILL, 34);
     equip_skill(&mut w, Investida);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     let events = tap(&mut w, SKILL, 40);
     assert_eq!(hits(&events).len(), 1);
     assert!(!events.iter().any(|e| matches!(e, Event::Smashed { .. })));

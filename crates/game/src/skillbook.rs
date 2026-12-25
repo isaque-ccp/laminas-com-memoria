@@ -186,7 +186,7 @@ pub fn damage_of(world: &World, data: &GameData, skill: SkillId) -> Option<i32> 
     let sword = data.sword(p.sword()?);
     Some(damage(&DamageInput {
         base: sword.base,
-        mv: data.skill(skill).power,
+        mv: data.skill(skill).power * sword.skill_pace(),
         level: p.level,
         strength: p.strength,
         sword_level: p.memory(sword.id).level,
@@ -917,7 +917,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, world: &World) -> String {
                 font.draw(&format!("Espaço do botão {button}"), SHEET_X, 16.0, GOLD);
                 let text = "Vazio. E mostra as skills: escolha uma para usar na luta.";
                 let y = font.paragraph(text, SHEET_X, 32.0, SHEET_W, PAPER);
-                let text = "Cada uso gasta uma carga, que os golpes da arma enchem.";
+                let text = "Cada uso gasta mana, que volta sozinha e ao acertar com a arma.";
                 font.paragraph(text, SHEET_X, y + 6.0, SHEET_W, FADED);
             }
             slot_hint(world, slot)
@@ -1625,42 +1625,45 @@ mod tests {
 
     #[test]
     fn the_damage_shown_is_the_one_the_blow_does() {
-        let dir = folder("dano");
-        let mut app = started(&dir);
-        let data = app.data.clone();
-        let w = world(&mut app);
-        assert_eq!(
-            damage_of(w, &data, SkillId::Roda),
-            None,
-            "sem arma não há conta"
-        );
-        assert!(w.choose_starter(SwordId::VentoRaso));
-        w.player.loadout.fits = Default::default();
-        w.player.loadout.taught.push(SkillId::Roda);
-        assert!(w.player.put_skill(0, Some(SkillId::Roda)));
-        let shown = damage_of(w, &data, SkillId::Roda).unwrap();
-        w.enemies.clear();
-        w.player.charges = 1;
-        w.spawn(
-            laminas_core::data::EnemyKind::Skeleton,
-            w.player.pos + laminas_core::math::vec2(18.0, 0.0),
-        );
-        let foe = w.enemies.last_mut().unwrap();
-        (foe.posture, foe.hp, foe.state) = (
-            100_000.0,
-            100_000.0,
-            laminas_core::enemy::EnemyState::Recover { left: 100_000 },
-        );
-        let mut latch = Latch::default();
-        latch.read(Input {
-            skills: [true, false, false],
-            ..Input::default()
-        });
-        for _ in 0..90 {
-            app.tick(&mut latch);
+        // Com armas de tempos diferentes: a força segue o dano por segundo da que está na mão.
+        for sword in SwordId::STARTERS {
+            let dir = folder(&format!("dano-{sword:?}"));
+            let mut app = started(&dir);
+            let data = app.data.clone();
+            let w = world(&mut app);
+            assert_eq!(
+                damage_of(w, &data, SkillId::Roda),
+                None,
+                "sem arma não há conta"
+            );
+            assert!(w.choose_starter(sword));
+            w.player.loadout.fits = Default::default();
+            w.player.loadout.taught.push(SkillId::Roda);
+            assert!(w.player.put_skill(0, Some(SkillId::Roda)));
+            let shown = damage_of(w, &data, SkillId::Roda).unwrap();
+            w.enemies.clear();
+            w.player.mana = w.player.max_mana;
+            w.spawn(
+                laminas_core::data::EnemyKind::Skeleton,
+                w.player.pos + laminas_core::math::vec2(18.0, 0.0),
+            );
+            let foe = w.enemies.last_mut().unwrap();
+            (foe.posture, foe.hp, foe.state) = (
+                100_000.0,
+                100_000.0,
+                laminas_core::enemy::EnemyState::Recover { left: 100_000 },
+            );
+            let mut latch = Latch::default();
+            latch.read(Input {
+                skills: [true, false, false],
+                ..Input::default()
+            });
+            for _ in 0..90 {
+                app.tick(&mut latch);
+            }
+            let hurt = 100_000.0 - world(&mut app).enemies.last().unwrap().hp;
+            assert_eq!(hurt, shown as f32, "{sword:?}");
         }
-        let hurt = 100_000.0 - world(&mut app).enemies.last().unwrap().hp;
-        assert_eq!(hurt, shown as f32);
     }
 
     #[test]

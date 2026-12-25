@@ -88,8 +88,8 @@ pub enum Cue {
     Skill(usize, Option<SkillId>),
     /// Encaixa um modificador no espaço 0..3.
     Fit(usize, ModId),
-    /// Ajusta as cargas de skill (0..=3).
-    Charges(u8),
+    /// Deixa a mana nesta porcentagem da reserva.
+    Mana(u32),
     /// Ajusta o nível do jogador.
     Level(u32),
     /// Leva o jogador ao lado do ferreiro.
@@ -238,7 +238,9 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "guardas" => Some(Cue::Vassals),
             "covil" => Some(Cue::Den(number(word("o número do covil")?)? as u8)),
             "morre" => Some(Cue::Fall),
-            "cargas" => Some(Cue::Charges(number(word("as cargas")?)?.clamp(0, 3) as u8)),
+            "mana" => Some(Cue::Mana(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
             "nivel" => Some(Cue::Level(number(word("o nível")?)?.clamp(1, 40) as u32)),
             "skill" => {
                 let slot = match number(word("o espaço")?)? {
@@ -426,6 +428,16 @@ mod tests {
         assert!(parse("peca 0").is_err());
         assert!(parse("peca 8").is_err());
         assert!(parse("peca").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_set_the_mana() {
+        assert_eq!(
+            parse("mana 40\nmana 250").unwrap(),
+            [Cue::Mana(40), Cue::Mana(100)]
+        );
+        assert!(parse("mana").unwrap_err().contains("falta a porcentagem"));
+        assert!(parse("cargas 3").is_err());
     }
 
     #[test]

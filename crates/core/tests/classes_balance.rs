@@ -312,7 +312,7 @@ fn record(class: ClassId, kind: EnemyKind, sword: SwordId, mode: Mode) -> Score 
                 if w.finishable().is_some() {
                     input.light = false;
                     input.heavy = w.steps.is_multiple_of(2);
-                } else if skill.is_some() && (p.charges > 0 || p.rule_ready()) {
+                } else if p.can_cast(chosen, &w.data) {
                     input.skills[chosen] = true;
                 } else if sword == VelaDeOsso && p.soul.candles == 3 && p.stamina >= 25.0 {
                     input.light = false;
@@ -532,7 +532,7 @@ fn style_of(data: &GameData, b: Build) -> Style {
         let input = if w.fuse_mark().is_some() {
             let jab = if w.steps.is_multiple_of(2) { HEAVY } else { NONE };
             walk(60.0, jab)
-        } else if w.player.charges > 0 || w.player.rule_ready() {
+        } else if w.player.can_cast(slot, &w.data) {
             let mut act = NONE;
             act.skills[slot] = true;
             // A esquiva põe o Assassino ao alcance da marca. O Arqueiro espera na emboscada.
@@ -722,7 +722,7 @@ impl Candidate {
             let linked = matches!(&w.player.action, Action::Attack(a) if a.mv == Move::Skill(PassoCortante));
             if linked {
                 input.skills = [true; 3];
-            } else if w.player.charges > 0 || w.player.rule_ready() {
+            } else if w.player.can_cast(slot, &w.data) {
                 input.skills[slot] = true;
             }
             for e in w.step(&input) {
@@ -835,7 +835,7 @@ fn new_builds_stay_within_ten_percent_of_the_best() {
 }
 
 #[test]
-fn many_small_hits_spend_only_one_charge_and_do_not_trigger_echo() {
+fn many_small_hits_cost_once_give_nothing_and_do_not_trigger_echo() {
     for class in ClassId::ALL {
         for (skill, count) in [(ChuvaDeFlechas, 5), (CemPunhos, 10)] {
             for fit in fits(skill) {
@@ -851,11 +851,13 @@ fn many_small_hits_spend_only_one_charge_and_do_not_trigger_echo() {
                 w.flags.bragar = true;
                 equip_skill(&mut w, skill);
                 w.player.loadout.fits[0] = fit;
-                w.player.charges = 2;
+                let pool = w.player.max_mana;
+                let cost = w.data.skill(skill).cost;
                 w.player.relic.lights = 4;
                 dummy(&mut w, vec2(15.0, 0.0));
                 let events = tap(&mut w, SKILL, 600);
-                assert_eq!(w.player.charges, 1);
+                // Um custo só, e nada de volta além do tempo.
+                mana_is(&w, pool - cost + regen(w.steps - 1));
                 assert_eq!(w.player.relic.lights, 4);
                 assert_eq!(hits(&events).len(), count, "{class:?} {skill:?} {fit:?}");
                 assert!(!events.iter().any(|e| matches!(e, Event::Echo { echo: Echo::Relic, .. })));

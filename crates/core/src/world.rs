@@ -482,6 +482,8 @@ impl World {
 
     fn with(data: GameData, lands: Lands, mut player: Player, seed: u64) -> Self {
         player.dice = Rng::new(seed ^ PIECE_DICE);
+        player.max_mana = data.class(player.class).mana;
+        player.fill_mana();
         let empty = Map::room(1, 1);
         let mut world = World {
             seen: Seen::new(&empty),
@@ -1168,10 +1170,9 @@ impl World {
         // O segundo corte das adagas não conta de novo.
         let counted = if attack.again() { 0 } else { landed.len() };
         for n in 0..counted {
-            // Arco e cajado enchem a carga uma vez por ataque, também no chute e na onda.
-            let fills = !sword.kind.shoots() || (n == 0 && attack.hit.is_empty());
-            self.player
-                .landed_hit((!blow.skill && fills).then_some(blow.damage.base));
+            // A mana vem uma vez por ataque, acerte quantos alvos e quantas vezes acertar.
+            let feeds = n == 0 && !attack.landed && !blow.skill;
+            self.player.landed_hit(feeds.then_some(sword.light_s));
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }

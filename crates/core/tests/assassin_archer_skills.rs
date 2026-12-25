@@ -116,7 +116,7 @@ fn rain_waits_and_hits_five_times_at_the_mark() {
         );
     }
     assert_eq!(w.enemies[outside].hp, 100_000.0);
-    assert_eq!(w.player.charges, 0);
+    mana_is(&w, regen(w.steps));
 }
 
 #[test]

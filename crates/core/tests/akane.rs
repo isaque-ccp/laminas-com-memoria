@@ -411,7 +411,7 @@ fn careful(w: &World) -> Input {
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
-        skills: [w.player.charges > 0, false, false],
+        skills: [w.player.can_cast(0, &w.data), false, false],
         ..NONE
     };
     let chase = Input {

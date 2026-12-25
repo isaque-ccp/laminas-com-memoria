@@ -68,12 +68,9 @@ pub struct Rule {
     pub after_dodge: u32,
     /// Mago: a última skill usada e os passos em que ela ainda conta.
     pub last_skill: Option<(SkillId, u32)>,
-    /// Monge: o Ki, o tipo do último acerto e a soma do dano base das armas que o encheram.
+    /// Monge: o Ki e o tipo do último acerto.
     pub ki: u8,
     pub last_strike: Option<Strike>,
-    pub ki_power: f32,
-    /// Quantos acertos com arma estão nessa soma.
-    pub ki_weapons: u8,
     /// Os ataques que já contaram para o Ki.
     pub(crate) counted: Vec<u32>,
 }
@@ -188,38 +185,24 @@ impl Player {
             return;
         }
         rule.ki += 1;
-        // Como nas cargas, a skill não diz a força de arma nenhuma.
-        if !blow.skill {
-            rule.ki_power += blow.damage.base;
-            rule.ki_weapons += 1;
-        }
     }
 
-    /// Se uma skill pode sair sem carga nenhuma. Quando pode, `rule_pay` tem de pagá-la.
+    /// Se uma skill pode sair sem mana nenhuma. Quando pode, `rule_pay` tem de pagá-la.
     pub fn rule_ready(&self) -> bool {
         self.class == ClassId::Monk && self.rule.ki == MAX_KI
     }
 
-    /// Uma skill vai gastar uma carga. Com `Some`, a regra paga no lugar dela, e o valor é a força
-    /// média das armas que a juntaram, como a de uma carga. Zero vale a arma na mão.
-    pub(crate) fn rule_pay(&mut self) -> Option<f32> {
-        if !self.rule_ready() {
-            return None;
+    /// Uma skill vai sair. Devolve `true` se a regra pagou por ela.
+    pub(crate) fn rule_pay(&mut self) -> bool {
+        let paid = self.rule_ready();
+        if paid {
+            self.rule.ki = 0;
         }
-        self.rule.ki = 0;
-        let sum = std::mem::take(&mut self.rule.ki_power);
-        let weapons = std::mem::take(&mut self.rule.ki_weapons);
-        Some(sum / f32::from(weapons.max(1)))
+        paid
     }
 
     /// O jogador levou um golpe.
     pub(crate) fn rule_hurt(&mut self) {
-        let rule = &mut self.rule;
-        let left = rule.ki.saturating_sub(KI_LOST);
-        // A média das armas fica; sem Ki, a soma recomeça.
-        if left == 0 {
-            (rule.ki_power, rule.ki_weapons) = (0.0, 0);
-        }
-        rule.ki = left;
+        self.rule.ki = self.rule.ki.saturating_sub(KI_LOST);
     }
 }

@@ -100,12 +100,14 @@ fn hall(sword: SwordId) -> World {
 fn a_dagger_light_is_two_half_cuts_that_count_as_one_hit() {
     let mut w = with(DAGGERS);
     dummy(&mut w, vec2(14.0, 0.0));
+    let since = drain(&mut w);
     let events = tap(&mut w, LIGHT, 40);
     assert_eq!(hits(&events), [5, 5]);
-    assert_eq!(w.player.charge_hits, 1);
+    assert_eq!(paid(&w, since), 1.0);
     // O terceiro leve bate mais, nos dois cortes.
     let mut w = with(DAGGERS);
     dummy(&mut w, vec2(14.0, 0.0));
+    let since = drain(&mut w);
     let mut events = w.step(&LIGHT);
     for n in 1..3 {
         past_windup(&mut w, n, &mut events);
@@ -113,7 +115,7 @@ fn a_dagger_light_is_two_half_cuts_that_count_as_one_hit() {
     }
     events.extend(run(&mut w, NONE, 60));
     assert_eq!(hits(&events), [5, 5, 5, 5, 7, 7]);
-    assert_eq!(w.player.charge_hits, 3);
+    assert_eq!(paid(&w, since), 3.0);
 }
 
 #[test]
@@ -137,6 +139,7 @@ fn the_heavy_throws_one_dagger_that_stops_at_the_first_target_and_cuts_again_com
     let mut w = hall(DAGGERS);
     let near = dummy(&mut w, vec2(60.0, 0.0));
     let far = dummy(&mut w, vec2(90.0, 0.0));
+    let since = drain(&mut w);
     let mut events = throw(&mut w);
     assert_eq!(daggers_flying(&w), 1);
     events.extend(run(&mut w, NONE, 90));
@@ -146,8 +149,8 @@ fn the_heavy_throws_one_dagger_that_stops_at_the_first_target_and_cuts_again_com
     assert!(events.iter().any(|e| matches!(e, Event::Thrown { .. })));
     assert!(events.iter().any(|e| matches!(e, Event::Caught { .. })));
     assert!(!w.player.dagger_out() && daggers_flying(&w) == 0);
-    // Uma carga só pelo arremesso.
-    assert_eq!(w.player.charge_hits, 1);
+    // Uma vez só pelo arremesso.
+    assert_eq!(paid(&w, since), 1.0);
 }
 
 #[test]
@@ -247,10 +250,11 @@ fn each_dodge_sharpens_and_the_next_light_strikes_twice_as_many_times() {
     assert!(w.player.honed());
     w.player.pos = home;
     w.player.facing = Dir8::Right;
+    let since = drain(&mut w);
     let events = tap(&mut w, LIGHT, 40);
     assert_eq!(hits(&events), [5, 5, 5, 5]);
     assert!(!w.player.honed());
-    assert_eq!(w.player.charge_hits, 1);
+    assert_eq!(paid(&w, since), 1.0);
     w.player.action = Action::Free;
     w.enemies[0].pos = w.player.pos + vec2(14.0, 0.0);
     assert_eq!(hits(&tap(&mut w, LIGHT, 40)).len(), 2);

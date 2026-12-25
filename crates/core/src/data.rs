@@ -298,6 +298,7 @@ pub struct ClassDef {
     pub id: ClassId,
     pub name: String,
     pub base_hp: f32,
+    pub mana: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -544,6 +545,9 @@ impl GameData {
             .any(|s| !s.power.is_finite() || s.power <= 0.0)
         {
             return Err(format!("{file}: dano inválido"));
+        }
+        if skills.skills.iter().any(|s| !s.cost.is_finite() || s.cost <= 0.0) {
+            return Err(format!("{file}: custo inválido"));
         }
         let file = "loot.ron";
         let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;

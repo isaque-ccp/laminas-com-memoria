@@ -477,10 +477,10 @@ async fn play_script(
                     session.world.player.action = laminas_core::player::Action::Dead;
                 }
             }
-            Cue::Charges(n) => {
+            Cue::Mana(percent) => {
                 if let Some(session) = &mut app.session {
-                    session.world.player.charges = n;
-                    session.world.player.charge_hits = 0;
+                    let player = &mut session.world.player;
+                    player.mana = player.max_mana * percent as f32 / 100.0;
                 }
             }
             Cue::Level(lvl) => {
@@ -534,7 +534,7 @@ async fn play_script(
                     let player = &mut world.player;
                     player.gain_xp(1_500);
                     player.hp = player.max_hp;
-                    player.charges = 3;
+                    player.mana = player.max_mana;
                 }
             }
             Cue::Sword(n) => {
@@ -545,7 +545,7 @@ async fn play_script(
                     let player = &mut world.player;
                     let hand = player.active;
                     player.equip(hand, SwordId::ALL[n]);
-                    player.charges = 3;
+                    player.mana = player.max_mana;
                     player.stamina = player.max_stamina;
                     player.soul.moon = FULL_MOON;
                     player.soul.roses = MAX_ROSES;

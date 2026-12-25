@@ -24,6 +24,7 @@ pub mod input;
 pub mod lands;
 pub mod loadout;
 pub mod loot;
+pub mod mana;
 pub mod map;
 pub mod math;
 pub mod melee;

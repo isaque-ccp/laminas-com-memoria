@@ -81,7 +81,7 @@ pub enum Flight {
 pub(crate) struct Shaft {
     flight: Flight,
     realm: Option<Realm>,
-    /// Se o ataque dele já rendeu a carga, a corda ou a vela.
+    /// Se o ataque dele já rendeu a mana, a corda ou a vela.
     counted: bool,
     /// Se é o orbe que gastou as velas, e não acende outra.
     spent: bool,
@@ -99,7 +99,7 @@ pub(crate) struct Shaft {
 struct Struck {
     hit: (EntityId, i32),
     sword: SwordId,
-    /// No primeiro acerto do ataque: o dano base da arma e se ele gastou as velas.
+    /// No primeiro acerto do ataque: o tempo do leve da arma e se ele gastou as velas.
     first: Option<(f32, bool)>,
 }
 
@@ -376,7 +376,7 @@ impl World {
                 continue;
             }
             self.fly_shaft(&mut waves[n], &mut won, events);
-            // As flechas de um leque contam juntas: uma carga, uma na corda e um acerto por alvo.
+            // As flechas de um leque contam juntas: uma vez na mana e na corda, e um acerto por alvo.
             let stamp = waves[n].blow.stamp;
             let struck = waves[n].hit.clone();
             let counted = waves[n].shaft.as_ref().is_some_and(|s| s.counted);
@@ -401,7 +401,7 @@ impl World {
         self.waves = waves;
         self.player.heal(won.life, events);
         for Struck { hit, sword, first } in won.struck {
-            self.player.landed_hit(first.map(|(base, _)| base));
+            self.player.landed_hit(first.map(|(light_s, _)| light_s));
             if let Some((_, spent)) = first {
                 let soul = &mut self.player.soul;
                 match sword {
@@ -548,7 +548,7 @@ impl World {
             return false;
         };
         let sword = self.data.sword(blow.sword);
-        let (base, light_s) = (blow.damage.base, sword.light_s);
+        let light_s = sword.light_s;
         let mut blow = blow.sharpened(&self.player).braced(&self.player);
         blow.shot = true;
         let enemy = &mut self.enemies[n];
@@ -570,7 +570,7 @@ impl World {
         won.struck.push(Struck {
             hit,
             sword: blow.sword,
-            first: first.then_some((base, shaft.spent)),
+            first: first.then_some((light_s, shaft.spent)),
         });
         // O Eco conta um disparo leve como conta um corte.
         if first && blow.light && self.count_light() {

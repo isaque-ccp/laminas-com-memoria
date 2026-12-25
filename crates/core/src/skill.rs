@@ -50,6 +50,8 @@ pub struct SkillDef {
     pub tags: Vec<Tag>,
     /// Quantos golpes leves cada acerto vale.
     pub power: f32,
+    /// A mana que um uso gasta.
+    pub cost: f32,
 }
 
 #[derive(Clone, Debug, Deserialize)]

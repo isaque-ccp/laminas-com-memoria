@@ -56,7 +56,7 @@ fn front(w: &mut World, input: Input) -> i32 {
 }
 
 fn cast(w: &mut World, input: Input) -> i32 {
-    w.player.charges = 1;
+    w.player.mana = w.player.max_mana;
     front(w, input)
 }
 
@@ -137,7 +137,7 @@ fn opening_strengthens_damage_posture_and_effects() {
         if opened {
             blow(&mut w, LIGHT, NEAR, BACK);
         }
-        w.player.charges = 1;
+        mana_for(&mut w, 1);
         put(&mut w, NEAR, FRONT);
         let posture = w.enemies[0].posture;
         let events = tap(&mut w, SKILL, 200);
@@ -223,7 +223,7 @@ fn resonance_needs_a_different_skill_within_20_seconds() {
 
     // Vale mesmo que a anterior tenha errado.
     let mut w = mage(SwordId::VentoRaso);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     blow(&mut w, SKILL, vec2(250.0, 0.0), FRONT);
     close(cast(&mut w, SKILL_2), risco, 1.3);
 }
@@ -237,7 +237,7 @@ fn an_armed_fuse_keeps_the_resonance_it_was_cast_with() {
         if resonate {
             cast(&mut w, SKILL_2);
         }
-        w.player.charges = 1;
+        mana_for(&mut w, 1);
         put(&mut w, NEAR, FRONT);
         let mut events = tap(&mut w, SKILL, 60);
         for _ in 0..600 {
@@ -283,18 +283,20 @@ fn ki_grows_with_variety_and_pays_the_next_skill() {
     front(&mut w, HEAVY);
     assert_eq!(w.player.ki(), MAX_KI);
 
-    // Sem carga nenhuma.
-    (w.player.charges, w.player.charge_hits) = (0, 0);
+    // Sem mana nenhuma.
+    let since = drain(&mut w);
     put(&mut w, vec2(250.0, 0.0), FRONT);
     assert_eq!(casts(&tap(&mut w, SKILL, 70)), 1);
-    assert_eq!((w.player.ki(), w.player.charges), (0, 0));
+    assert_eq!(w.player.ki(), 0);
+    mana_is(&w, regen(w.steps - since));
 
-    // Com cargas, elas ficam.
+    // Com mana, ela fica.
     fill_ki(&mut w);
-    w.player.charges = 2;
+    w.player.mana = 50.0;
     put(&mut w, vec2(250.0, 0.0), FRONT);
     tap(&mut w, SKILL, 70);
-    assert_eq!((w.player.ki(), w.player.charges), (0, 2));
+    assert_eq!(w.player.ki(), 0);
+    mana_is(&w, 50.0 + regen(71));
 
     // Levar um golpe tira 2.
     fill_ki(&mut w);
@@ -319,7 +321,7 @@ fn ki_counts_once_per_attack_and_when_shots_land() {
     dummy(&mut w, vec2(40.0, 0.0));
     dummy(&mut w, vec2(90.0, 0.0));
     equip_skill(&mut w, SkillId::Crescente);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     let mut events = w.step(&SKILL);
     while hits(&events).is_empty() {
         events = w.step(&NONE);
@@ -373,7 +375,7 @@ fn a_shot_sent_back_counts_as_a_counter() {
 fn ki_pays_once_even_if_the_skill_misses() {
     let mut w = hero(ClassId::Monk);
     fill_ki(&mut w);
-    w.player.charges = 0;
+    w.player.mana = 0.0;
     put(&mut w, vec2(250.0, 0.0), FRONT);
     assert_eq!(casts(&tap(&mut w, SKILL, 90)), 1);
     assert_eq!(casts(&tap(&mut w, SKILL, 90)), 0);
@@ -381,7 +383,7 @@ fn ki_pays_once_even_if_the_skill_misses() {
 
     // Interrompida antes de cortar.
     fill_ki(&mut w);
-    w.player.charges = 0;
+    w.player.mana = 0.0;
     put(&mut w, vec2(250.0, 0.0), FRONT);
     assert_eq!(casts(&w.step(&SKILL)), 1);
     striking_skeleton(&mut w, 1.0, 1);
@@ -391,7 +393,7 @@ fn ki_pays_once_even_if_the_skill_misses() {
 }
 
 #[test]
-fn ki_keeps_the_strength_of_its_weapons() {
+fn a_skill_paid_with_ki_is_as_strong_as_the_weapon_in_hand() {
     let free = |filled_with: SwordId| {
         let mut w = hero(ClassId::Monk);
         if filled_with != SwordId::VentoRaso {
@@ -399,13 +401,13 @@ fn ki_keeps_the_strength_of_its_weapons() {
         }
         fill_ki(&mut w);
         w.player.equip(0, SwordId::VentoRaso);
-        w.player.charges = 0;
+        w.player.mana = 0.0;
         front(&mut w, SKILL)
     };
-    // O Quebra-Muro dos testes bate o dobro da Vento Raso.
-    close(free(SwordId::QuebraMuro), free(SwordId::VentoRaso), 2.0);
+    // O Ki não guarda a arma que o encheu: o Quebra-Muro não deixa a Vento Raso mais forte.
+    close(free(SwordId::QuebraMuro), free(SwordId::VentoRaso), 1.0);
 
-    // Sem arma nenhuma na conta, vale a da mão.
+    // E paga o mesmo que a mana.
     let mut w = hero(ClassId::Monk);
     w.player.rule.ki = MAX_KI;
     let paid = front(&mut w, SKILL);
@@ -425,7 +427,7 @@ fn every_rule_works_with_every_weapon() {
         let shot = |distance: f32| {
             let mut w = hero_with(ClassId::Archer, sword);
             equip_skill(&mut w, SkillId::Crescente);
-            w.player.charges = 1;
+            mana_for(&mut w, 1);
             blow(&mut w, SKILL, vec2(distance, 0.0), FRONT)
         };
         close(shot(80.0), shot(20.0), 1.15);
@@ -459,13 +461,12 @@ fn the_old_classes_are_untouched_by_the_rules() {
                 blow(&mut w, LIGHT, NEAR, dir),
                 blow(&mut w, HEAVY, NEAR, dir),
             ];
-            w.player.charges = 2;
+            // Para as duas: a Roda e o Risco.
+            w.player.mana = 50.0;
             dealt.push(blow(&mut w, SKILL, NEAR, dir));
             dealt.push(blow(&mut w, SKILL_2, far, dir));
-            assert_eq!(
-                (w.player.rule.clone(), w.player.charges),
-                (Rule::default(), 0)
-            );
+            assert_eq!(w.player.rule, Rule::default());
+            assert!(w.player.mana < 10.0, "{}", w.player.mana);
             assert!(!w.player.rule_ready());
             assert_eq!(w.player.hawk_eye(200.0), 1.0);
             dealt
@@ -480,7 +481,6 @@ fn rules_reset_on_rest_and_death() {
         let dirty = |w: &mut World| {
             w.player.facing = Dir8::Right;
             equip_skill(w, SkillId::Roda);
-            w.player.charges = 1;
             w.enemies.clear();
             dummy(w, NEAR);
             blow(w, LIGHT, NEAR, BACK);
@@ -518,19 +518,20 @@ fn born(w: &mut World, sword: SwordId, origin: Option<Realm>) {
 }
 
 #[test]
-fn a_charge_keeps_the_realm_of_the_weapon_that_filled_it() {
+fn a_skill_takes_the_realm_of_the_weapon_in_hand() {
     let swamp = (SwordId::MaosVazias, Some(Realm::Venom));
     let plain = (SwordId::QuebraMuro, None);
-    // Enche com uma, usa a skill com a outra.
+    // Bate com uma, usa a skill com a outra.
     let skill = |class, filled: (SwordId, Option<Realm>), held: (SwordId, Option<Realm>)| {
         let mut w = hero(class);
         w.player.level = 20;
         born(&mut w, filled.0, filled.1);
         if class == ClassId::Monk {
             fill_ki(&mut w);
-            w.player.charges = 0;
+            w.player.mana = 0.0;
         } else {
-            while w.player.charges == 0 {
+            w.player.mana = 0.0;
+            while w.player.mana < 25.0 {
                 front(&mut w, LIGHT);
             }
         }
@@ -539,10 +540,11 @@ fn a_charge_keeps_the_realm_of_the_weapon_that_filled_it() {
     };
     for class in [ClassId::Assassin, ClassId::Monk] {
         for (filled, held) in [(swamp, plain), (plain, swamp)] {
-            let own = skill(class, filled, filled) as f32;
-            let swapped = skill(class, filled, held) as f32;
-            let gap = (swapped / own - 1.0).abs();
-            assert!(gap < 0.1, "{class:?} {filled:?} {held:?}: {own} e {swapped}");
+            assert_eq!(
+                skill(class, filled, held),
+                skill(class, held, held),
+                "{class:?} {filled:?} {held:?}"
+            );
         }
     }
 }

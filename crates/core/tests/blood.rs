@@ -219,7 +219,7 @@ fn a_parried_lance_goes_back_and_the_wall_stops_it() {
 
     let mut w = garden(SwordId::QuebraMuro);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     tap(&mut w, SKILL, 39);
     assert!(w.rampart.is_some());
     w.spawn(EnemyKind::Acolyte, w.player.pos + vec2(90.0, 0.0));

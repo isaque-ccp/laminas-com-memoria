@@ -15,7 +15,7 @@ use laminas_core::world::{Echo, Event, World};
 fn charged(sword: SwordId) -> World {
     let mut w = arena(sword);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w
 }
 
@@ -32,29 +32,28 @@ fn echoes(events: &[Event], kind: Echo) -> usize {
 }
 
 #[test]
-fn passo_cortante_links_three_times_for_one_charge() {
+fn passo_cortante_links_three_times_for_one_cost() {
     let mut w = charged(SwordId::VentoRaso);
     dummy(&mut w, vec2(34.0, 0.0));
     let events = mash(&mut w, 90);
     let cuts = hits(&events);
     assert_eq!(cuts.len(), 3, "{cuts:?}");
     assert!(cuts[2] > cuts[1], "o último é o mais forte");
-    assert_eq!(w.player.charges, 0);
+    mana_is(&w, regen(w.steps));
 }
 
 #[test]
 fn passo_cortante_only_links_after_a_hit() {
     let mut w = charged(SwordId::VentoRaso);
-    w.player.charges = 1;
     let start = w.player.pos.x;
     mash(&mut w, 90);
     assert!(w.player.pos.x - start < 80.0);
 
-    // Com outra carga, errar deixa tentar de novo, pagando.
+    // Com mana para outra, errar deixa tentar de novo, pagando.
     let mut w = charged(SwordId::VentoRaso);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     mash(&mut w, 60);
-    assert_eq!(w.player.charges, 0);
+    mana_is(&w, regen(w.steps));
 }
 
 #[test]
@@ -128,7 +127,7 @@ fn a_heavy_shatters_the_wall_and_a_light_does_not() {
 #[test]
 fn a_second_tremor_throws_the_first_wall() {
     let mut w = charged(SwordId::QuebraMuro);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     tap(&mut w, SKILL, 40);
     let events = tap(&mut w, SKILL, 13);
     assert!(w.rampart.is_some(), "o novo fica de pé");
@@ -274,9 +273,9 @@ fn any_mastered_skill_works_in_any_hand() {
         };
         for sword in SwordId::ALL {
             let mut w = arena(sword);
-            w.player.charges = 1;
             w.player.gain_sword_xp(source, 680);
             assert!(w.player.put_skill(0, Some(skill)));
+            mana_for(&mut w, 1);
             dummy(&mut w, vec2(20.0, 0.0));
             striking_skeleton(&mut w, 1.0, 20);
             let events = mash(&mut w, 200);
@@ -290,7 +289,7 @@ fn resting_clears_the_wall_the_thread_and_the_air() {
     let mut w = game(ClassId::Knight, 1);
     w.player.equipped[0] = Some(SwordId::QuebraMuro);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     use_marker(&mut w, Marker::Campfire(0));
     tap(&mut w, SKILL, 40);
     assert!(w.rampart.is_some());

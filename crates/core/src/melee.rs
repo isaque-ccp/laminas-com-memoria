@@ -78,7 +78,7 @@ impl AttackState {
         self.kind == SwordKind::Daggers && matches!(self.mv, Move::Light(_) | Move::Transition)
     }
 
-    /// Se é um corte a mais do mesmo golpe: não conta de novo para cargas nem efeitos.
+    /// Se é um corte a mais do mesmo golpe: não conta de novo para a mana nem os efeitos.
     pub(crate) fn again(&self) -> bool {
         self.paired() && self.landed
     }
@@ -319,7 +319,7 @@ impl World {
             wave.blow.damage.mv *= BACK_POWER / THROW_POWER;
             wave.left = 1.0;
             wave.rest = 1;
-            // O arremesso já contou para as cargas.
+            // O arremesso já contou para a mana.
             wave.bites = u8::from(landed);
         }
         true
@@ -333,7 +333,7 @@ impl World {
         events: &mut Vec<Event>,
     ) -> bool {
         let sword = self.data.sword(wave.blow.sword);
-        let (base, light_s) = (wave.blow.damage.base, sword.light_s);
+        let light_s = sword.light_s;
         let realm = self.player.realm_of(wave.blow.sword);
         let blow = wave.blow.sharpened(&self.player).braced(&self.player);
         let enemy = &mut self.enemies[n];
@@ -355,7 +355,7 @@ impl World {
         }
         self.player.relic.take_bastion(blow.stamp);
         let counted = wave.bites > 0;
-        self.player.landed_hit((!counted).then_some(base));
+        self.player.landed_hit((!counted).then_some(light_s));
         self.pull_thread(&[hit], blow.sword, events);
         true
     }

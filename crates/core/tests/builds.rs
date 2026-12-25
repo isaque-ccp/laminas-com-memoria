@@ -124,10 +124,10 @@ fn repeat(w: &World, lights: u8) -> Input {
 /// Jeitos de usar a arma: o que ela pede, combos repetidos de um, dois ou três, e só leves.
 const STYLES: [u8; 5] = [0, 1, 2, 3, 4];
 
-/// O que fazer com as cargas.
+/// O que fazer com a mana.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Policy {
-    /// A skill do primeiro espaço assim que há carga.
+    /// A skill do primeiro espaço assim que há mana.
     Ready,
     /// Com Pavio, só arma outra depois que a marca sai.
     Patient,
@@ -148,7 +148,7 @@ fn jab(w: &World) -> Input {
     }
 }
 
-/// Dano por segundo em um alvo parado, jogando bem e soltando skill sempre que há carga.
+/// Dano por segundo em um alvo parado, jogando bem e soltando skill sempre que há mana.
 fn dps(
     data: &GameData,
     class: ClassId,
@@ -189,14 +189,16 @@ fn dps(
             // Emendar é de graça, no botão da própria skill.
             input.skills = [true; 3];
             w.player.facing = Dir8::Right;
-        } else if !build.is_empty() && w.player.charges > 0 && !waits {
+        } else if !build.is_empty() && !waits {
             let slot = match policy {
                 Policy::Alternate => casts % build.len(),
                 Policy::Impact => usize::from(w.player.impacts > 0),
                 _ => 0,
             };
-            input.skills[slot] = true;
-            w.player.facing = Dir8::Right;
+            if w.player.can_cast(slot, &w.data) {
+                input.skills[slot] = true;
+                w.player.facing = Dir8::Right;
+            }
         }
         let linked = linking(&w);
         for event in w.step(&input) {
@@ -339,10 +341,10 @@ fn no_build_beats_todays_best_by_more_than_ten_percent() {
     }
 }
 
-/// Um uso só, com uma carga, até acabar tudo o que ele deixou. As emendas vão para o inimigo mais
+/// Um uso só, com mana para um, até acabar tudo o que ele deixou. As emendas vão para o inimigo mais
 /// longe, para o Passo Cortante voltar por cima de todos.
 fn one_use(w: &mut World, skill: SkillId) -> f32 {
-    w.player.charges = 1;
+    mana_for(w, 1);
     if skill == SkillId::Roseira {
         // A Roseira só fere quem bate nela.
         let side = (w.enemies[0].pos - w.player.pos).x.signum();
@@ -462,7 +464,7 @@ fn steps_to_break(data: &GameData, sword: SwordId, skill: SkillId, kind: EnemyKi
     w.enemies[0].posture = data.enemy(kind).posture;
     w.enemies[0].hp = 1.0e9;
     for step in 0..60 * 60 {
-        w.player.charges = 3;
+        w.player.mana = w.player.max_mana;
         let free = w.player.action == Action::Free;
         if free {
             (w.player.pos, w.player.facing) = (home, Dir8::Right);
@@ -643,7 +645,7 @@ fn foe(w: &World, kind: EnemyKind) -> Option<&Enemy> {
     w.enemies.iter().find(|e| e.kind == kind)
 }
 
-/// O robô de `boss.rs`, que aqui também gasta as cargas quando bate.
+/// O robô de `boss.rs`, que aqui também gasta a mana quando bate.
 fn against_bragar(w: &World) -> Input {
     let Some(her) = foe(w, EnemyKind::Bragar) else {
         return NONE;
@@ -666,7 +668,7 @@ fn against_bragar(w: &World) -> Input {
         EnemyState::Recover { .. } | EnemyState::Stunned { .. } if to.length() < 28.0 => Input {
             mv: to.normalized() * 0.01,
             light: true,
-            skills: [w.player.charges > 0, false, false],
+            skills: [w.player.can_cast(0, &w.data), false, false],
             ..NONE
         },
         EnemyState::Recover { .. } | EnemyState::Stunned { .. } => go(to.normalized()),
@@ -703,7 +705,7 @@ fn against_akane(w: &World) -> Input {
     let hit = Input {
         mv: to.normalized() * 0.01,
         light: true,
-        skills: [w.player.charges > 0, false, false],
+        skills: [w.player.can_cast(0, &w.data), false, false],
         ..NONE
     };
     let chase = Input {
@@ -807,7 +809,7 @@ fn record(fight: Fight, level: u32, plan: &Plan, think: Option<fn(&World) -> Inp
     (times.len() as u32, mean)
 }
 
-/// Só anda até o chefe e repete o ataque leve, soltando skill quando há carga.
+/// Só anda até o chefe e repete o ataque leve, soltando skill quando há mana.
 fn masher(w: &World) -> Input {
     let boss = w.boss.as_ref().and_then(|b| foe(w, b.kind));
     let Some(her) = boss else { return NONE };
@@ -816,7 +818,7 @@ fn masher(w: &World) -> Input {
     Input {
         mv: to.normalized() * if near { 0.01 } else { 1.0 },
         light: near,
-        skills: [near && w.player.charges > 0, false, false],
+        skills: [near && w.player.can_cast(0, &w.data), false, false],
         ..NONE
     }
 }
@@ -908,7 +910,7 @@ fn cast_from(skill: SkillId, fit: Fit) -> f32 {
     }
 }
 
-/// O robô que joga cada montagem pelo que ela pede: enche as cargas de perto, afasta-se ou chega até
+/// O robô que joga cada montagem pelo que ela pede: junta mana de perto, afasta-se ou chega até
 /// o alcance da skill para soltar e, com um Pavio armado, recua e solta um pesado.
 fn style_of(data: &GameData, plan: &Plan, sword: SwordId, mods: usize) -> Style {
     const MINUTES: u32 = 2;
@@ -963,7 +965,7 @@ fn style_of(data: &GameData, plan: &Plan, sword: SwordId, mods: usize) -> Style 
         let armed = w.fuse_mark().is_some();
         let input = if armed {
             walk(LURE, jab(&w))
-        } else if w.player.charges > 0 {
+        } else if w.player.can_cast(slot, &w.data) {
             let skill = w.player.loadout.slots[slot].unwrap();
             let mut act = NONE;
             act.skills[slot] = true;

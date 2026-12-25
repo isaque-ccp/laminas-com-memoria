@@ -68,7 +68,7 @@ menu volta
 120
 lugar 34 41
 40
-cargas 3
+mana 100
 4
 1 direita
 1 tecnica

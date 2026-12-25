@@ -42,7 +42,7 @@ pub const SLOT: u32 = 2;
 pub const SLOT_CHOSEN: u32 = 3;
 pub const STRIP: u32 = 4;
 const GEM_EMPTY: u32 = 5;
-const GEM_FULL: u32 = 6;
+const MANA: Color = Color::new(0.32, 0.52, 0.92, 1.0);
 
 /// Barra com contorno, brilho em cima e sombra embaixo.
 pub fn bar(x: f32, y: f32, w: f32, h: f32, filled: f32, color: Color) {
@@ -426,28 +426,13 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             sword_icon(sprites, frame, x + 13.0, top + 13.0, 0.75);
         }
     }
-    // As três joias sobem na vertical, acompanhando a altura dos espaços das espadas.
-    let gx = 59.5;
-    for i in 0..3_u8 {
-        let gy = top + (2 - i) as f32 * 8.5;
-        let part = match i.cmp(&player.charges) {
-            std::cmp::Ordering::Less => 1.0,
-            std::cmp::Ordering::Equal => f32::from(player.charge_hits) / 6.0,
-            std::cmp::Ordering::Greater => 0.0,
-        };
-        // A joia enche de baixo para cima.
-        let gem = |style: u32, part: f32| {
-            let hidden = ((1.0 - part) * 18.0).round();
-            let source = Rect::new(style as f32 * 48.0, hidden, 18.0, 18.0 - hidden);
-            let to = Rect::new(gx, gy + hidden / 2.0, 9.0, 9.0 - hidden / 2.0);
-            sprites.piece(Sheet::Ui, source, to, WHITE);
-        };
-        gem(GEM_EMPTY, 1.0);
-        if part > 0.0 {
-            gem(GEM_FULL, part);
-        }
-    }
-    // Os três espaços de skill ao lado das cargas, sem subir além da faixa de baixo.
+    // A mana sobe em pé, na altura dos espaços das espadas.
+    let left = (player.mana / player.max_mana.max(1.0)).clamp(0.0, 1.0);
+    let tall = (24.0 * left * 2.0).floor() / 2.0;
+    draw_rectangle(60.0, top, 8.0, 26.0, DARK);
+    draw_rectangle(61.0, top + 1.0, 6.0, 24.0, EMPTY);
+    draw_rectangle(61.0, top + 25.0 - tall, 6.0, tall, MANA);
+    // Os três espaços de skill ao lado da mana, sem subir além da faixa de baixo.
     let open = player.open_slots();
     for i in 0..3 {
         let sx = 71.0 + i as f32 * 20.0;
@@ -473,7 +458,7 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             key_box(0.55);
             font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.70, ..FADED });
         } else if let Some(skill) = player.loadout.slots[i] {
-            let ready = player.charges > 0 || player.rule_ready();
+            let ready = player.can_cast(i, &session.world.data);
             let frame_style = if i == 0 && ready { SLOT_CHOSEN } else { SLOT };
             let frame_tint = if rejected {
                 ORANGE

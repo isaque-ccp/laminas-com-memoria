@@ -132,8 +132,9 @@ fn the_rapier_transition_closes_in_without_crossing_walls() {
 }
 
 #[test]
-fn six_hits_fill_a_charge_up_to_three() {
+fn every_light_that_lands_gives_mana_up_to_the_pool() {
     let mut w = arena(SwordId::VentoRaso);
+    w.player.mana = 0.0;
     let mut landed = 0;
     dummy(&mut w, vec2(14.0, 0.0));
     while landed < 30 {
@@ -141,11 +142,7 @@ fn six_hits_fill_a_charge_up_to_three() {
         landed += hits(&step).len();
         w.enemies[0].pos = w.player.pos + vec2(14.0, 0.0);
         w.player.pos.x = w.player.pos.x.min(200.0);
-        assert_eq!(
-            usize::from(w.player.charges),
-            (landed / 6).min(3),
-            "{landed} acertos"
-        );
+        mana_is(&w, (3.0 * landed as f32 + regen(w.steps)).min(100.0));
     }
 }
 

@@ -109,7 +109,7 @@ fn pavio_waits_for_a_heavy_or_three_seconds() {
 #[test]
 fn only_one_pavio_at_a_time() {
     let mut w = with_modifier(Roda, Pavio);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     dummy(&mut w, vec2(0., 18.));
     let mut events = tap(&mut w, SKILL, 30);
     w.player.pos.x += 80.;
@@ -151,7 +151,7 @@ fn an_effect_survives_the_weapon_and_another_use() {
     // O fogo da arma da Forja não apaga o da Brasa, e um uso novo soma ao que faltava.
     let mut w = with_modifier(Risco, Brasa);
     w.player.equipped[0] = Some(SwordId::FioDaForja);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     dummy(&mut w, vec2(18., 0.));
     let mut events = tap(&mut w, SKILL, 45);
     events.extend(tap(&mut w, LIGHT, 20));
@@ -214,7 +214,8 @@ fn a_pavio_never_fires_twice() {
     assert!(w.enemies[0].suffers(Sangria));
     events.extend(tap(&mut w, HEAVY, 220));
     assert_eq!(hits(&events), [23]);
-    assert_eq!(w.player.charge_hits, 0);
+    // Só o Pavio acertou: nada voltou além do tempo.
+    mana_is(&w, regen(w.steps));
 }
 
 #[test]
@@ -334,7 +335,7 @@ fn thorns_links_smashes_and_shards_keep_the_use_that_made_them() {
     assert!(w.enemies[0].suffers(Peconha));
 
     let mut w = with_modifier(Tremor, Peconha);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     dummy(&mut w, vec2(24., 0.));
     tap(&mut w, SKILL, 45);
     assert!(w.enemies[0].suffers(Peconha));
@@ -386,7 +387,7 @@ fn sangria_costs_once_even_when_it_misses_or_links() {
 fn a_fuse_vanishes_on_rest_travel_or_death() {
     let mut w = game(ClassId::Ronin, 1);
     assert!(w.start_build(Roda, Pavio));
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     let start = w.player.pos;
     let events = tap(&mut w, SKILL, 30);
     let mark = events
@@ -447,7 +448,7 @@ fn releasing_a_combo_branch_fires_the_fuse_at_its_original_mark() {
 #[test]
 fn a_new_fuse_replaces_one_due_on_the_same_step() {
     let mut w = with_modifier(Roda, Pavio);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     tap(&mut w, SKILL, 7);
     let old = w.fuse_mark().unwrap();
     w.player.pos.x += 64.;

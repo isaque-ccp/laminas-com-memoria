@@ -58,15 +58,13 @@ const TRANSITION_WAIT_S: f32 = 1.5;
 /// Até onde a transição da rapieira busca um alvo, e a que distância para dele.
 const LUNGE_SEEK: f32 = 96.0;
 const LUNGE_STOP: f32 = 16.0;
-const HITS_PER_CHARGE: u8 = 6;
-const MAX_CHARGES: u8 = 3;
 pub(crate) const GLINT_FROM_S: f32 = 0.5;
 pub(crate) const GLINT_TO_S: f32 = 0.65;
 /// Segurar o corte carregado além disso solta o golpe.
 const CHARGE_MAX_S: f32 = 1.0;
 /// A carga da Quebra-Muro passa por três níveis antes de sair sozinha.
 const WALL_CHARGE_MAX_S: f32 = 1.5;
-/// Quantos Passos Cortantes cabem em uma carga.
+/// Quantos Passos Cortantes cabem em um uso.
 const LINKS: u8 = 3;
 const LAST_LINK_BONUS: f32 = 1.5;
 const HURT_S: f32 = 0.25;
@@ -577,6 +575,7 @@ pub struct Player {
     pub max_hp: f32,
     pub stamina: f32,
     pub max_stamina: f32,
+    /// A mana das skills e a reserva da classe.
     pub mana: f32,
     pub max_mana: f32,
     pub flasks: [Flask; 2],
@@ -590,12 +589,6 @@ pub struct Player {
     /// As duas espadas em uso e qual está na mão.
     pub equipped: [Option<SwordId>; 2],
     pub active: usize,
-    /// Cargas de técnica prontas e acertos na próxima.
-    pub charges: u8,
-    pub charge_hits: u8,
-    /// A força de cada carga: a média do dano base das armas que a encheram. A última posição junta os
-    /// acertos da carga que ainda enche.
-    pub(crate) charge_power: [f32; MAX_CHARGES as usize + 1],
     pub level: u32,
     pub xp: u32,
     /// Pontos para gastar.
@@ -664,8 +657,9 @@ impl Player {
             max_hp,
             stamina: 100.0,
             max_stamina: 100.0,
-            mana: 100.0,
-            max_mana: 100.0,
+            // Quem cria o mundo põe a reserva da classe.
+            mana: 0.0,
+            max_mana: 0.0,
             flasks: [Flask::full(); 2],
             sips: Default::default(),
             ward: 0.0,
@@ -675,9 +669,6 @@ impl Player {
             class,
             equipped: [sword, None],
             active: 0,
-            charges: 0,
-            charge_hits: 0,
-            charge_power: Default::default(),
             level: 1,
             xp: 0,
             points: 0,
@@ -778,7 +769,7 @@ impl Player {
         self.hp = self.max_hp;
         self.fill_ward();
         self.stamina = self.max_stamina;
-        self.mana = self.max_mana;
+        self.fill_mana();
         self.refill_flasks();
         self.streak = 0;
         self.focus = 0;
@@ -877,6 +868,7 @@ impl Player {
             return;
         }
         self.recover_stamina();
+        self.recover_mana();
         self.tick_sips();
         self.ward_flows(events);
         self.soul.step();
@@ -1000,13 +992,12 @@ impl Player {
         let linking =
             matches!(&self.action, Action::Attack(a) if a.links() && input.skills[a.cast.slot]);
         if linking {
-            // A emenda é resolvida ao entrar na recuperação, sem gastar outra carga.
+            // A emenda é resolvida ao entrar na recuperação, sem gastar mais mana.
             return;
         }
-        let slot =
-            (0..self.open_slots()).find(|&i| input.skills[i] && self.loadout.slots[i].is_some());
+        // Dois botões no mesmo passo: sai o primeiro que a mana paga.
+        let slot = (0..self.open_slots()).find(|&i| input.skills[i] && self.can_cast(i, data));
         if (free || recovering)
-            && (self.charges > 0 || self.rule_ready())
             && let Some(slot) = slot
         {
             self.start_skill(slot, stick, sword, data, events);
@@ -1047,9 +1038,12 @@ impl Player {
         let Some(id) = self.loadout.slots[slot] else {
             return;
         };
+        let def = data.skill(id);
+        self.pay_skill(def.cost);
         let cast = Cast {
             slot,
-            power: data.skill(id).power * self.spend_charge(sword),
+            // A força vem da arma na mão, pelo dano por segundo dela.
+            power: def.power * sword.skill_pace(),
             mods: crate::modifier::Modifiers::new(self.loadout.fits[slot]),
             boost: self.rule_start(Strike::Skill, Some(id)),
         };
@@ -1066,16 +1060,6 @@ impl Player {
             events.push(Event::ShadowVanished { pos: self.pos });
         }
         events.push(Event::Skill(id));
-    }
-
-    /// Gasta uma carga, se a regra da classe não pagar no lugar. Devolve a força dela contra a da arma
-    /// na mão, para trocar de arma só na hora da skill não render mais.
-    fn spend_charge(&mut self, sword: &SwordDef) -> f32 {
-        let power = self.rule_pay().unwrap_or_else(|| {
-            self.charges -= 1;
-            std::mem::take(&mut self.charge_power[usize::from(self.charges)])
-        });
-        if power > 0.0 { power / self.base_of(sword) } else { 1.0 }
     }
 
     /// Emenda outro passo cortante, para onde o jogador aponta ou para o inimigo mais próximo.
@@ -1333,25 +1317,16 @@ impl Player {
         }
     }
 
-    /// Conta um acerto, que gasta o fio da esquiva perfeita. `base` é o dano base da arma; os acertos
-    /// de skill não o têm e não enchem cargas, para uma não pagar a outra.
-    pub(crate) fn landed_hit(&mut self, base: Option<f32>) {
+    /// Conta um acerto, que gasta o fio da esquiva perfeita. `light_s` é o tempo do leve da arma, para a
+    /// mana: só vem uma vez por ataque, e nunca de uma skill.
+    pub(crate) fn landed_hit(&mut self, light_s: Option<f32>) {
         self.since_hit = 0;
         self.focus = 0;
         if self.class == ClassId::Ronin {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
-        if let Some(base) = base
-            && self.charges < MAX_CHARGES
-        {
-            self.charge_hits += 1;
-            self.charge_power[usize::from(MAX_CHARGES)] += base;
-            if self.charge_hits == HITS_PER_CHARGE {
-                let sum = std::mem::take(&mut self.charge_power[usize::from(MAX_CHARGES)]);
-                self.charge_power[usize::from(self.charges)] = sum / f32::from(HITS_PER_CHARGE);
-                self.charge_hits = 0;
-                self.charges += 1;
-            }
+        if let Some(light_s) = light_s {
+            self.mana_from_blow(light_s);
         }
     }
 

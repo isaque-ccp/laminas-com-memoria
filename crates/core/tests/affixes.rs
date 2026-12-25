@@ -215,7 +215,7 @@ fn keen_reaches_counters_finishers_and_thorns() {
 
     let mut w = armed_with(SwordId::EspinhoDaRainha, SURE);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w.step(&SKILL);
     assert!(matches!(w.player.action, Action::Thorns { .. }));
     striking_skeleton(&mut w, 1.0, 1);

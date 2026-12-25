@@ -342,7 +342,7 @@ mod tests {
             }
         }
         for hint in [
-            "Sem carga",
+            "Sem mana",
             "Espaço vazio",
             "Abre no nível 6",
             "Abre no nível 14",

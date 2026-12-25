@@ -121,7 +121,7 @@ fn the_finisher_is_free_and_returns_the_whole_debt() {
 fn tide(hp: f32) -> World {
     let mut w = arena_with(ClassId::Knight, SwordId::UltimaGota);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w.player.hp = hp;
     w
 }
@@ -175,7 +175,7 @@ fn the_mastered_tide_heals_with_any_sword() {
     let mut w = arena(SwordId::VentoRaso);
     w.player.gain_sword_xp(SwordId::UltimaGota, 10_000);
     assert!(w.player.put_skill(0, Some(SkillId::MareRubra)));
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w.player.hp = 50.0;
     dummy(&mut w, vec2(40.0, 0.0));
     let events = run(&mut w, SKILL, 30);

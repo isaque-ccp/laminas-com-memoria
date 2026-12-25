@@ -323,8 +323,12 @@ pub(crate) fn receive(
                 at: enemy.pos,
                 coil: None,
             };
-            land(player, enemy, def, (touch, &blow), events);
-            player.landed_hit(Some(blow.damage.base));
+            let struck = land(player, enemy, def, (touch, &blow), events).is_some();
+            // O resto do contra-ataque já não rende mana.
+            if struck && let Action::Attack(attack) = &mut player.action {
+                attack.landed = true;
+            }
+            player.landed_hit(struck.then_some(sword.light_s));
             player.remember(sword.id, Move::Counter, true);
         }
         _ if player.unstoppable() => player.endure(def.damage, events),

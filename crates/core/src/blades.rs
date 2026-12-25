@@ -101,7 +101,7 @@ impl Player {
         self.gear_of(id).map_or(1.0, Gear::strength)
     }
 
-    /// O dano base da arma já com o reino da peça em uso: é o que uma carga ou o Ki guarda dela.
+    /// O dano base da arma já com o reino da peça em uso.
     pub(crate) fn base_of(&self, sword: &SwordDef) -> f32 {
         sword.base * self.birth_of(sword.id)
     }

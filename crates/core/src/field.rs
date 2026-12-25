@@ -463,13 +463,12 @@ impl World {
                             let pulse = blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
                             enemy.dose(1, pulse, wave.blow.sword);
                         }
-                        let base = (!blow.skill).then_some(blow.damage.base);
-                        landed.push(((enemy.id, amount), wave.blow.sword, base));
+                        landed.push(((enemy.id, amount), wave.blow.sword));
                         if wave.kind == WaveKind::Gust
                             && let Some(extra) =
                                 wave.gust(enemy, def, &self.map, hand, &blow, events)
                         {
-                            landed.push(((enemy.id, extra), blow.sword, None));
+                            landed.push(((enemy.id, extra), blow.sword));
                         }
                         player.relic.take_bastion(blow.stamp);
                         if wave.kind == WaveKind::Tide {
@@ -495,8 +494,9 @@ impl World {
         self.waves.retain(|w| w.left > 0.0);
         self.player.heal(drunk, events);
         self.player.relic = player.relic;
-        for (hit, sword, base) in landed {
-            self.player.landed_hit(base);
+        for (hit, sword) in landed {
+            // Estes cortes vêm todos de skills, até o devolvido e os estilhaços: não rendem mana.
+            self.player.landed_hit(None);
             self.pull_thread(&[hit], sword, events);
         }
     }

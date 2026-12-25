@@ -71,7 +71,8 @@ fn round() -> GameData {
     with_swords(include_str!("swords.ron"))
 }
 
-fn with_swords(swords: &str) -> GameData {
+/// Os números do jogo com esta tabela de armas.
+pub fn with_swords(swords: &str) -> GameData {
     GameData::parse(
         swords,
         include_str!("../../../../data/classes.ron"),
@@ -108,10 +109,40 @@ pub fn equip_sword_skill(w: &mut World) {
     equip_skill(w, skill);
 }
 
+/// Mana para exatamente `casts` usos da skill do primeiro espaço.
+pub fn mana_for(w: &mut World, casts: u32) {
+    let skill = w.player.loadout.slots[0].expect("falta a skill do primeiro espaço");
+    w.player.mana = w.data.skill(skill).cost * casts as f32;
+}
+
+/// Confere a mana, com a folga das frações de cada passo.
+pub fn mana_is(w: &World, want: f32) {
+    let mana = w.player.mana;
+    assert!((mana - want).abs() < 0.01, "mana {mana}, e não {want}");
+}
+
+/// O que volta sozinho em tantos passos. É o que sobra quando a mana acabou no começo do mundo.
+pub fn regen(steps: u64) -> f32 {
+    steps as f32 * 3.0 / 60.0
+}
+
+/// Esvazia a reserva para contar o que os golpes dão a partir daqui.
+pub fn drain(w: &mut World) -> u64 {
+    w.player.mana = 0.0;
+    w.steps
+}
+
+/// Quantos ataques da arma na mão devolveram mana desde `drain`.
+pub fn paid(w: &World, since: u64) -> f32 {
+    let light = w.data.sword(w.player.sword().unwrap()).light_s;
+    let gain = w.player.mana - regen(w.steps - since);
+    (gain / (10.0 * light) * 100.0).round() / 100.0
+}
+
 pub fn with_skill(skill: SkillId) -> World {
     let mut w = arena(SwordId::VentoRaso);
     equip_skill(&mut w, skill);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w
 }
 
@@ -392,7 +423,7 @@ pub fn read_serpent(w: &World, her: &Enemy, boss: &Boss) -> Input {
     let hit = |to: Vec2| Input {
         mv: to.normalized() * 0.01,
         light: true,
-        skills: [w.player.charges > 0, false, false],
+        skills: [w.player.can_cast(0, &w.data), false, false],
         ..NONE
     };
     let to = her.pos - here;

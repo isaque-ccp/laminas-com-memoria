@@ -206,21 +206,19 @@ fn train(w: &mut World, plan: Option<&Plan>) {
 
 fn cast(w: &World, foe: &Enemy) -> [bool; 3] {
     let mut buttons = [false; 3];
-    if w.player.charges > 0 {
-        let slots = w.player.loadout.slots;
-        let group = w
-            .enemies
-            .iter()
-            .any(|e| e.id != foe.id && (e.pos - w.player.pos).length() < 34.0);
-        let slot = if group {
-            0
-        } else if foe.elite() && slots[2].is_some() {
-            2
-        } else {
-            usize::from(slots[1].is_some())
-        };
-        buttons[slot] = true;
-    }
+    let slots = w.player.loadout.slots;
+    let group = w
+        .enemies
+        .iter()
+        .any(|e| e.id != foe.id && (e.pos - w.player.pos).length() < 34.0);
+    let slot = if group {
+        0
+    } else if foe.elite() && slots[2].is_some() {
+        2
+    } else {
+        usize::from(slots[1].is_some())
+    };
+    buttons[slot] = w.player.can_cast(slot, &w.data);
     buttons
 }
 
@@ -606,12 +604,14 @@ fn play(
         };
         let mut input = input;
         if let Some(build) = build
-            && input.light && (w.player.charges > 0 || w.player.rule_ready())
+            && input.light
+            && let slot = next % build.skills.len()
+            && let known = w.player.loadout.slots[slot] == Some(build.skills[slot])
+            && let button = if known { slot } else { 0 }
+            && w.player.can_cast(button, &w.data)
         {
-            let slot = next % build.skills.len();
-            let known = w.player.loadout.slots[slot] == Some(build.skills[slot]);
             input.skills = [false; 3];
-            input.skills[if known { slot } else { 0 }] = true;
+            input.skills[button] = true;
             if build.skills[0] == SkillId::TiroRecuado && w.trial.is_none() {
                 // O recuo na beira de um lago pode deixar a presa fora da trilha.
                 let behind = w.player.pos - input.mv.normalized() * 48.0;

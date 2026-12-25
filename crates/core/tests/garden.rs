@@ -54,7 +54,7 @@ fn dodging_does_not_cross_the_sealed_portal() {
             },
             40,
         );
-        w.player.charges = 3;
+        w.player.mana = w.player.max_mana;
         w.player.stamina = 100.0;
     }
     assert!(w.player.pos.y > gate.y);

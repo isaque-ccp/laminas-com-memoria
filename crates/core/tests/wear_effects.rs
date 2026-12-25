@@ -120,7 +120,7 @@ fn red_drop_heals_on_a_crit_once_every_three_seconds() {
 fn red_drop_answers_a_wave_in_flight() {
     let mut w = red_drop(SwordId::LuaPartida);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     dummy(&mut w, vec2(60.0, 0.0));
     let half = w.player.hp;
     let events = tap(&mut w, SKILL, 90);
@@ -385,13 +385,14 @@ fn three_effects_work_together_and_none_sets_off_another() {
     dummy(&mut w, vec2(0.0, 30.0));
     striking_skeleton(&mut w, 1.0, 1);
     w.enemies[1].hp = 100_000.0;
+    let since = drain(&mut w);
     let events = w.step(&DODGE_RIGHT);
     assert_eq!(told(&events, Effect::GhostCut), 1);
     assert_eq!(told(&events, Effect::LiveStep), 1);
     // O corte do efeito não é um ataque crítico.
     assert_eq!(told(&events, Effect::RedDrop), 0);
     about(w.player.hp, half + w.player.max_hp * 0.03);
-    assert_eq!(w.player.charges, 0);
+    assert_eq!(paid(&w, since), 0.0);
 
     // O golpe de verdade é respondido pelo anel.
     w.enemies.clear();

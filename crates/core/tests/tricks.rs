@@ -167,7 +167,7 @@ fn a_greatsword_block_and_the_rampart_stop_the_crescent() {
     let mut w = warned(EnemyKind::Duelist, SwordId::QuebraMuro, 90.0);
     w.player.facing = Dir8::Right;
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w.enemies[0].state = EnemyState::Windup { left: 40 };
     tap(&mut w, SKILL, 39);
     assert!(w.rampart.is_some());

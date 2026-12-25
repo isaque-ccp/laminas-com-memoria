@@ -19,7 +19,7 @@ skill 1 vazio
 skill 2 vazio
 skill 1 kunai
 skill 2 sombrio
-cargas 3
+mana 100
 alvo 22 0
 1 leve
 9
@@ -62,7 +62,7 @@ skill 1 vazio
 skill 2 vazio
 skill 1 flechas
 skill 2 recuado
-cargas 3
+mana 100
 alvo 22 0
 1 leve
 9
@@ -105,7 +105,7 @@ skill 1 vazio
 skill 2 vazio
 skill 1 bola
 skill 2 gelo
-cargas 3
+mana 100
 alvo 22 0
 1 leve
 9
@@ -148,7 +148,7 @@ skill 1 vazio
 skill 2 vazio
 skill 1 punhos
 skill 2 palma
-cargas 3
+mana 100
 alvo 22 0
 1 leve
 9

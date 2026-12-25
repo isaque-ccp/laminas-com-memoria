@@ -96,7 +96,7 @@ fn life_and_mana_flasks_restore_exact_shares_over_120_steps() {
     w.player.hp = w.player.max_hp * 0.2;
     w.player.mana = w.player.max_mana * 0.1;
     let start_hp = w.player.hp;
-    let start_mana = w.player.mana;
+    let (start_mana, began) = (w.player.mana, w.steps);
 
     // Bebe vida.
     tap(&mut w, DRINK_LIFE, DRINK_STEPS - 1);
@@ -127,9 +127,11 @@ fn life_and_mana_flasks_restore_exact_shares_over_120_steps() {
 
     run(&mut w, NONE, SIP_STEPS);
     assert_eq!(w.player.sipping(FlaskKind::Mana), None);
-    let expected_mana = start_mana + w.player.max_mana * MANA_FLASK_SHARE;
+    // A mana também volta sozinha enquanto isso.
+    let expected_mana =
+        start_mana + w.player.max_mana * MANA_FLASK_SHARE + common::regen(w.steps - began);
     assert!(
-        (w.player.mana - expected_mana).abs() < 1e-3,
+        (w.player.mana - expected_mana).abs() < 1e-2,
         "mana {} != {expected_mana}",
         w.player.mana
     );

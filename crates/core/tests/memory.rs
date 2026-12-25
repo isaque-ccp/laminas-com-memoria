@@ -10,7 +10,7 @@ use laminas_core::world::{Event, World};
 fn charged(sword: SwordId) -> World {
     let mut w = arena(sword);
     equip_sword_skill(&mut w);
-    w.player.charges = 1;
+    mana_for(&mut w, 1);
     w
 }
 
@@ -71,21 +71,22 @@ fn a_skill_is_learned_at_level_five_and_used_with_any_sword() {
     assert!(w.player.put_skill(0, Some(SkillId::PassoCortante)));
     assert_eq!(w.player.loadout.slots[0], Some(SkillId::PassoCortante));
     dummy(&mut w, vec2(30.0, 0.0));
-    assert_eq!(hits(&tap(&mut w, SKILL, 40)), [13]);
+    assert_eq!(hits(&tap(&mut w, SKILL, 40)), [16]);
 
     assert!(w.player.put_skill(0, None));
     assert_eq!(w.player.loadout.slots[0], None);
 }
 
 #[test]
-fn a_skill_needs_and_spends_one_charge() {
+fn a_skill_needs_and_spends_mana() {
     let mut w = arena(SwordId::VentoRaso);
     equip_sword_skill(&mut w);
+    w.player.mana = 0.0;
     w.step(&SKILL);
     assert_eq!(w.player.action, Action::Free);
-    w.player.charges = 2;
+    mana_for(&mut w, 2);
     let events = w.step(&SKILL);
-    assert_eq!(w.player.charges, 1);
+    mana_is(&w, 25.0 + regen(1));
     assert!(events.contains(&Event::Skill(SkillId::PassoCortante)));
 }
 
@@ -114,7 +115,7 @@ fn tremor_shakes_everyone_around() {
     }
     let events = tap(&mut w, SKILL, 50);
     assert_eq!(hits(&events).len(), 3);
-    assert_eq!(hits(&events)[0], 30);
+    assert_eq!(hits(&events)[0], 15);
     let posture: Vec<f32> = w.enemies.iter().map(|e| 100_000.0 - e.posture).collect();
     assert_eq!(posture, [60.0, 60.0, 60.0, 0.0]);
 }
@@ -125,12 +126,9 @@ fn mil_pontos_stabs_eight_times() {
     dummy(&mut w, vec2(16.0, 0.0));
     let events = tap(&mut w, SKILL, 70);
     assert_eq!(hits(&events).len(), 8);
-    assert_eq!(hits(&events)[0], 4);
-    assert_eq!(
-        (w.player.charges, w.player.charge_hits),
-        (0, 0),
-        "uma técnica não paga a próxima"
-    );
+    assert_eq!(hits(&events)[0], 5);
+    // Uma técnica não paga a próxima.
+    mana_is(&w, regen(w.steps));
 }
 
 #[test]
@@ -142,7 +140,7 @@ fn crescente_flies_120_pixels_and_cuts_again_on_the_way_back() {
     dummy(&mut w, vec2(160.0, 0.0));
     let events = tap(&mut w, SKILL, 90);
     assert_eq!(hits(&events).len(), 4, "dois na ida e os mesmos na volta");
-    assert_eq!(hits(&events)[0], 15);
+    assert_eq!(hits(&events)[0], 13);
     assert!(w.waves.is_empty());
 }
 
@@ -162,7 +160,7 @@ fn roseira_answers_every_hit_for_a_second() {
         striking_skeleton(&mut w, side, 1);
         events.extend(run(&mut w, NONE, 10));
     }
-    assert_eq!((hits(&events), hurts(&events)), (vec![14, 15], 0));
+    assert_eq!((hits(&events), hurts(&events)), (vec![18, 19], 0));
     run(&mut w, NONE, 45);
     assert_eq!(w.player.action, Action::Free);
 }
@@ -174,7 +172,7 @@ fn investida_ignores_damage_and_throws_back() {
     let target = w.enemies[0].pos;
     striking_skeleton(&mut w, -1.0, 3);
     let events = tap(&mut w, SKILL, 40);
-    assert!(hits(&events).contains(&40));
+    assert!(hits(&events).contains(&20));
     assert_eq!(hurts(&events), 0);
     assert!(w.enemies[0].pos.x - target.x > 10.0);
 }

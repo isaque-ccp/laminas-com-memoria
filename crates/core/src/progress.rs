@@ -70,7 +70,7 @@ fn climb(level: &mut u32, xp: &mut u32, gained: u32, cost: fn(u32) -> Option<u32
 }
 
 impl Player {
-    /// Devolve quantos níveis subiram. Subir recupera toda a vida.
+    /// Devolve quantos níveis subiram. Subir recupera toda a vida e a mana.
     pub fn gain_xp(&mut self, xp: u32) -> u32 {
         let gained = climb(&mut self.level, &mut self.xp, xp, xp_for_next);
         if gained > 0 {
@@ -78,6 +78,7 @@ impl Player {
             self.max_hp += HP_PER_LEVEL * gained as f32;
             self.retrade();
             self.hp = self.max_hp;
+            self.fill_mana();
             self.fill_ward();
         }
         gained

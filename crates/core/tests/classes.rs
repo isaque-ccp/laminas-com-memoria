@@ -576,7 +576,7 @@ fn every_weapon_and_skill_already_works() {
         for skill in SkillId::ALL {
             let mut w = arena_of(ClassId::Ronin, sword);
             equip_skill(&mut w, skill);
-            w.player.charges = 1;
+            mana_for(&mut w, 1);
             if skill == SkillId::Roseira {
                 striking_skeleton(&mut w, 1.0, 3);
             } else {
@@ -632,6 +632,7 @@ fn bow_and_staff_shoot_straight_until_a_wall() {
         let mut w = arena_of(ClassId::Ronin, sword);
         let near = dummy(&mut w, vec2(60.0, 0.0));
         let far = dummy(&mut w, vec2(90.0, 0.0));
+        let since = drain(&mut w);
         let mut shot = false;
         for step in 0..90 {
             w.step(if step == 0 { &LIGHT } else { &NONE });
@@ -640,7 +641,7 @@ fn bow_and_staff_shoot_straight_until_a_wall() {
         assert!(shot && w.waves.is_empty(), "{sword:?}");
         assert!(w.enemies[near].hp < 100_000.0, "{sword:?}");
         assert_eq!(w.enemies[far].hp, 100_000.0, "{sword:?} para no primeiro");
-        assert_eq!(w.player.charge_hits, 1, "{sword:?}: o disparo enche carga");
+        assert_eq!(paid(&w, since), 1.0, "{sword:?}: o disparo devolve mana");
 
         let lands = Lands::from(Map::parse(wall).unwrap());
         let mut w = World::new_game(data(), lands, ClassId::Ronin, 1);

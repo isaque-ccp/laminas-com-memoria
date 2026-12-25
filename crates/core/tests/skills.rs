@@ -12,25 +12,26 @@ use laminas_core::skill::{SkillId, SkillId::*};
 use laminas_core::world::{Event, World};
 
 #[test]
-fn universals_hit_as_before_with_their_own_sword() {
+fn universals_hit_by_the_damage_per_second_of_their_own_sword() {
     use SwordId::*;
+    // A Vento Raso mede as outras: o golpe lento rende menos que um leve dele, e o rápido, mais.
     for (sword, round, real) in [
         (VentoRaso, 16, 10),
-        (QuebraMuro, 30, 26),
-        (Agulha, 4, 3),
-        (LuaPartida, 15, 16),
-        (EspinhoDaRainha, 14, 17),
-        (Juramento, 40, 52),
-        (UltimaGota, 14, 21),
-        (Presa, 9, 11),
+        (QuebraMuro, 15, 13),
+        (Agulha, 5, 3),
+        (LuaPartida, 13, 13),
+        (EspinhoDaRainha, 18, 21),
+        (Juramento, 20, 26),
+        (UltimaGota, 13, 20),
+        (Presa, 11, 14),
     ] {
         for (game_data, expected) in [(false, round), (true, real)] {
             let mut w = arena(sword);
             if game_data {
                 w.data = data();
             }
-            w.player.charges = 1;
             equip_skill(&mut w, SkillId::taught_by(sword));
+            mana_for(&mut w, 1);
             if sword == EspinhoDaRainha {
                 striking_skeleton(&mut w, 1.0, 2);
             } else {
@@ -43,48 +44,22 @@ fn universals_hit_as_before_with_their_own_sword() {
 }
 
 #[test]
-fn universals_hit_as_before_with_every_sword() {
-    // Os danos do jogo de antes, com a arma que ensina a skill na mão.
+fn universals_follow_the_damage_per_second_of_every_sword() {
+    // Os danos do jogo, com a arma que ensina a skill na mão.
     for (sword, amount) in [
-        (SwordId::FioDaForja, 25),
-        (SwordId::Aticador, 18),
-        (SwordId::Podadeira, 44),
-        (SwordId::Mandibula, 30),
+        (SwordId::FioDaForja, 24),
+        (SwordId::Aticador, 23),
+        (SwordId::Podadeira, 22),
+        (SwordId::Mandibula, 15),
     ] {
         let mut w = arena(sword);
         w.data = data();
         equip_sword_skill(&mut w);
-        w.player.charges = 1;
+        mana_for(&mut w, 1);
         dummy(&mut w, vec2(30.0, 0.0));
         let first = hits(&tap(&mut w, SKILL, 40))[0];
         assert_eq!(first, amount, "{sword:?}");
     }
-}
-
-#[test]
-fn a_charge_keeps_the_strength_of_the_weapon_that_filled_it() {
-    let hit = |filler, caster| {
-        let mut w = with_skill(Risco);
-        w.player.charges = 0;
-        w.player.equipped = [Some(filler), Some(caster)];
-        dummy(&mut w, vec2(14.0, 0.0));
-        while w.player.charges == 0 {
-            w.step(&LIGHT);
-        }
-        run(&mut w, NONE, 60);
-        w.enemies.clear();
-        if filler != caster {
-            tap(&mut w, SWAP, 60);
-        }
-        assert_eq!(w.player.sword(), Some(caster));
-        dummy(&mut w, vec2(60.0, 0.0));
-        hits(&tap(&mut w, SKILL, 40))[0]
-    };
-    use SwordId::{Agulha, QuebraMuro};
-    // Encher com a rapieira e soltar com o montante não rende mais, nem o contrário rende menos.
-    assert_eq!(hit(Agulha, QuebraMuro), hit(Agulha, Agulha));
-    assert_eq!(hit(QuebraMuro, Agulha), hit(QuebraMuro, QuebraMuro));
-    assert!(hit(QuebraMuro, Agulha) > hit(Agulha, QuebraMuro));
 }
 
 fn button(slot: usize) -> Input {
@@ -124,14 +99,16 @@ fn each_button_casts_its_slot_with_any_weapon() {
     for sword in SwordId::ALL {
         let mut w = arena(sword);
         w.player.level = 14;
-        w.player.charges = 3;
+        // Para uma de cada, e nada além.
+        w.player.mana = 95.0;
         assert!(w.step(&button(2)).is_empty());
-        assert_eq!(w.player.charges, 3);
+        assert_eq!(w.player.mana, 95.0 + regen(1));
         w.player.loadout.taught.push(Tremor);
         for (slot, skill) in [Risco, Tremor, Roda].into_iter().enumerate() {
             assert!(w.player.put_skill(slot, Some(skill)));
+            let before = w.player.mana;
             assert!(tap(&mut w, button(slot), 45).contains(&Event::Skill(skill)));
-            assert_eq!(w.player.charges, 2 - slot as u8);
+            mana_is(&w, before - w.data.skill(skill).cost + regen(46));
         }
         assert!(!w.step(&button(1)).contains(&Event::Skill(Tremor)));
     }
@@ -161,27 +138,7 @@ fn passo_only_links_on_the_button_that_started_it() {
         if count == 3 {
             assert_eq!(cuts, [33, 34, 53]);
         }
-        assert_eq!(w.player.charges, 0);
-    }
-}
-
-#[test]
-fn skills_never_fill_charges() {
-    for skill in SkillId::ALL {
-        let mut w = with_skill(skill);
-        w.player.charge_hits = 5;
-        if skill == Roseira {
-            striking_skeleton(&mut w, 1.0, 3);
-        } else {
-            dummy(&mut w, vec2(16.0, 0.0));
-        }
-        let events = tap(&mut w, SKILL, 150);
-        assert!(!hits(&events).is_empty(), "{skill:?}");
-        assert_eq!(
-            (w.player.charges, w.player.charge_hits),
-            (0, 5),
-            "{skill:?}"
-        );
+        mana_is(&w, regen(w.steps));
     }
 }
 
@@ -418,24 +375,26 @@ fn secondary_hits_keep_their_share_of_the_skill() {
         SwordId::Agulha,
     ] {
         let mut w = arena_with(ClassId::Knight, sword);
-        w.player.charges = 1;
         equip_skill(&mut w, Investida);
+        mana_for(&mut w, 1);
         w.player.pos = vec2(240.0, 88.0);
         dummy(&mut w, vec2(30.0, 0.0));
         let hits_on_wall = hits(&tap(&mut w, SKILL, 40));
-        let base = w.data.sword(sword).base;
+        // A força segue o dano por segundo da arma na mão.
+        let base = w.data.sword(sword).base * w.data.sword(sword).skill_pace();
         let whole = |power: f32| (base * power).round() as i32;
         assert_eq!(hits_on_wall, [whole(2.0), whole(1.5)], "{sword:?}");
-        assert_eq!(w.player.charge_hits, 0);
+        mana_is(&w, regen(w.steps));
 
         let mut w = arena_with(ClassId::Knight, sword);
         equip_skill(&mut w, Tremor);
-        w.player.charges = 2;
+        mana_for(&mut w, 2);
         tap(&mut w, SKILL, 45);
         dummy(&mut w, vec2(84.0, 0.0));
         let shards = hits(&tap(&mut w, SKILL, 60));
         assert_eq!(shards.first(), Some(&whole(0.8)), "{sword:?}");
-        assert_eq!(w.player.charge_hits, 0);
+        // A reserva do Cavaleiro começa cheia: o primeiro passo não junta nada.
+        mana_is(&w, regen(w.steps - 1));
     }
 }
 
