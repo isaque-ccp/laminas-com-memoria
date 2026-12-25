@@ -26,7 +26,7 @@
         size: 7, speed: 56, sight: 120, range: 34, windup_s: 0.45, lunge_s: 0.22, lunge: 30, rest_s: 0.65, strikes: 2,
         trick: Some((range: 100, windup_s: 0.60, strike_s: 0.25)),
         champion: Some((name: "Duelista Sem Nome", hp: 700, damage: 34, xp: 480, level: 9))),
-    (kind: Bragar, name: "Mestre Bragar", hp: 1900, damage: 40, posture: 270, xp: 1600, level: 10,
+    (kind: Bragar, name: "Mestre Bragar", hp: 1900, damage: 48, posture: 270, xp: 1600, level: 10,
         size: 10, speed: 44, sight: 400, range: 34, windup_s: 0.65, lunge_s: 0.25, lunge: 22, rest_s: 1.00),
     (kind: Leech, name: "Sanguessuga", hp: 155, damage: 27, posture: 50, xp: 165, level: 13,
         size: 7, speed: 52, sight: 115, range: 44, windup_s: 0.50, lunge_s: 0.28, lunge: 54, rest_s: 0.85,
@@ -36,7 +36,7 @@
         size: 6, speed: 42, sight: 135, range: 118, windup_s: 0.65, lunge_s: 0.20, lunge: 0, rest_s: 1.00, keeps: 74,
         trick: Some((range: 118, windup_s: 0.80, strike_s: 0.25)),
         champion: Some((name: "Acólito Exilado", hp: 900, damage: 43, xp: 950, level: 16))),
-    (kind: Akane, name: "Akane, a Hemomante", hp: 3500, damage: 60, posture: 300, xp: 4500, level: 20,
+    (kind: Akane, name: "Akane, a Hemomante", hp: 3500, damage: 68, posture: 300, xp: 4500, level: 20,
         size: 7, speed: 78, sight: 400, range: 30, windup_s: 0.50, lunge_s: 0.20, lunge: 0, rest_s: 1.00),
     // Capangas dos castelos: a estocada de lança é o especial, e `reach` é quanto ela avança.
     (kind: Guard, name: "Guarda da Forja", hp: 200, damage: 30, posture: 90, xp: 95, level: 8,
@@ -82,6 +82,6 @@
         trick: Some((range: 40, windup_s: 1.00, strike_s: 0.15, reach: 40)),
         champion: Some((name: "Sapo Soberano", hp: 1750, damage: 58, xp: 1600, level: 24))),
     // `coils`: anéis do corpo que segue a cabeça. Neles os golpes tiram metade.
-    (kind: Murasaki, name: "Murasaki, a Serpente", hp: 10500, damage: 84, posture: 380, xp: 8000, level: 30,
+    (kind: Murasaki, name: "Murasaki, a Serpente", hp: 10500, damage: 88, posture: 380, xp: 8000, level: 30,
         size: 12, speed: 100, sight: 400, range: 34, windup_s: 0.70, lunge_s: 0.28, lunge: 0, rest_s: 1.00, coils: 21),
 ]

@@ -14,7 +14,7 @@ use laminas_core::progress::Stat;
 use laminas_core::save::{SaveError, from_text, to_text};
 use laminas_core::skill::{LAMINA_RUBRA_COST, SkillId};
 use laminas_core::venom::Puddle;
-use laminas_core::ward::{WARD_TRADE, WARD_YIELD};
+use laminas_core::ward::{WARD_REFILL, WARD_TRADE, WARD_WAIT_S, WARD_YIELD};
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
@@ -198,27 +198,29 @@ fn it_comes_back_four_seconds_after_the_last_blow() {
     let mut w = gloved(ClassId::Knight);
     w.player.max_ward = 120.0;
     w.player.ward = 120.0;
+    let wait = (WARD_WAIT_S * 60.0).round() as u32;
+    let per_step = 120.0 * WARD_REFILL / 60.0;
     hit(&mut w);
-    assert_eq!((w.player.ward, w.player.ward_waits()), (96.0, 240));
+    assert_eq!((w.player.ward, w.player.ward_waits()), (96.0, wait));
     w.player.ward = 50.0;
-    assert_eq!((w.player.ward, w.player.ward_waits()), (50.0, 240));
-    let events = run(&mut w, NONE, 239);
+    assert_eq!((w.player.ward, w.player.ward_waits()), (50.0, wait));
+    let events = run(&mut w, NONE, wait - 1);
     assert_eq!((w.player.ward, w.player.ward_waits()), (50.0, 1));
     assert_eq!(count(&events, &Event::WardRising), 0);
     let events = w.step(&NONE);
     assert_eq!(w.player.ward_waits(), 0);
     assert_eq!(count(&events, &Event::WardRising), 1);
-    close(w.player.ward, 50.5);
+    close(w.player.ward, 50.0 + per_step);
     let events = run(&mut w, NONE, 59);
-    // 25% de 120 em um segundo.
-    close(w.player.ward, 80.0);
+    // 15% de 120 em um segundo.
+    close(w.player.ward, 50.0 + 120.0 * WARD_REFILL);
     assert_eq!(count(&events, &Event::WardRising), 0);
     // Outro golpe interrompe e recomeça a espera.
     hit(&mut w);
     // No passo do golpe ele ainda subiu, antes de apanhar.
-    close(w.player.ward, 80.5 - 24.0);
-    assert_eq!(w.player.ward_waits(), 240);
-    let events = run(&mut w, NONE, 240 + 300);
+    close(w.player.ward, 50.0 + 120.0 * WARD_REFILL + per_step - 24.0);
+    assert_eq!(w.player.ward_waits(), wait);
+    let events = run(&mut w, NONE, wait + 450);
     assert_eq!(w.player.ward, 120.0);
     assert_eq!(count(&events, &Event::WardRising), 1);
     assert_eq!(count(&events, &Event::WardFull), 1);
@@ -228,7 +230,8 @@ fn it_comes_back_four_seconds_after_the_last_blow() {
 fn from_empty_it_fills_in_four_seconds() {
     let mut w = gloved(ClassId::Knight);
     w.player.ward = 0.0;
-    let events = run(&mut w, NONE, 239);
+    let fill = (60.0 / WARD_REFILL).ceil() as u32;
+    let events = run(&mut w, NONE, fill - 1);
     assert!(w.player.ward < w.player.max_ward);
     assert_eq!(count(&events, &Event::WardFull), 0);
     let events = w.step(&NONE);
@@ -346,12 +349,12 @@ fn changing_gear_while_it_comes_back_pays_nothing_twice() {
     assert_eq!(w.player.ward_waits(), wait - 1);
     close(w.player.ward, ward.min(w.player.max_ward));
     let life = w.player.hp;
-    run(&mut w, NONE, 299);
+    run(&mut w, NONE, (WARD_WAIT_S * 60.0).round() as u32 + 59);
     let before = w.player.ward;
     assert!(before < w.player.max_ward);
     // No meio da volta, a troca de arma não dá um passo a mais nem a menos.
     w.step(&SWAP);
-    close(w.player.ward, before + w.player.max_ward * 0.25 / 60.0);
+    close(w.player.ward, before + w.player.max_ward * WARD_REFILL / 60.0);
     close(w.player.hp, life);
 }
 
@@ -717,7 +720,7 @@ fn what_the_shield_pays_only_comes_back_after_the_wait() {
     let cost = w.player.max_pool() * LAMINA_RUBRA_COST;
     tap(&mut w, SKILL, 120);
     close(w.player.ward, w.player.max_ward - cost);
-    run(&mut w, NONE, 400);
+    run(&mut w, NONE, (WARD_WAIT_S * 60.0).round() as u32 + 400);
     assert_eq!(w.player.ward, w.player.max_ward);
 }
 

@@ -8,7 +8,7 @@ use laminas_core::data::{ClassId, SwordId};
 use laminas_core::gear::{Family, Slot};
 use laminas_core::input::Input;
 use laminas_core::loot::Rarity;
-use laminas_core::mana::REF_LIGHT_S;
+use laminas_core::mana::{MANA_PER_S, REF_LIGHT_S};
 use laminas_core::map::Marker;
 use laminas_core::math::{Vec2, vec2};
 use laminas_core::modifier::ModId;
@@ -19,31 +19,31 @@ use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
 /// O que volta sozinho em um passo.
-const PER_STEP: f32 = 3.0 / 60.0;
+const PER_STEP: f32 = MANA_PER_S / 60.0;
 
 const COSTS: [(SkillId, f32); 22] = [
-    (Kunai, 25.0),
-    (Roda, 25.0),
+    (Kunai, 28.0),
+    (Roda, 22.0),
     (Risco, 25.0),
     (PassoCortante, 25.0),
-    (PassoSombrio, 25.0),
-    (PalmaDeVento, 25.0),
-    (Badalada, 35.0),
-    (Desafio, 35.0),
+    (PassoSombrio, 35.0),
+    (PalmaDeVento, 40.0),
+    (Badalada, 38.0),
+    (Desafio, 45.0),
     (Crescente, 35.0),
     (Investida, 35.0),
-    (TiroRecuado, 35.0),
-    (BolaDeFogo, 35.0),
+    (TiroRecuado, 25.0),
+    (BolaDeFogo, 30.0),
     (Roseira, 35.0),
-    (MilPontos, 35.0),
-    (Machadada, 45.0),
-    (Tremor, 45.0),
-    (MareRubra, 45.0),
+    (MilPontos, 38.0),
+    (Machadada, 60.0),
+    (Tremor, 25.0),
+    (MareRubra, 40.0),
     (SerpenteViva, 45.0),
-    (ChuvaDeFlechas, 45.0),
-    (CemPunhos, 45.0),
-    (PrisaoDeGelo, 45.0),
-    (LaminaRubra, 20.0),
+    (ChuvaDeFlechas, 35.0),
+    (CemPunhos, 55.0),
+    (PrisaoDeGelo, 40.0),
+    (LaminaRubra, 39.0),
 ];
 
 fn close(got: f32, want: f32) {
@@ -82,7 +82,7 @@ fn each_class_has_its_own_pool() {
         (ClassId::Assassin, 100.0),
         (ClassId::Archer, 100.0),
         (ClassId::Knight, 90.0),
-        (ClassId::Berserker, 80.0),
+        (ClassId::Berserker, 90.0),
     ] {
         let w = arena_with(class, SwordId::VentoRaso);
         assert_eq!((w.player.mana, w.player.max_mana), (pool, pool), "{class:?}");
@@ -95,12 +95,14 @@ fn each_class_has_its_own_pool() {
 }
 
 #[test]
-fn mana_returns_three_per_second() {
+fn mana_returns_slowly_in_a_fight() {
     let mut w = arena(SwordId::VentoRaso);
+    // Alguém acordado por perto: a luta não acabou.
+    dummy(&mut w, vec2(100.0, 0.0));
     w.player.mana = 10.0;
     run(&mut w, NONE, 600);
-    close(w.player.mana, 40.0);
-    run(&mut w, NONE, 60 * 40);
+    close(w.player.mana, 10.0 + 10.0 * MANA_PER_S);
+    run(&mut w, NONE, 60 * 450);
     assert_eq!(w.player.mana, w.player.max_mana);
 }
 
@@ -257,11 +259,12 @@ fn every_skill_costs_exactly_what_the_table_says() {
 fn skills_never_give_mana_back() {
     for (skill, cost) in COSTS {
         let mut w = with_skill(skill);
-        w.player.mana = 60.0;
+        let start = w.player.max_mana;
+        w.player.mana = start;
         let before = w.steps;
         let events = cast_of(&mut w, skill);
         assert!(!hits(&events).is_empty(), "{skill:?}");
-        close(w.player.mana, 60.0 - cost + (w.steps - before) as f32 * PER_STEP);
+        close(w.player.mana, start - cost + (w.steps - before) as f32 * PER_STEP);
     }
 }
 
@@ -322,13 +325,13 @@ fn linked_steps_and_an_armed_fuse_do_not_charge_again() {
     assert!(w.fuse_mark().is_some() && hits(&events).is_empty());
     let events = run(&mut w, NONE, 200);
     assert!(!hits(&events).is_empty());
-    close(w.player.mana, 5.0 + 231.0 * PER_STEP);
+    close(w.player.mana, 30.0 - 22.0 + 231.0 * PER_STEP);
 }
 
 #[test]
 fn lamina_rubra_costs_mana_and_life() {
     let mut w = with_skill(LaminaRubra);
-    w.player.mana = 20.0;
+    w.player.mana = 39.0;
     let max = w.player.max_hp;
     tap(&mut w, SKILL, 60);
     close(w.player.hp, max * 0.94);
@@ -429,7 +432,7 @@ fn two_buttons_in_the_same_step_with_mana_for_one_cast_only_one() {
         skills: [true, true, false],
         ..NONE
     };
-    for (slots, spent) in [([Roda, Tremor], 25.0), ([Tremor, Roda], 25.0), ([Roda, Risco], 25.0)] {
+    for (slots, spent) in [([Roda, Desafio], 22.0), ([Desafio, Roda], 22.0), ([Roda, Risco], 22.0)] {
         let mut w = arena(SwordId::VentoRaso);
         w.player.level = 14;
         w.player.loadout.taught.extend(slots);
@@ -456,7 +459,7 @@ fn swapping_weapon_or_piece_in_the_middle_of_a_skill_charges_nothing_twice() {
         events.extend(w.step(&SWAP));
         events.extend(run(&mut w, NONE, 60));
         assert_eq!(casts(&events), 1);
-        let gain = w.player.mana - 25.0 - (after + 62) as f32 * PER_STEP;
+        let gain = w.player.mana - 28.0 - (after + 62) as f32 * PER_STEP;
         // O golpe de troca que acerta é um ataque de arma e rende o dele; a skill, nada.
         assert!(gain.abs() < 0.01 || (gain - 6.0).abs() < 0.01, "{after}: {gain}");
     }
@@ -478,7 +481,7 @@ fn changing_pieces_in_the_middle_of_a_skill_charges_nothing_twice() {
         assert!(w.wear(helm_id) && w.player.equip_gear(0, blade_id));
         events.extend(run(&mut w, NONE, 60));
         assert_eq!(casts(&events), 1);
-        close(w.player.mana, 25.0 + (after + 61) as f32 * PER_STEP);
+        close(w.player.mana, 28.0 + (after + 61) as f32 * PER_STEP);
     }
 }
 
@@ -524,4 +527,26 @@ fn a_free_link_costs_nothing_and_only_while_it_can_happen() {
         w.step(if t == 0 { &SKILL } else { &NONE });
         assert_eq!(w.player.mana_cost(0, &w.data), Some(cost));
     }
+}
+
+#[test]
+fn away_from_a_fight_the_mana_comes_back_fast() {
+    use laminas_core::enemy::EnemyState;
+    let gained = |state: Option<EnemyState>| {
+        let mut w = game(ClassId::Ronin, 1);
+        w.enemies.clear();
+        if let Some(state) = state {
+            let far = w.player.pos + vec2(60.0, 0.0);
+            w.spawn(laminas_core::data::EnemyKind::Slime, far);
+            w.enemies[0].state = state;
+        }
+        run(&mut w, NONE, 250);
+        w.player.mana = 0.0;
+        w.step(&NONE);
+        w.player.mana * 60.0
+    };
+    // Sem ninguém atrás do jogador, enche em uns doze segundos.
+    assert!((gained(None) - 8.0).abs() < 0.01);
+    let stunned = EnemyState::Stunned { left: 600 };
+    assert!((gained(Some(stunned)) - MANA_PER_S).abs() < 0.01, "em luta volta devagar");
 }

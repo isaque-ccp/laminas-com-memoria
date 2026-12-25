@@ -458,6 +458,8 @@ pub struct World {
     /// Onde o jogador saiu de uma porta. Ela só o leva de volta depois que ele solta a direção,
     /// senão quem chega ainda correndo passaria por ela de novo.
     passing: Option<Vec2>,
+    /// Passos sem ninguém atrás do jogador.
+    pub(crate) quiet: u32,
     next_id: EntityId,
 }
 
@@ -522,6 +524,7 @@ impl World {
             closed_rewards: Vec::new(),
             fallen: 0,
             passing: None,
+            quiet: 0,
             next_id: 0,
         };
         world.trade(Place::Village);
@@ -855,6 +858,7 @@ impl World {
                 return events;
             }
         }
+        self.rest_mana();
         let sword = self.player.sword();
         let filled = sword.map_or(0.0, |id| self.player.soul.filled(id));
         let around = self.around();

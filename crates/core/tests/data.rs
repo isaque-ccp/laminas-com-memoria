@@ -74,7 +74,7 @@ fn enemies_have_the_designed_numbers() {
         (EnemyKind::Gardener, 380.0, 28.0, 140.0, 380),
         (EnemyKind::Viper, 330.0, 58.0, 55.0, 340),
         (EnemyKind::Toad, 390.0, 46.0, 90.0, 370),
-        (EnemyKind::Akane, 3500.0, 60.0, 300.0, 4500),
+        (EnemyKind::Akane, 3500.0, 68.0, 300.0, 4500),
     ];
     for (kind, hp, damage, posture, xp) in expected {
         let e = data.enemy(kind);
@@ -88,7 +88,7 @@ fn enemies_have_the_designed_numbers() {
     let bosses = [EnemyKind::Bragar, EnemyKind::Akane, EnemyKind::Murasaki];
     assert_eq!(bosses.map(|b| data.enemy(b).level), [10, 20, 30]);
     let boss = data.enemy(EnemyKind::Bragar);
-    assert_eq!((boss.hp, boss.damage, boss.posture), (1900.0, 40.0, 270.0));
+    assert_eq!((boss.hp, boss.damage, boss.posture), (1900.0, 48.0, 270.0));
 }
 
 #[test]

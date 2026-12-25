@@ -1,16 +1,22 @@
 //! A mana das skills: a reserva da classe, como volta e o que um uso gasta.
 
 use crate::data::{GameData, SwordDef};
-use crate::math::TICK_RATE;
+use crate::enemy::EnemyState;
+use crate::math::{TICK_RATE, ticks};
 use crate::player::{Action, Player};
+use crate::world::World;
 
 /// O tempo do leve da Vento Raso. A força das skills é medida contra ele, para não mudar com ela.
 pub const REF_LIGHT_S: f32 = 0.30;
-/// Volta sozinha, sempre.
-const PER_S: f32 = 3.0;
+/// Volta sozinha, devagar durante uma luta: nela, quem devolve a mana é a arma.
+pub const MANA_PER_S: f32 = 0.3;
+/// E depressa quando ninguém está atrás do jogador, para não haver espera entre uma luta e outra.
+const CALM_PER_S: f32 = 8.0;
+/// Quanto tempo sem ninguém atrás até isso valer.
+const CALM_AFTER_S: f32 = 4.0;
 /// Por ataque que acerta, vezes o tempo do leve da arma: assim uma adaga e um montante devolvem o
 /// mesmo por segundo batendo.
-const PER_LIGHT_S: f32 = 10.0;
+pub const MANA_PER_LIGHT_S: f32 = 10.0;
 
 impl SwordDef {
     /// Quanto a força de uma skill muda com esta arma na mão. Com o dano base, dá o dano por segundo
@@ -49,12 +55,12 @@ impl Player {
     }
 
     pub(crate) fn recover_mana(&mut self) {
-        self.gain_mana(PER_S / TICK_RATE);
+        self.gain_mana(MANA_PER_S / TICK_RATE);
     }
 
     /// Um ataque de arma acertou alguém. `light_s` é o tempo do leve dela.
     pub(crate) fn mana_from_blow(&mut self, light_s: f32) {
-        self.gain_mana(PER_LIGHT_S * light_s);
+        self.gain_mana(MANA_PER_LIGHT_S * light_s);
     }
 
     pub(crate) fn fill_mana(&mut self) {
@@ -63,5 +69,22 @@ impl Player {
 
     fn gain_mana(&mut self, amount: f32) {
         self.mana = (self.mana + amount).min(self.max_mana);
+    }
+}
+
+impl World {
+    /// Se ninguém acordado está atrás do jogador, nem há provação ou arena fechada.
+    fn calm(&self) -> bool {
+        let asleep = |s: EnemyState| matches!(s, EnemyState::Idle | EnemyState::Return { .. });
+        !self.arena_locked
+            && self.trial.is_none()
+            && self.enemies.iter().all(|e| e.hp <= 0.0 || asleep(e.state))
+    }
+
+    pub(crate) fn rest_mana(&mut self) {
+        self.quiet = if self.calm() { self.quiet.saturating_add(1) } else { 0 };
+        if self.player.alive() && self.quiet > ticks(CALM_AFTER_S) {
+            self.player.gain_mana((CALM_PER_S - MANA_PER_S) / TICK_RATE);
+        }
     }
 }

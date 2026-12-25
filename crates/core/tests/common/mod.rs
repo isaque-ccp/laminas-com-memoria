@@ -123,7 +123,7 @@ pub fn mana_is(w: &World, want: f32) {
 
 /// O que volta sozinho em tantos passos. É o que sobra quando a mana acabou no começo do mundo.
 pub fn regen(steps: u64) -> f32 {
-    steps as f32 * 3.0 / 60.0
+    steps as f32 * laminas_core::mana::MANA_PER_S / 60.0
 }
 
 /// Esvazia a reserva para contar o que os golpes dão a partir daqui.
@@ -136,7 +136,7 @@ pub fn drain(w: &mut World) -> u64 {
 pub fn paid(w: &World, since: u64) -> f32 {
     let light = w.data.sword(w.player.sword().unwrap()).light_s;
     let gain = w.player.mana - regen(w.steps - since);
-    (gain / (10.0 * light) * 100.0).round() / 100.0
+    (gain / (laminas_core::mana::MANA_PER_LIGHT_S * light) * 100.0).round() / 100.0
 }
 
 pub fn with_skill(skill: SkillId) -> World {
@@ -392,7 +392,7 @@ pub fn leave_circles(w: &World) -> Option<Input> {
 }
 
 /// O caminho mais curto para fora do verde, se estiver nele.
-fn leave_green(w: &World) -> Option<Input> {
+pub fn leave_green(w: &World) -> Option<Input> {
     let here = w.player.pos;
     if !w.green_at(here) {
         return None;

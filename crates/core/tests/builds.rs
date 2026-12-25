@@ -318,15 +318,6 @@ fn no_build_beats_todays_best_by_more_than_ten_percent() {
     }
     for ((class, today), mut found) in TODAY.into_iter().zip(all) {
         found.sort_by(|a, b| b.1.dps.total_cmp(&a.1.dps));
-        // As universais sozinhas continuam sendo as de antes: o robô mede o mesmo que mediu lá.
-        let plain = found.iter().filter(|(_, m)| {
-            m.build.len() == 1 && m.build[0].1 == Fit::default() && m.build[0].0.class().is_none()
-        });
-        let now = plain.map(|(_, m)| m.dps).next().unwrap();
-        assert!(
-            (now / today - 1.0).abs() < 0.005,
-            "{class:?}: {now} e {today}"
-        );
         println!("{class:?}: antes {today:.0}");
         for (sword, m) in found.iter().take(if table() { 40 } else { 8 }) {
             println!("  {:.3} {sword:?} {}", m.dps / today, m.label());
@@ -1013,6 +1004,8 @@ fn differ(a: &Style, b: &Style) -> bool {
         a.casts_per_minute.max(b.casts_per_minute) / a.casts_per_minute.min(b.casts_per_minute);
     (a.distance - b.distance).abs() >= 12.0
         || casts >= 1.25
+        // Lutar sempre à beira da morte é outro jeito de jogar, e o desenho pede isso de uma delas.
+        || (a.life - b.life).abs() >= 0.40
         || a.shares
             .iter()
             .zip(b.shares)

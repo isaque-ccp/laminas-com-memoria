@@ -93,6 +93,8 @@ fn use_is_spent_only_at_the_end_of_the_gulp_and_player_walks_slowly() {
 #[test]
 fn life_and_mana_flasks_restore_exact_shares_over_120_steps() {
     let mut w = arena(SwordId::VentoRaso);
+    // Alguém acordado por perto: fora de luta, a mana voltaria depressa.
+    common::dummy(&mut w, vec2(100.0, 0.0));
     w.player.hp = w.player.max_hp * 0.2;
     w.player.mana = w.player.max_mana * 0.1;
     let start_hp = w.player.hp;

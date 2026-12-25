@@ -14,8 +14,8 @@ pub const WARD_YIELD: [f32; 7] = [1.10, 1.15, 1.20, 1.27, 1.35, 1.45, 1.55];
 /// E quanto o Corpo Etéreo rende sobre a vida que ele pega.
 const BODY_YIELD: f32 = 1.30;
 /// Quanto tempo sem apanhar até ele voltar, e a parte dele que volta por segundo.
-const WAIT_S: f32 = 4.0;
-const REFILL: f32 = 0.25;
+pub const WARD_WAIT_S: f32 = 6.0;
+pub const WARD_REFILL: f32 = 0.15;
 
 /// O que o escudo guarda além do que a tela mostra.
 #[derive(Clone, Copy, Debug, Default)]
@@ -141,7 +141,7 @@ impl Player {
         if !std::mem::replace(&mut self.warding.rising, true) {
             events.push(Event::WardRising);
         }
-        self.ward += self.max_ward * REFILL / TICK_RATE;
+        self.ward += self.max_ward * WARD_REFILL / TICK_RATE;
         // A folga cobre os arredondamentos da soma, para não sobrar um passo.
         if self.ward >= self.max_ward - 0.01 {
             self.ward = self.max_ward;
@@ -166,7 +166,7 @@ impl Player {
     }
 
     fn ward_waits_again(&mut self) {
-        self.warding.wait = ticks(WAIT_S);
+        self.warding.wait = ticks(WARD_WAIT_S);
         self.warding.rising = false;
     }
 

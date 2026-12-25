@@ -54,18 +54,25 @@ O usuário sente falta de escolher: "tudo é estático", e gosta de jogos "com v
 | Mago | 130 |
 | Monge | 115 |
 | Ronin, Assassino, Arqueiro | 100 |
-| Cavaleiro | 90 |
-| Berserker | 80 |
+| Cavaleiro, Berserker | 90 |
 
-- **Volta de dois jeitos:** 3 por segundo, sempre, e mais a cada ataque de arma que acerta: 10 × o tempo do golpe leve daquela arma. Assim uma adaga e um montante recuperam o mesmo por segundo batendo. Conta uma vez por ataque, acerte quantos acertar. Skill não devolve mana.
+- **Volta de dois jeitos:** 0,3 por segundo durante a luta, e mais a cada ataque de arma que acerta: 10 × o tempo do golpe leve daquela arma. Assim uma adaga e um montante recuperam o mesmo por segundo batendo. Conta uma vez por ataque, acerte quantos acertar. Skill não devolve mana.
+- **Fora de luta ela enche depressa:** 8 por segundo, depois de 4 segundos sem inimigo acordado, arena ou provação. Sem isso, quem gastasse tudo teria de bater em alguém ou voltar à fogueira.
 - **Custo de cada skill**, na aba Skills e no botão da tela:
 
 | Custo | Skills |
 |---:|---|
-| 25 | Kunai, Roda, Risco, Passo Cortante, Passo Sombrio, Palma de Vento |
-| 35 | Badalada, Desafio, Crescente, Investida, Tiro Recuado, Bola de Fogo, Roseira, Mil Pontos |
-| 45 | Machadada, Tremor, Maré Rubra, Serpente Viva, Chuva de Flechas, Cem Punhos, Prisão de Gelo |
-| 20 e 6% da vida | Lâmina Rubra |
+| 22 | Roda |
+| 25 | Risco, Passo Cortante, Tremor, Tiro Recuado |
+| 28 | Kunai |
+| 30 | Bola de Fogo |
+| 35 | Crescente, Investida, Roseira, Chuva de Flechas, Passo Sombrio |
+| 38 | Badalada, Mil Pontos |
+| 39 e 6% da vida | Lâmina Rubra |
+| 40 | Maré Rubra, Prisão de Gelo, Palma de Vento |
+| 45 | Desafio, Serpente Viva |
+| 55 | Cem Punhos |
+| 60 | Machadada |
 
 - Sem mana bastante, a skill não sai, e o botão avisa "Sem mana". Emendas do Passo Cortante não custam nada, como hoje.
 - **Ki do Monge:** com 5, a próxima skill sai sem gastar mana.
@@ -98,7 +105,7 @@ O usuário sente falta de escolher: "tudo é estático", e gosta de jogos "com v
 
   Com 400 de vida e quatro peças épicas: 160 de vida e 305 de escudo.
 - **Apanha primeiro.** O que passar do escudo tira vida.
-- **Volta sozinho:** 4 segundos depois do último golpe recebido, 25% dele por segundo. Outro golpe interrompe.
+- **Volta sozinho:** 6 segundos depois do último golpe recebido, 15% dele por segundo. Outro golpe interrompe.
 - **Nenhuma cura o enche:** frasco, gota, vida roubada e golpe final só curam vida.
 - **Veneno passa por ele** e tira vida direto. Sangramento e fogo não passam.
 - **Pagar com vida** (Lâmina Rubra, Sangria, Última Gota) conta sobre vida e escudo somados. Sai da vida até sobrar 1, e o resto sai do escudo. O que depende de estar com pouca vida (Fúria do Berserker, Último Fio) também olha a soma. Sem isso, trocar a vida por escudo daria skill de graça e fúria máxima.
@@ -134,6 +141,8 @@ Medido com os robôs que já existem, no código de verdade:
 - As sete classes e as 28 montagens dos robôs terminam o jogo.
 
 Os números deste documento são o ponto de partida e podem mudar para caber nesses limites. O relatório mostra cada mudança.
+
+Para compensar os frascos, os chefes batem mais forte: Bragar 48 (era 40), Akane 68 (era 60), Murasaki 88 (era 84). A vida deles não mudou. **Murasaki ficou um pouco abaixo do pedido:** com frascos, o robô que só ataca vence 6 de 20 lutas com o Ronin e 11 de 20 com o Berserker; sem frascos, nenhuma.
 
 ## Personagens salvos
 
