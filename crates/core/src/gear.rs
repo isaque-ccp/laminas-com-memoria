@@ -132,10 +132,12 @@ pub enum Effect {
     SecondChance,
     LiveStep,
     ThickHide,
+    /// A vida vira 1 e o resto, escudo.
+    EtherealBody,
 }
 
 impl Effect {
-    pub const ALL: [Effect; 12] = [
+    pub const ALL: [Effect; 13] = [
         Effect::GhostCut,
         Effect::Echo,
         Effect::Ruin,
@@ -148,6 +150,7 @@ impl Effect {
         Self::SecondChance,
         Self::LiveStep,
         Self::ThickHide,
+        Self::EtherealBody,
     ];
 
     pub fn of(item: Item) -> &'static [Effect] {
@@ -199,6 +202,9 @@ pub struct Gear {
     /// O reino em que a peça nasceu. Só as armas do viajante têm; sem ele, a força é a do ferreiro.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Realm>,
+    /// Troca parte da vida máxima por escudo.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ethereal: bool,
 }
 
 impl Rarity {
@@ -224,13 +230,22 @@ impl Gear {
             effect: None,
             favorite: false,
             origin: None,
+            ethereal: false,
         }
     }
 
     pub fn roll(id: GearId, item: Item, rarity: Rarity, loot: &LootDef, rng: &mut Rng) -> Self {
         let mut gear = Gear::plain(id, item, rarity);
         gear.complete(loot, rng);
+        // Sorteada só ao nascer, para melhorar a manter como veio. O sorteio é à parte, para não
+        // deslocar o das peças seguintes.
+        gear.ethereal = gear.may_be_ethereal() && rng.aside().below(3) == 0;
         gear
+    }
+
+    /// Só capacete, luva, cinto e bota podem ser etéreos.
+    pub(crate) fn may_be_ethereal(&self) -> bool {
+        matches!(self.item, Item::Wear(slot, _) if !matches!(slot, Slot::Ring | Slot::Amulet))
     }
 
     /// Sobe um grau, mantendo o que já tinha. Devolve `false` na celestial.

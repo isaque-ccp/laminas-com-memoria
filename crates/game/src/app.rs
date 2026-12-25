@@ -1787,7 +1787,8 @@ mod tests {
         start(&mut app);
         let world = &mut app.session.as_mut().unwrap().world;
         let mut add = |rarity| {
-            let gear = world.roll_gear(Item::Wear(Slot::Helm, Family::Forge), rarity);
+            let mut gear = world.roll_gear(Item::Wear(Slot::Helm, Family::Forge), rarity);
+            gear.ethereal = false;
             let id = gear.id;
             world.collect_gear(gear, &mut Vec::new());
             id

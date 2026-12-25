@@ -264,6 +264,7 @@ impl Player {
         self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
         self.max_hp += self.bonus.hp - before.hp;
+        self.retrade();
         if self.alive() {
             self.hp = self.hp.min(self.max_hp);
         }
@@ -474,7 +475,7 @@ impl World {
                 continue;
             };
             if let Some(slot) = gear.item.slot() {
-                if self.player.worn(slot).is_none() {
+                if self.player.worn(slot).is_none() && !gear.trades_life() {
                     self.wear(id);
                 }
             } else if let Some(sword) = gear.sword()

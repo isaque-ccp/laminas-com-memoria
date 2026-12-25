@@ -17,7 +17,9 @@ fn item(slot: Slot, family: Family) -> Item {
 }
 
 fn give(w: &mut World, item: Item, r: Rarity) -> GearId {
-    let gear = w.roll_gear(item, r);
+    let mut gear = w.roll_gear(item, r);
+    // As etéreas têm os testes delas em `ward.rs`.
+    gear.ethereal = false;
     let id = gear.id;
     w.collect_gear(gear, &mut vec![]);
     id

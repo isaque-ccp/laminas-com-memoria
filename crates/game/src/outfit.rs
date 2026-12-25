@@ -861,7 +861,8 @@ mod tests {
     }
 
     fn give(world: &mut World, item: Item, rarity: Rarity) -> GearId {
-        let gear = world.roll_gear(item, rarity);
+        let mut gear = world.roll_gear(item, rarity);
+        gear.ethereal = false;
         let id = gear.id;
         world.collect_gear(gear, &mut Vec::new());
         id

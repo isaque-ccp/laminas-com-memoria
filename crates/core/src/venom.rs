@@ -60,6 +60,9 @@ impl Venom {
 impl Player {
     /// Enche o medidor de veneno. Cheio, ele passa a agir.
     pub(crate) fn take_venom(&mut self, amount: f32, events: &mut Vec<Event>) {
+        if self.ethereal_body() {
+            return;
+        }
         if self.sick {
             // Mais veneno faz o tempo recomeçar.
             self.venom = (self.venom + amount).min(1.0);
@@ -79,7 +82,7 @@ impl Player {
     /// O tempo do veneno, fora do verde. Nunca mata: para em 1 de vida.
     fn wear_venom(&mut self, in_green: bool) {
         if self.sick && self.hp > 1.0 {
-            self.hp = (self.hp - self.max_hp * DRAIN / TICK_RATE).max(1.0);
+            self.hp = (self.hp - self.life_whole() * DRAIN / TICK_RATE).max(1.0);
         }
         if in_green || self.venom <= 0.0 {
             return;

@@ -105,7 +105,7 @@ fn only_rings_and_amulets_have_effects_and_only_their_own() {
     draws(|slot, g| {
         let pool: &[Effect] = match slot {
             Ring => &[RedDrop, SharpSwap, SteelBreath],
-            Amulet => &[SecondChance, LiveStep, ThickHide],
+            Amulet => &[SecondChance, LiveStep, ThickHide, EtherealBody],
             _ => &[],
         };
         assert_eq!(Effect::of(g.item), pool);
@@ -118,7 +118,7 @@ fn only_rings_and_amulets_have_effects_and_only_their_own() {
             seen.insert(e);
         }
     });
-    assert_eq!(seen.len(), 6);
+    assert_eq!(seen.len(), 7);
 }
 
 #[test]

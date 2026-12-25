@@ -77,7 +77,7 @@ impl Player {
     }
 
     pub(crate) fn low_life(&self) -> bool {
-        self.alive() && self.hp < self.max_hp * LOW_LIFE
+        self.alive() && self.pool() < self.max_pool() * LOW_LIFE
     }
 
     /// Quanto a Colheita ou o Último Fio multiplicam um golpe feito agora.

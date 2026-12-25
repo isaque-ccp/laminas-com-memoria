@@ -186,10 +186,13 @@ impl World {
         }
         self.player.next_gear = self.player.next_gear.max(gear.id.saturating_add(1));
         let (item, rarity, id) = (gear.item, gear.rarity, gear.id);
+        // Quem troca vida por escudo só entra em uso se o jogador escolher.
+        let trades = gear.trades_life();
         let new = self.player.receive_gear(gear, true);
-        if item
-            .slot()
-            .is_some_and(|slot| self.player.worn(slot).is_none())
+        if !trades
+            && item
+                .slot()
+                .is_some_and(|slot| self.player.worn(slot).is_none())
         {
             self.wear(id);
         }

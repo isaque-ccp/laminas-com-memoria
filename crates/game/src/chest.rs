@@ -384,7 +384,8 @@ mod tests {
     fn worn_pieces_compare_with_current_slot_and_never_same_chest() {
         use laminas_core::gear::{Family, Slot};
         let mut w = world();
-        let helm = w.roll_gear(Item::Wear(Slot::Helm, Family::Forge), Rarity::Common);
+        let mut helm = w.roll_gear(Item::Wear(Slot::Helm, Family::Forge), Rarity::Common);
+        helm.ethereal = false;
         let amulet = w.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Common);
         w.collect_gear(helm.clone(), &mut Vec::new());
         w.collect_gear(amulet.clone(), &mut Vec::new());

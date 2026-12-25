@@ -132,6 +132,11 @@ impl Rng {
         Rng(seed.wrapping_add(1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
     }
 
+    /// Um sorteio à parte, que parte de onde este está e não o desloca.
+    pub(crate) fn aside(&self) -> Rng {
+        Rng::new(self.0)
+    }
+
     /// Um número de 0 a `n - 1`.
     pub fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;

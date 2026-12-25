@@ -824,6 +824,8 @@ impl Session {
                     Effect::Ruin => FxKind::Quake { radius: RUIN_REACH },
                     Effect::Harvest | Effect::LastThread | Effect::Bastion => FxKind::Ring,
                     Effect::RedDrop | Effect::LiveStep | Effect::SteelBreath => FxKind::Ring,
+                    // Nunca avisa: age o tempo todo.
+                    Effect::EtherealBody => FxKind::Ring,
                     Effect::SharpSwap | Effect::ThickHide => FxKind::Spark,
                     Effect::SecondChance => {
                         // Fechar o jogo depois não a devolve.
@@ -991,6 +993,9 @@ impl Session {
             | Event::DrinkBroken(_)
             | Event::FlaskFilled(_)
             | Event::FlaskRefused(_)
+            | Event::WardBroken
+            | Event::WardRising
+            | Event::WardFull
             | Event::Died => {}
         }
     }

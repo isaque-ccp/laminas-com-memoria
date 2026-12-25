@@ -44,6 +44,7 @@ pub mod skill;
 pub mod trial;
 pub mod trick;
 pub mod venom;
+pub mod ward;
 mod wardrobe;
 pub mod workshop;
 pub mod world;

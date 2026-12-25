@@ -18,6 +18,7 @@ use crate::relic::RelicState;
 use crate::rules::{Rule, Strike};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::skill::SkillId;
+use crate::ward::Warding;
 use crate::world::Event;
 
 pub(crate) const WALK_SPEED: f32 = 80.0;
@@ -580,6 +581,10 @@ pub struct Player {
     pub max_mana: f32,
     pub flasks: [Flask; 2],
     pub(crate) sips: [Sip; 2],
+    /// O escudo de energia e o quanto ele guarda.
+    pub ward: f32,
+    pub max_ward: f32,
+    pub(crate) warding: Warding,
     pub action: Action,
     pub class: ClassId,
     /// As duas espadas em uso e qual está na mão.
@@ -663,6 +668,9 @@ impl Player {
             max_mana: 100.0,
             flasks: [Flask::full(); 2],
             sips: Default::default(),
+            ward: 0.0,
+            max_ward: 0.0,
+            warding: Warding::default(),
             action: Action::Free,
             class,
             equipped: [sword, None],
@@ -768,6 +776,7 @@ impl Player {
     /// Descansa em uma fogueira.
     pub(crate) fn rest(&mut self) {
         self.hp = self.max_hp;
+        self.fill_ward();
         self.stamina = self.max_stamina;
         self.mana = self.max_mana;
         self.refill_flasks();
@@ -869,6 +878,7 @@ impl Player {
         }
         self.recover_stamina();
         self.tick_sips();
+        self.ward_flows(events);
         self.soul.step();
         self.safe = self.safe.saturating_sub(1);
         self.since_hit = self.since_hit.saturating_add(1);
@@ -1451,17 +1461,16 @@ impl Player {
         if !self.alive() || part <= 0.0 {
             return;
         }
-        let floor = self.hp.min(1.0);
-        self.hp = (self.hp - self.max_hp * part).max(floor);
+        self.pay_life(self.max_pool() * part);
     }
 
     /// Gasta vida para fortalecer o pesado. Devolve `false`, sem gastar, se isso a acabaria.
     fn give_blood(&mut self) -> bool {
-        let cost = self.max_hp * BLOOD_COST;
-        if self.hp <= cost {
+        let cost = self.max_pool() * BLOOD_COST;
+        if self.pool() <= cost {
             return false;
         }
-        self.hp -= cost;
+        self.pay_life(cost);
         self.soul.spill(cost, self.max_hp * BLOOD_GAIN);
         true
     }
@@ -1488,7 +1497,7 @@ impl Player {
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
-        let left = self.hp - amount;
+        let left = self.hp - self.soak(amount, events);
         self.hp = if left <= 0.0 && self.second_chance(events) {
             1.0
         } else {

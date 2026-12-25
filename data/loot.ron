@@ -108,5 +108,6 @@
         (kind: SecondChance, name: "Segunda Chance", text: "Sobreviva com 1 de vida uma vez por descanso"),
         (kind: LiveStep, name: "Passo Vivo", text: "Esquiva perfeita cura 3% da vida máxima a cada 3s"),
         (kind: ThickHide, name: "Casca Grossa", text: "Após um golpe, o próximo em até 3s tira 30% menos"),
+        (kind: EtherealBody, name: "Corpo Etéreo", text: "Vida vira 1, toda ela escudo a 130%. Sem veneno"),
     ],
 )

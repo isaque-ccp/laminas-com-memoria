@@ -76,7 +76,9 @@ impl Player {
         if gained > 0 {
             self.points += gained;
             self.max_hp += HP_PER_LEVEL * gained as f32;
+            self.retrade();
             self.hp = self.max_hp;
+            self.fill_ward();
         }
         gained
     }
@@ -97,8 +99,12 @@ impl Player {
             Stat::Strength => self.strength += 1,
             Stat::Vigor => {
                 self.vigor += 1;
+                let (life, ward) = (self.max_hp, self.max_ward);
                 self.max_hp += HP_PER_VIGOR;
-                self.hp += HP_PER_VIGOR;
+                self.retrade();
+                // Só enche o que o ponto acrescentou.
+                self.hp += self.max_hp - life;
+                self.ward += self.max_ward - ward;
             }
             Stat::Stamina => {
                 self.endurance += 1;
@@ -115,7 +121,10 @@ impl Player {
             ClassId::Knight if heavy => 1.0 + 0.35 * f32::from(self.impacts),
             ClassId::Knight => 1.0,
             // Cresce até o máximo, com 20% de vida.
-            ClassId::Berserker => 1.0 + 0.6 * ((1.0 - self.hp / self.max_hp) / 0.8).clamp(0.0, 1.0),
+            ClassId::Berserker => {
+                let gone = 1.0 - self.pool() / self.max_pool();
+                1.0 + 0.6 * (gone / 0.8).clamp(0.0, 1.0)
+            }
             // As regras das classes novas moram em `rules.rs`.
             ClassId::Assassin | ClassId::Archer | ClassId::Mage | ClassId::Monk => 1.0,
         }

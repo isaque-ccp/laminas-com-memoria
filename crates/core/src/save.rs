@@ -369,6 +369,10 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
         "efeito de outra peça",
     )?;
     rule(
+        !gear.ethereal || gear.may_be_ethereal(),
+        "peça etérea em espaço que não pode",
+    )?;
+    rule(
         gear.origin.is_none() || gear.sword().is_some_and(SwordId::traveler),
         "reino de nascença em peça que não tem",
     )?;

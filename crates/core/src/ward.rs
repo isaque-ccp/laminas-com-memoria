@@ -1,0 +1,161 @@
+//! O escudo de energia: a parte da vida máxima que as peças etéreas trocam por um escudo que volta
+//! sozinho. Ele apanha primeiro e nenhuma cura o enche.
+
+use crate::gear::{Effect, Gear, Slot};
+use crate::math::{TICK_RATE, ticks};
+use crate::player::Player;
+use crate::world::Event;
+
+/// Parte da vida máxima que cada peça etérea troca.
+pub const WARD_TRADE: f32 = 0.15;
+/// Quanto o escudo rende sobre a vida que saiu, do comum ao celestial.
+pub const WARD_YIELD: [f32; 7] = [1.10, 1.15, 1.20, 1.27, 1.35, 1.45, 1.55];
+/// E quanto o Corpo Etéreo rende sobre a vida que ele pega.
+const BODY_YIELD: f32 = 1.30;
+/// Quanto tempo sem apanhar até ele voltar, e a parte dele que volta por segundo.
+const WAIT_S: f32 = 4.0;
+const REFILL: f32 = 0.25;
+
+/// O que o escudo guarda além do que a tela mostra.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Warding {
+    /// Vida máxima que está trocada agora.
+    traded: f32,
+    /// Passos que faltam para começar a voltar.
+    wait: u32,
+    rising: bool,
+}
+
+impl Gear {
+    /// Se vestir esta peça tira vida máxima em troca de escudo.
+    pub fn trades_life(&self) -> bool {
+        self.ethereal || self.effect == Some(Effect::EtherealBody)
+    }
+
+    /// A vida que sai e o escudo que entra, de uma vida máxima `whole` antes das trocas. No Corpo
+    /// Etéreo, `whole` é o que as outras peças deixaram.
+    pub fn ward_trade(&self, whole: f32) -> Option<(f32, f32)> {
+        if self.effect == Some(Effect::EtherealBody) {
+            return Some(((whole - 1.0).max(0.0), whole * BODY_YIELD));
+        }
+        self.ethereal.then(|| {
+            let out = whole * WARD_TRADE;
+            (out, out * WARD_YIELD[self.rarity as usize])
+        })
+    }
+}
+
+impl Player {
+    /// Vida e escudo somados.
+    pub fn pool(&self) -> f32 {
+        self.hp + self.ward
+    }
+
+    pub fn max_pool(&self) -> f32 {
+        self.max_hp + self.max_ward
+    }
+
+    /// Passos até o escudo poder voltar.
+    pub fn ward_waits(&self) -> u32 {
+        self.warding.wait
+    }
+
+    /// A vida máxima antes da troca.
+    pub fn life_whole(&self) -> f32 {
+        self.max_hp + self.warding.traded
+    }
+
+    pub(crate) fn ethereal_body(&self) -> bool {
+        let amulet = self.worn(Slot::Amulet);
+        amulet.is_some_and(|g| g.effect == Some(Effect::EtherealBody))
+    }
+
+    /// Refaz a troca depois de a vida máxima ou as peças mudarem. Nunca enche o escudo.
+    pub(crate) fn retrade(&mut self) {
+        let whole = self.life_whole();
+        let (mut out, mut shield) = (0.0, 0.0);
+        let mut body = None;
+        for gear in Slot::ALL.into_iter().filter_map(|slot| self.worn(slot)) {
+            if gear.effect == Some(Effect::EtherealBody) {
+                body = Some(gear);
+            } else if let Some((life, ward)) = gear.ward_trade(whole) {
+                out += life;
+                shield += ward;
+            }
+        }
+        // O corpo vem por último: leva o que as peças deixaram.
+        if let Some((life, ward)) = body.and_then(|gear| gear.ward_trade(whole - out)) {
+            out += life;
+            shield += ward;
+        }
+        self.max_hp = whole - out;
+        self.warding.traded = out;
+        self.max_ward = shield;
+        self.ward = self.ward.min(shield);
+        if self.ethereal_body() {
+            self.clean_venom();
+        }
+    }
+
+    pub(crate) fn fill_ward(&mut self) {
+        self.ward = self.max_ward;
+        self.warding.wait = 0;
+        self.warding.rising = false;
+    }
+
+    /// Passa um passo da espera ou da volta.
+    pub(crate) fn ward_flows(&mut self, events: &mut Vec<Event>) {
+        if self.warding.wait > 0 {
+            self.warding.wait -= 1;
+            if self.warding.wait > 0 {
+                return;
+            }
+        }
+        if self.ward >= self.max_ward {
+            self.warding.rising = false;
+            return;
+        }
+        if !std::mem::replace(&mut self.warding.rising, true) {
+            events.push(Event::WardRising);
+        }
+        self.ward += self.max_ward * REFILL / TICK_RATE;
+        // A folga cobre os arredondamentos da soma, para não sobrar um passo.
+        if self.ward >= self.max_ward - 0.01 {
+            self.ward = self.max_ward;
+            self.warding.rising = false;
+            events.push(Event::WardFull);
+        }
+    }
+
+    /// Um golpe chegou: o escudo apanha primeiro e a espera recomeça. Devolve o que sobra para a
+    /// vida.
+    pub(crate) fn soak(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
+        self.ward_waits_again();
+        let held = amount.min(self.ward);
+        if held <= 0.0 {
+            return amount;
+        }
+        self.ward -= held;
+        if self.ward <= 0.0 {
+            events.push(Event::WardBroken);
+        }
+        amount - held
+    }
+
+    fn ward_waits_again(&mut self) {
+        self.warding.wait = ticks(WAIT_S);
+        self.warding.rising = false;
+    }
+
+    /// Paga com vida: sai da vida até sobrar 1, e o resto, do escudo. Nunca derruba.
+    pub(crate) fn pay_life(&mut self, cost: f32) {
+        let floor = self.hp.min(1.0);
+        let short = (cost - (self.hp - floor)).max(0.0);
+        self.hp = (self.hp - cost).max(floor);
+        if short > 0.0 {
+            // Sem recomeçar a espera, o que ele pagou voltaria na hora.
+            self.ward = (self.ward - short).max(0.0);
+            self.ward_waits_again();
+        }
+    }
+}

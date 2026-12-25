@@ -337,6 +337,11 @@ pub enum Event {
     DrinkBroken(FlaskKind),
     FlaskFilled(FlaskKind),
     FlaskRefused(FlaskKind),
+    /// Um golpe acabou com o escudo de energia.
+    WardBroken,
+    /// Ele começou a voltar.
+    WardRising,
+    WardFull,
 }
 
 /// Separa a semente dos sorteios das peças da semente dos outros.
@@ -1421,9 +1426,10 @@ impl World {
                 escaped = true;
             } else if touching && !self.player.invulnerable() {
                 enemy.landed = true;
-                let before = self.player.hp;
+                // Com o escudo: o golpe que ele segura também envenena e é bebido.
+                let before = self.player.pool();
                 receive(&mut self.player, enemy, def, &self.data, events);
-                let taken = before - self.player.hp;
+                let taken = before - self.player.pool();
                 if enemy.kind == EnemyKind::Murasaki && bites && taken > 0.0 {
                     let bite = self.data.murasaki.bite_venom;
                     self.player.take_venom(bite, events);
