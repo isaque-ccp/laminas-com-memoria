@@ -5,6 +5,7 @@ use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
 use crate::enemy::EntityId;
 use crate::finish;
+use crate::flask::{DRINK_SPEED, DRINK_STEPS, Flask, FlaskKind, Sip};
 use crate::gear::{AffixKind, Effect, Gear, GearId};
 use crate::input::Input;
 use crate::loadout::Loadout;
@@ -101,6 +102,10 @@ pub enum Action {
     Thorns {
         t: u32,
         cast: Cast,
+    },
+    Drink {
+        t: u32,
+        kind: FlaskKind,
     },
     Hurt {
         t: u32,
@@ -571,6 +576,10 @@ pub struct Player {
     pub max_hp: f32,
     pub stamina: f32,
     pub max_stamina: f32,
+    pub mana: f32,
+    pub max_mana: f32,
+    pub flasks: [Flask; 2],
+    pub(crate) sips: [Sip; 2],
     pub action: Action,
     pub class: ClassId,
     /// As duas espadas em uso e qual está na mão.
@@ -650,6 +659,10 @@ impl Player {
             max_hp,
             stamina: 100.0,
             max_stamina: 100.0,
+            mana: 100.0,
+            max_mana: 100.0,
+            flasks: [Flask::full(); 2],
+            sips: Default::default(),
             action: Action::Free,
             class,
             equipped: [sword, None],
@@ -756,6 +769,8 @@ impl Player {
     pub(crate) fn rest(&mut self) {
         self.hp = self.max_hp;
         self.stamina = self.max_stamina;
+        self.mana = self.max_mana;
+        self.refill_flasks();
         self.streak = 0;
         self.focus = 0;
         self.clean_venom();
@@ -853,6 +868,7 @@ impl Player {
             return;
         }
         self.recover_stamina();
+        self.tick_sips();
         self.soul.step();
         self.safe = self.safe.saturating_sub(1);
         self.since_hit = self.since_hit.saturating_add(1);
@@ -886,9 +902,11 @@ impl Player {
         };
         let busy = match &self.action {
             Action::Attack(a) => a.phase() == Phase::Windup,
-            Action::Charge { .. } | Action::Thorns { .. } | Action::Hurt { .. } | Action::Dead => {
-                true
-            }
+            Action::Charge { .. }
+            | Action::Thorns { .. }
+            | Action::Drink { .. }
+            | Action::Hurt { .. }
+            | Action::Dead => true,
             Action::Free | Action::Guard { .. } | Action::Dodge { .. } => false,
         };
         if busy {
@@ -957,6 +975,13 @@ impl Player {
             self.rule_dodge();
             self.hone(sword);
             events.push(Event::Dodged);
+            return;
+        }
+        if let Some(kind) = FlaskKind::ALL
+            .into_iter()
+            .find(|k| input.flasks[k.index()])
+            && self.try_drink(kind, events)
+        {
             return;
         }
         let Some(sword) = sword else { return };
@@ -1272,6 +1297,22 @@ impl Player {
                     self.action = Action::Free;
                 }
             }
+            Action::Drink { t, kind } => {
+                *t += 1;
+                let (done, kind) = (*t >= DRINK_STEPS, *kind);
+                if stick != Vec2::ZERO {
+                    self.walking = true;
+                    let speed = WALK_SPEED
+                        * self.soul.stride(sword.map(|s| s.id))
+                        * DRINK_SPEED
+                        / TICK_RATE;
+                    self.pos = map.slide(self.pos, PLAYER_HALF, stick * speed);
+                    self.face(stick);
+                }
+                if done {
+                    self.finish_drink(kind, events);
+                }
+            }
             Action::Hurt { t } => {
                 *t += 1;
                 if *t >= ticks(HURT_S) {
@@ -1457,6 +1498,7 @@ impl Player {
         self.soul.lose_wind();
         if self.hp == 0.0 {
             self.action = Action::Dead;
+            self.clear_sips();
             self.end_relic();
             events.push(Event::Died);
         }
@@ -1467,6 +1509,7 @@ impl Player {
         let amount = self.softened(amount, events);
         self.push = Push::new(dir, HURT_PUSH);
         self.safe = ticks(HURT_SAFE_S);
+        self.break_drink(events);
         self.action = Action::Hurt { t: 0 };
         self.rule_hurt();
         events.push(Event::PlayerHurt {

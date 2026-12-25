@@ -2,6 +2,7 @@ use std::path::Path;
 
 use laminas_core::branch::Branch;
 use laminas_core::data::SwordId;
+use laminas_core::flask::FlaskKind;
 use laminas_core::gear::Effect;
 use laminas_core::loot::Rarity;
 use laminas_core::player::Move;
@@ -279,6 +280,11 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Crushed { .. } => Sfx::Finish,
         Event::Poisoned | Event::VenomBurst { .. } | Event::Spores { .. } => Sfx::Venom,
         Event::LotusCut { .. } => Sfx::Ready,
+        Event::FlaskDrank(FlaskKind::Life) => Sfx::Rise,
+        Event::FlaskDrank(FlaskKind::Mana) => Sfx::DropRare,
+        Event::DrinkBroken(_) => Sfx::Shatter,
+        Event::FlaskFilled(_) => Sfx::Ready,
+        Event::FlaskRefused(_) => Sfx::Block,
         _ => return None,
     })
 }
@@ -368,6 +374,16 @@ mod tests {
                 crate::root().join("assets/sounds").join(file).exists(),
                 "{file}"
             );
+        }
+    }
+
+    #[test]
+    fn flask_events_use_existing_sounds() {
+        for kind in FlaskKind::ALL {
+            assert!(sound_for(&Event::FlaskDrank(kind), None).is_some());
+            assert!(sound_for(&Event::DrinkBroken(kind), None).is_some());
+            assert!(sound_for(&Event::FlaskFilled(kind), None).is_some());
+            assert!(sound_for(&Event::FlaskRefused(kind), None).is_some());
         }
     }
 

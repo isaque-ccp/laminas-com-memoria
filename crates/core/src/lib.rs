@@ -17,6 +17,7 @@ mod doorstep;
 pub mod enemy;
 pub mod field;
 pub mod finish;
+pub mod flask;
 pub mod gear;
 pub mod ground;
 pub mod input;

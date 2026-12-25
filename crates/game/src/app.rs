@@ -1862,4 +1862,63 @@ mod tests {
         }
         assert_eq!(app.settings.volume, 10);
     }
+
+    #[test]
+    fn drinking_and_opening_a_menu_never_double_spends_or_corrupts_the_gulp() {
+        use laminas_core::flask::{DRINK_STEPS, FLASK_USES, FlaskKind};
+        use laminas_core::player::Action;
+
+        let dir = folder("frasco-menu");
+        let mut app = open(&dir);
+        start(&mut app);
+
+        let world = &mut app.session.as_mut().unwrap().world;
+        world.player.hp = world.player.max_hp * 0.4;
+        let drink = laminas_core::input::Input {
+            flasks: [true, false],
+            ..Default::default()
+        };
+
+        // Abrir menu antes do passo impede o gole de disparar enquanto o menu está aberto.
+        let mut latch = Latch::default();
+        latch.read(drink);
+        app.act(MenuAction::Pause);
+        assert_eq!(app.screen, Screen::Paused);
+        app.tick(&mut latch);
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(player.action, Action::Free);
+        assert_eq!(player.flasks[0].uses, FLASK_USES);
+        app.act(MenuAction::Back);
+        assert_eq!(app.screen, Screen::Playing);
+
+        // Começa a beber e abre a mochila no mesmo quadro: o mundo pausa sem gastar duas vezes.
+        let mut latch = Latch::default();
+        latch.read(drink);
+        app.tick(&mut latch);
+        app.act(MenuAction::Inventory);
+        assert_eq!(app.screen, Screen::Backpack);
+        for _ in 0..10 {
+            app.tick(&mut latch);
+        }
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(
+            player.action,
+            Action::Drink {
+                t: 1,
+                kind: FlaskKind::Life
+            }
+        );
+        assert_eq!(player.flasks[0].uses, FLASK_USES);
+
+        // Fechar o menu retoma o gole até concluir uma única vez.
+        app.act(MenuAction::Back);
+        assert_eq!(app.screen, Screen::Playing);
+        for _ in 0..DRINK_STEPS - 1 {
+            app.tick(&mut latch);
+        }
+        let player = &app.session.as_ref().unwrap().world.player;
+        assert_eq!(player.action, Action::Free);
+        assert_eq!(player.flasks[0].uses, FLASK_USES - 1);
+        assert_eq!(player.sipping(FlaskKind::Life), Some(1.0));
+    }
 }

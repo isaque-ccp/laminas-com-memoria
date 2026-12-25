@@ -27,6 +27,7 @@ pub const NONE: Input = Input {
     light: false,
     heavy: false,
     skills: [false; 3],
+    flasks: [false; 2],
     dodge: false,
     guard: false,
     swap: false,

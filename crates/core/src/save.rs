@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
+use crate::flask::Flask;
 use crate::gear::{AffixKind, Effect, Gear, GearId, MAX_AFFIX_VALUE, Slot};
 use crate::lands::{Lands, Place, Realm};
 use crate::loot::{LootDef, Prize, Rarity};
@@ -111,6 +112,17 @@ struct SaveFile {
     /// A Segunda Chance já foi usada desde o último descanso.
     #[serde(default)]
     second_chance_used: bool,
+    /// Falta nos jogos salvos de antes dos frascos, ou quando os dois estão cheios.
+    #[serde(default = "full_flasks", skip_serializing_if = "flasks_full")]
+    flasks: [Flask; 2],
+}
+
+fn full_flasks() -> [Flask; 2] {
+    [Flask::full(); 2]
+}
+
+fn flasks_full(flasks: &[Flask; 2]) -> bool {
+    *flasks == full_flasks()
 }
 
 pub fn to_text(world: &World) -> String {
@@ -173,6 +185,8 @@ pub fn to_text(world: &World) -> String {
             .collect(),
         // Quem fecha o jogo caído acorda ao abrir, e acordar a devolve.
         second_chance_used: p.charmed.spent && p.alive(),
+        // Quem fecha o jogo caído acorda ao abrir, e acordar enche os frascos.
+        flasks: if p.alive() { p.flasks } else { full_flasks() },
     };
     ron::ser::to_string_pretty(&file, ron::ser::PrettyConfig::default())
         .expect("os dados do jogo sempre viram texto")
@@ -269,6 +283,7 @@ fn open(
     world.player.revive(bed);
     // Abrir o jogo não é descansar.
     world.player.charmed.spent = file.second_chance_used;
+    world.player.flasks = file.flasks;
     world.seen.look(bed);
     Ok(world)
 }
@@ -457,6 +472,10 @@ fn check(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
     rule(
         file.doorstep.is_none_or(|place| door(place).is_some()),
         "checkpoint sem porta de chefe",
+    )?;
+    rule(
+        file.flasks.iter().all(|f| f.valid()),
+        "frasco impossível",
     )?;
     rule(
         lands.of_fire(file.last_campfire).is_some(),

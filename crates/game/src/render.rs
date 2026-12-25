@@ -1272,6 +1272,8 @@ impl Canvas {
         let col = match &player.action {
             Action::Free if player.walking => 4 + session.clock / 5 % 6,
             Action::Free => session.clock / 15 % 4,
+            Action::Drink { .. } if player.walking => 4 + session.clock / 5 % 6,
+            Action::Drink { .. } => session.clock / 15 % 4,
             Action::Charge { .. } => 10,
             Action::Guard { .. } | Action::Thorns { .. } => 13,
             Action::Attack(a) => match a.phase() {
@@ -2004,7 +2006,7 @@ fn sword_angle(player: &Player) -> Option<f32> {
         }
         Action::Charge { .. } => Some(facing + from),
         Action::Guard { .. } | Action::Thorns { .. } => Some(facing - 0.4 * PI),
-        Action::Free => Some(match view_of(player.facing) {
+        Action::Free | Action::Drink { .. } => Some(match view_of(player.facing) {
             (1, true) => 0.16 * PI,
             (1, false) => 0.84 * PI,
             (2, _) => 0.30 * PI,

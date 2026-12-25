@@ -10,6 +10,7 @@ use crate::dens::Den;
 use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
+use crate::flask::{FlaskKind, quarters_for};
 use crate::gear::Effect;
 use crate::ground::Picking;
 use crate::input::Input;
@@ -331,6 +332,11 @@ pub enum Event {
     Sparks {
         pos: Vec2,
     },
+    /// O jogador terminou um gole de frasco.
+    FlaskDrank(FlaskKind),
+    DrinkBroken(FlaskKind),
+    FlaskFilled(FlaskKind),
+    FlaskRefused(FlaskKind),
 }
 
 /// Separa a semente dos sorteios das peças da semente dos outros.
@@ -605,6 +611,7 @@ impl World {
     pub(crate) fn leave_place(&mut self, events: &mut Vec<Event>) {
         self.picking = None;
         self.passing = None;
+        self.player.break_drink(events);
         self.clear_fuse(events);
     }
 
@@ -1220,6 +1227,10 @@ impl World {
             }
             if enemy.brood {
                 continue;
+            }
+            if self.player.alive() {
+                let q = quarters_for(enemy, self.boss.is_some() || self.arena_locked);
+                self.player.charge_flasks(q, events);
             }
             let def = self.data.foe(enemy);
             let xp = def.xp;

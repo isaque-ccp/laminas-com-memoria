@@ -987,6 +987,10 @@ impl Session {
             | Event::Rooted { .. }
             | Event::Pulled { .. }
             | Event::Thrown { .. }
+            | Event::FlaskDrank(_)
+            | Event::DrinkBroken(_)
+            | Event::FlaskFilled(_)
+            | Event::FlaskRefused(_)
             | Event::Died => {}
         }
     }

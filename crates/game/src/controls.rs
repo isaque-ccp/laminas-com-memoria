@@ -42,6 +42,7 @@ fn keys_input(down: impl Fn(KeyCode) -> bool, pressed: impl Fn(KeyCode) -> bool)
         light: pressed(KeyCode::J),
         heavy: down(KeyCode::K),
         skills: [KeyCode::L, KeyCode::U, KeyCode::O].map(&pressed),
+        flasks: [KeyCode::Key1, KeyCode::Key2].map(&pressed),
         dodge: pressed(KeyCode::Space),
         guard: any(&[KeyCode::LeftShift, KeyCode::RightShift]),
         swap: pressed(KeyCode::Q),
@@ -107,6 +108,7 @@ pub fn merge(keyboard: Input, pad: Input) -> Input {
         light: keyboard.light || pad.light,
         heavy: keyboard.heavy || pad.heavy,
         skills: std::array::from_fn(|i| keyboard.skills[i] || pad.skills[i]),
+        flasks: std::array::from_fn(|i| keyboard.flasks[i] || pad.flasks[i]),
         dodge: keyboard.dodge || pad.dodge,
         guard: keyboard.guard || pad.guard,
         swap: keyboard.swap || pad.swap,
@@ -126,18 +128,21 @@ pub struct PadHeld {
     pub mv: Vec2,
     pub west: bool,
     pub north: bool,
+    pub south: bool,
     pub lt: bool,
     pub guard: bool,
     pub interact: bool,
 }
 
-/// Resolve os acordes de LT com X e Y para nunca escapar golpe leve ou pesado, mesmo quando LT
-/// chega no mesmo quadro ou é solto antes do botão.
+/// Resolve os acordes de LT com X, Y, A e B para nunca escapar golpe, esquiva nem interação,
+/// mesmo quando LT chega no mesmo quadro ou é solto antes do botão.
 #[derive(Default)]
 pub struct PadChord {
     lt: bool,
     swallow_x: bool,
     swallow_y: bool,
+    swallow_a: bool,
+    swallow_b: bool,
 }
 
 impl PadChord {
@@ -145,10 +150,9 @@ impl PadChord {
         let mut input = Input {
             mv: held.mv,
             guard: held.guard,
-            interact_held: held.interact,
             ..Input::default()
         };
-        // Se LT desceu neste quadro, o acorde vale mesmo que X ou Y tenha chegado antes na fila.
+        // Se LT desceu neste quadro, o acorde vale mesmo que o botão tenha chegado antes na fila.
         let lt_pressed = events
             .iter()
             .any(|e| matches!(e, PadEvent::Pressed(Button::LeftTrigger2)));
@@ -176,10 +180,26 @@ impl PadChord {
                 }
                 PadEvent::Released(Button::North) => self.swallow_y = false,
                 PadEvent::Pressed(Button::RightTrigger) => input.skills[0] = true,
-                PadEvent::Pressed(Button::South) => input.dodge = true,
+                PadEvent::Pressed(Button::South) => {
+                    if lt {
+                        input.flasks[0] = true;
+                        self.swallow_a = true;
+                    } else if !self.swallow_a {
+                        input.dodge = true;
+                    }
+                }
+                PadEvent::Released(Button::South) => self.swallow_a = false,
                 PadEvent::Pressed(Button::LeftTrigger) => input.guard = true,
                 PadEvent::Pressed(Button::RightTrigger2) => input.swap = true,
-                PadEvent::Pressed(Button::East) => input.interact = true,
+                PadEvent::Pressed(Button::East) => {
+                    if lt {
+                        input.flasks[1] = true;
+                        self.swallow_b = true;
+                    } else if !self.swallow_b {
+                        input.interact = true;
+                    }
+                }
+                PadEvent::Released(Button::East) => self.swallow_b = false,
                 _ => {}
             }
         }
@@ -189,9 +209,18 @@ impl PadChord {
         if !held.north {
             self.swallow_y = false;
         }
-        // LT não solta um pesado que já estava carregando.
+        if !held.south {
+            self.swallow_a = false;
+        }
+        if !held.interact {
+            self.swallow_b = false;
+        }
+        // LT não solta um pesado que já estava carregando nem uma reciclagem já segurada.
         if held.north && !self.swallow_y {
             input.heavy = true;
+        }
+        if held.interact && !self.swallow_b {
+            input.interact_held = true;
         }
         self.lt = held.lt;
         input
@@ -297,6 +326,7 @@ impl Pad {
             }
             held.west |= pad.is_pressed(Button::West);
             held.north |= pad.is_pressed(Button::North);
+            held.south |= pad.is_pressed(Button::South);
             held.lt |= pad.is_pressed(Button::LeftTrigger2);
             held.guard |= pad.is_pressed(Button::LeftTrigger);
             held.interact |= pad.is_pressed(Button::East);
@@ -309,6 +339,8 @@ impl Pad {
                 lt: held.lt,
                 swallow_x: held.west,
                 swallow_y: held.north,
+                swallow_a: held.south,
+                swallow_b: held.interact,
             };
             frame.input.mv = held.mv;
             let tilt = tilt(frame.input.mv);
@@ -350,6 +382,9 @@ impl Latch {
         t.light |= input.light;
         t.heavy |= input.heavy;
         for (tap, down) in t.skills.iter_mut().zip(input.skills) {
+            *tap |= down;
+        }
+        for (tap, down) in t.flasks.iter_mut().zip(input.flasks) {
             *tap |= down;
         }
         t.dodge |= input.dodge;
@@ -567,7 +602,7 @@ mod tests {
         assert_eq!(lt_y.skills, [false, false, true]);
         assert!(!lt_y.heavy);
 
-        // Esquiva e defesa continuam valendo com LT seguro.
+        // Defesa continua valendo com LT seguro; LT + A agora bebe o frasco de vida sem esquivar.
         let lt_defense = chord.step(
             &[
                 PadEvent::Pressed(Button::South),
@@ -575,11 +610,147 @@ mod tests {
             ],
             PadHeld {
                 lt: true,
+                south: true,
                 guard: true,
                 ..PadHeld::default()
             },
         );
-        assert!(lt_defense.dodge && lt_defense.guard);
+        assert!(lt_defense.guard && !lt_defense.dodge);
+        assert_eq!(lt_defense.flasks, [true, false]);
+    }
+
+    #[test]
+    fn keys_1_2_and_lt_a_b_drink_flasks_without_dodging_or_interacting() {
+        let key = |target| keys_input(|_| false, |k| k == target);
+        assert_eq!(key(KeyCode::Key1).flasks, [true, false]);
+        assert_eq!(key(KeyCode::Key2).flasks, [false, true]);
+
+        // LT + A no mesmo quadro, em qualquer ordem, nunca esquiva.
+        for events in [
+            [
+                PadEvent::Pressed(Button::South),
+                PadEvent::Pressed(Button::LeftTrigger2),
+            ],
+            [
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::South),
+            ],
+        ] {
+            let mut chord = PadChord::default();
+            let out = chord.step(
+                &events,
+                PadHeld {
+                    lt: true,
+                    south: true,
+                    ..PadHeld::default()
+                },
+            );
+            assert_eq!(out.flasks, [true, false]);
+            assert!(!out.dodge, "nunca esquiva junto");
+        }
+
+        // Soltar LT antes de A não dispara esquiva até soltar A e apertar de novo.
+        let mut chord = PadChord::default();
+        let drink = chord.step(
+            &[
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::South),
+            ],
+            PadHeld {
+                lt: true,
+                south: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(drink.flasks[0] && !drink.dodge);
+        let lt_up = chord.step(
+            &[PadEvent::Released(Button::LeftTrigger2)],
+            PadHeld {
+                south: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(!lt_up.dodge && !lt_up.flasks[0]);
+        chord.step(&[PadEvent::Released(Button::South)], PadHeld::default());
+        let dodge = chord.step(
+            &[PadEvent::Pressed(Button::South)],
+            PadHeld {
+                south: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(dodge.dodge && !dodge.flasks[0]);
+
+        // LT + B no mesmo quadro, em qualquer ordem, nunca interage nem segura interação.
+        for events in [
+            [
+                PadEvent::Pressed(Button::East),
+                PadEvent::Pressed(Button::LeftTrigger2),
+            ],
+            [
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::East),
+            ],
+        ] {
+            let mut chord = PadChord::default();
+            let out = chord.step(
+                &events,
+                PadHeld {
+                    lt: true,
+                    interact: true,
+                    ..PadHeld::default()
+                },
+            );
+            assert_eq!(out.flasks, [false, true]);
+            assert!(!out.interact && !out.interact_held, "nunca interage junto");
+        }
+
+        // Soltar LT antes de B não vira interact_held até soltar B.
+        let mut chord = PadChord::default();
+        chord.step(
+            &[
+                PadEvent::Pressed(Button::LeftTrigger2),
+                PadEvent::Pressed(Button::East),
+            ],
+            PadHeld {
+                lt: true,
+                interact: true,
+                ..PadHeld::default()
+            },
+        );
+        let lt_up = chord.step(
+            &[PadEvent::Released(Button::LeftTrigger2)],
+            PadHeld {
+                interact: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(!lt_up.interact && !lt_up.interact_held);
+        chord.step(&[PadEvent::Released(Button::East)], PadHeld::default());
+        let interact = chord.step(
+            &[PadEvent::Pressed(Button::East)],
+            PadHeld {
+                interact: true,
+                ..PadHeld::default()
+            },
+        );
+        assert!(interact.interact && interact.interact_held && !interact.flasks[1]);
+
+        // Latch e merge preservam toques de frasco por um passo.
+        let mut latch = Latch::default();
+        let merged = merge(
+            Input {
+                flasks: [true, false],
+                ..Input::default()
+            },
+            Input {
+                flasks: [false, true],
+                ..Input::default()
+            },
+        );
+        latch.read(merged);
+        assert_eq!(latch.take().flasks, [true, true]);
+        assert_eq!(latch.take().flasks, [false, false]);
     }
 
     #[test]
