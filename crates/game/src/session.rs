@@ -3,7 +3,8 @@ use std::collections::HashMap;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::enemy::{EntityId, MAX_DOSES};
 use laminas_core::finish::WALL_RADIUS;
-use laminas_core::gear::Effect;
+use laminas_core::flask::FlaskKind;
+use laminas_core::gear::{Effect, Gear, GearId};
 use laminas_core::lands::{Place, Realm};
 use laminas_core::math::Vec2;
 use laminas_core::relic::{CUT_REACH, RUIN_REACH};
@@ -16,7 +17,8 @@ use laminas_core::trial::Trial;
 use laminas_core::world::{Echo, Event, SPARKS_REACH, World};
 use macroquad::color::Color;
 
-use crate::naming::piece_name;
+use crate::gauges::{Pulses, WardFx};
+use crate::naming::{gear_name, piece_name};
 use crate::audio::{Sfx, sound_for};
 use crate::aura::{PINK, VENOM, VIOLET};
 use crate::controls::Latch;
@@ -37,6 +39,8 @@ const SHAKE: u32 = 10;
 const TOAST: u32 = 170;
 /// Duração do aviso curto na HUD ao tentar usar uma skill indisponível.
 pub const SKILL_HINT_LIFE: u32 = 80;
+/// O aviso de quando falta mana, que também acende a barra dela.
+pub const NO_MANA: &str = "Sem mana";
 /// Respiro entre o fim da queda de um chefe e a tela seguinte.
 const VICTORY_WAIT: u32 = 100;
 
@@ -52,6 +56,8 @@ pub struct Fx {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FxKind {
     Class(Flash),
+    /// O escudo quebrando, voltando ou cheio, em volta do jogador.
+    Ward(WardFx),
     Spark,
     Dust,
     Number {
@@ -110,6 +116,7 @@ impl FxKind {
     pub fn life(self) -> u32 {
         match self {
             FxKind::Class(flash) => flash.life(),
+            FxKind::Ward(ward) => ward.life(),
             FxKind::Spark => 10,
             FxKind::Dust => 18,
             FxKind::Number { .. } => 36,
@@ -195,6 +202,10 @@ pub struct Reveal {
     pub item:Item, pub rarity:Rarity, pub age:u32,
     /// O reino em que a peça nasceu, para o nome e a cor dela.
     pub origin:Option<Realm>,
+    /// Muda o nome da peça.
+    pub ethereal:bool,
+    /// Troca vida por escudo: o ícone brilha.
+    pub trades:bool,
     pub collected:bool, pub new:bool,
 }
 
@@ -213,6 +224,8 @@ pub struct Session {
     pub toasts: Vec<(String, u32)>,
     /// Aviso curto perto das skills ao apertar um espaço vazio, fechado ou sem mana.
     pub skill_hint: Option<(usize, String, u32)>,
+    /// Quando o escudo e os frascos piscaram pela última vez na HUD.
+    pub pulses: Pulses,
     pub reveals: Vec<Reveal>,
     /// O maior grau do que caiu neste passo: peças juntas tocam um som só.
     chime: Option<Rarity>,
@@ -246,6 +259,7 @@ impl Session {
             celestial: 0,
             toasts: Vec::new(),
             skill_hint: None,
+            pulses: Pulses::default(),
             reveals:Vec::new(),chime:None,
             sounds: Vec::new(),
             save_due: false,
@@ -412,7 +426,7 @@ impl Session {
                 } else if player.loadout.slots[slot].is_none() {
                     self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
                 } else if short && !linking {
-                    self.skill_hint = Some((slot, "Sem mana".into(), 0));
+                    self.skill_hint = Some((slot, NO_MANA.into(), 0));
                 }
             }
         }
@@ -500,18 +514,33 @@ impl Session {
         });
     }
 
-    fn picked(&mut self,item:Item,rarity:Rarity,new:bool) {
+    fn picked(&mut self,piece:GearId,item:Item,rarity:Rarity,new:bool) {
         self.save_due=true;
-        if let Some(r)=self.reveals.iter_mut().rev().find(|r|r.item==item && r.rarity==rarity && !r.collected) {
+        let gear = self.world.player.gear_by(piece);
+        let origin = gear.and_then(|g| g.origin);
+        let ethereal = gear.is_some_and(|g| g.ethereal);
+        let trades = gear.is_some_and(Gear::trades_life);
+        let same = |r: &&mut Reveal| r.item == item && r.rarity == rarity && r.ethereal == ethereal;
+        if let Some(r)=self.reveals.iter_mut().rev().find(|r| same(r) && !r.collected) {
             r.collected=true;
             r.new=new;
             r.age=r.age.min(45);
         } else {
-            // A que acabou de entrar é a de maior número.
-            let mine = self.world.player.gear().iter();
-            let same = mine.filter(|g| g.item == item && g.rarity == rarity);
-            let origin = same.max_by_key(|g| g.id).and_then(|g| g.origin);
-            self.reveals.push(Reveal{item,rarity,age:0,origin,collected:true,new});
+            self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:true,new});
+        }
+        self.tell_waiting(piece);
+    }
+
+    /// Uma peça que troca vida por escudo não se veste sozinha: com o espaço vazio, o aviso diz
+    /// onde ela ficou.
+    pub fn tell_waiting(&mut self, piece: GearId) {
+        let player = &self.world.player;
+        let Some(gear) = player.gear_by(piece).filter(|g| g.trades_life()) else {
+            return;
+        };
+        if gear.item.slot().is_some_and(|slot| player.worn(slot).is_none()) {
+            let name = gear_name(gear, &self.world.data);
+            self.toast(format!("{name} espera na mochila"));
         }
     }
 
@@ -533,7 +562,19 @@ impl Session {
 
     pub fn react(&mut self, event: Event, texts: &Texts) {
         let player = self.world.player.pos;
+        self.pulses.hear(&event, self.clock);
         match event {
+            Event::WardBroken => self.show(FxKind::Ward(WardFx::Broke), player),
+            Event::WardRising => self.show(FxKind::Ward(WardFx::Rising), player),
+            Event::WardFull => self.show(FxKind::Ward(WardFx::Full), player),
+            // O gole que se perde espirra no chão.
+            Event::DrinkBroken(kind) => {
+                let color = match kind {
+                    FlaskKind::Life => LIFE,
+                    FlaskKind::Mana => SKY,
+                };
+                self.show(splash(11.0, color), player);
+            }
             Event::Hit {
                 id,
                 pos,
@@ -897,19 +938,25 @@ impl Session {
                 // A peça que fica no save já vale, mesmo se o jogo fechar antes de ela ser pega.
                 self.save_due |= kept;
                 self.celebrate(rarity);
-                let origin = self.world.drops.iter().find(|d| d.pos == pos).and_then(|d| match &d.prize {
-                    Prize::Gear(gear) => gear.origin,
+                let gear = self.world.drops.iter().find(|d| d.pos == pos).and_then(|d| match &d.prize {
+                    Prize::Gear(gear) => Some(gear),
                     Prize::Orb => None,
                 });
-                self.reveals.push(Reveal{item,rarity,age:0,origin,collected:false,new:false});
+                let origin = gear.and_then(|g| g.origin);
+                let ethereal = gear.is_some_and(|g| g.ethereal);
+                let trades = gear.is_some_and(Gear::trades_life);
+                self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:false,new:false});
             }
             Event::Scrapped { fragments, .. } => {
                 self.save_due = true;
                 self.toast(format!("Reciclada: +{fragments} fragmentos"));
             }
             Event::Taken {
-                item, rarity, new, ..
-            } => self.picked(item, rarity, new),
+                gear,
+                item,
+                rarity,
+                new,
+            } => self.picked(gear, item, rarity, new),
             Event::BossDefeated => {
                 // A tela de vitória é só da primeira vez.
                 if self.world.tallies[0].wins <= 1 {
@@ -995,12 +1042,8 @@ impl Session {
             | Event::Pulled { .. }
             | Event::Thrown { .. }
             | Event::FlaskDrank(_)
-            | Event::DrinkBroken(_)
             | Event::FlaskFilled(_)
             | Event::FlaskRefused(_)
-            | Event::WardBroken
-            | Event::WardRising
-            | Event::WardFull
             | Event::Died => {}
         }
     }
@@ -1099,6 +1142,45 @@ mod tests {
         s.react(Event::SwordFound(SwordId::FimDeTarde), &texts);
         let toast = &s.toasts.last().unwrap().0;
         assert_eq!(toast, "Você encontrou Fim de Tarde da Forja");
+    }
+
+    #[test]
+    fn an_ethereal_piece_picked_into_an_empty_slot_says_it_waits_in_the_bag() {
+        use laminas_core::gear::{Family, Slot};
+        let (mut s, texts) = session();
+        let pick = |s: &mut Session, family, ethereal| {
+            let mut gear = s.world.roll_gear(Item::Wear(Slot::Glove, family), Rarity::Epic);
+            gear.ethereal = ethereal;
+            let mut events = Vec::new();
+            s.world.collect_gear(gear, &mut events);
+            s.toasts.clear();
+            for event in events {
+                s.react(event, &texts);
+            }
+        };
+        pick(&mut s, Family::Blood, true);
+        assert_eq!(s.toasts.len(), 1, "{:?}", s.toasts);
+        assert_eq!(s.toasts[0].0, "Luva etérea do Jardim espera na mochila");
+        let card = s.reveals.last().unwrap();
+        assert!(card.ethereal && card.trades);
+        // Com o espaço ocupado, a peça vai para a mochila como qualquer outra.
+        pick(&mut s, Family::Forge, false);
+        pick(&mut s, Family::Venom, true);
+        assert!(s.toasts.is_empty(), "{:?}", s.toasts);
+    }
+
+    #[test]
+    fn the_shield_has_its_effect_on_screen() {
+        let (mut s, texts) = session();
+        let events = [
+            (Event::WardBroken, WardFx::Broke),
+            (Event::WardRising, WardFx::Rising),
+            (Event::WardFull, WardFx::Full),
+        ];
+        for (event, effect) in events {
+            s.react(event, &texts);
+            assert_eq!(s.fx.last().map(|f| f.kind), Some(FxKind::Ward(effect)));
+        }
     }
 
     #[test]

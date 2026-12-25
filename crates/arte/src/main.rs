@@ -8,6 +8,7 @@ mod class_skills;
 mod crimson;
 mod farewell;
 mod figure;
+mod flasks;
 mod foes;
 mod font;
 mod gleam;

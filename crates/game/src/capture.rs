@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use laminas_core::boss::BossMove;
 use laminas_core::data::{ClassId, EnemyKind};
+use laminas_core::flask::FlaskKind;
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
 use laminas_core::modifier::ModId;
@@ -90,6 +91,12 @@ pub enum Cue {
     Fit(usize, ModId),
     /// Deixa a mana nesta porcentagem da reserva.
     Mana(u32),
+    /// Aperta o botão de um frasco. Com a barra cheia, ela cai antes para o gole valer.
+    Flask(FlaskKind),
+    /// Deixa o escudo nesta porcentagem. Sem escudo nenhum, veste antes um conjunto etéreo.
+    Ward(u32),
+    /// Deixa no chão uma peça etérea do grau de índice 0 a 6.
+    Ethereal(usize),
     /// Ajusta o nível do jogador.
     Level(u32),
     /// Leva o jogador ao lado do ferreiro.
@@ -241,6 +248,18 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "mana" => Some(Cue::Mana(
                 number(word("a porcentagem")?)?.clamp(0, 100) as u32
             )),
+            "frasco" => Some(Cue::Flask(match word("qual frasco")? {
+                "vida" => FlaskKind::Life,
+                "mana" => FlaskKind::Mana,
+                other => return Err(fail(&format!("não conheço o frasco \"{other}\""))),
+            })),
+            "escudo" => Some(Cue::Ward(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
+            "eterea" => match number(word("o grau")?)? {
+                n @ 1..=7 => Some(Cue::Ethereal(n as usize - 1)),
+                _ => return Err(fail("os graus vão de 1 a 7")),
+            },
             "nivel" => Some(Cue::Level(number(word("o nível")?)?.clamp(1, 40) as u32)),
             "skill" => {
                 let slot = match number(word("o espaço")?)? {
@@ -438,6 +457,36 @@ mod tests {
         );
         assert!(parse("mana").unwrap_err().contains("falta a porcentagem"));
         assert!(parse("cargas 3").is_err());
+    }
+
+    #[test]
+    fn a_script_can_drink_from_a_flask() {
+        assert_eq!(
+            parse("frasco vida\nfrasco mana").unwrap(),
+            [Cue::Flask(FlaskKind::Life), Cue::Flask(FlaskKind::Mana)]
+        );
+        assert!(parse("frasco").unwrap_err().contains("falta qual frasco"));
+        assert!(parse("frasco suco").unwrap_err().contains("suco"));
+    }
+
+    #[test]
+    fn a_script_can_set_the_shield() {
+        assert_eq!(
+            parse("escudo 40\nescudo 250").unwrap(),
+            [Cue::Ward(40), Cue::Ward(100)]
+        );
+        assert!(parse("escudo").unwrap_err().contains("falta a porcentagem"));
+    }
+
+    #[test]
+    fn a_script_can_drop_an_ethereal_piece() {
+        assert_eq!(
+            parse("eterea 1\neterea 7").unwrap(),
+            [Cue::Ethereal(0), Cue::Ethereal(6)]
+        );
+        assert!(parse("eterea 0").is_err());
+        assert!(parse("eterea 8").is_err());
+        assert!(parse("eterea").unwrap_err().contains("falta o grau"));
     }
 
     #[test]

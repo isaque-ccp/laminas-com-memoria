@@ -10,7 +10,8 @@ use laminas_core::player::Player;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
-use crate::naming::{self, piece_name};
+use crate::gauges::{self, Trade, WARD};
+use crate::naming::{self, full_name, gear_name, piece_name};
 use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner};
@@ -147,7 +148,8 @@ fn lift(age:u32,r:Rarity)->f32 {
     10.0+h*(PI*p).sin()+1.8*(a*0.09).sin()
 }
 
-fn show(sprites:&Sprites,(item,origin):(Item,Option<Realm>),grade:Rarity,age:u32,x:f32,base:f32,bodies:&[Vec2]){
+/// `ether` é a peça que troca vida por escudo: o contorno dela é azul.
+fn show(sprites:&Sprites,(item,origin,ether):(Item,Option<Realm>,bool),grade:Rarity,age:u32,x:f32,base:f32,bodies:&[Vec2]){
     let y=base-lift(age,grade);
     beacon(x,base,grade,age,bodies);
     aura(x,y,grade,age);
@@ -164,14 +166,26 @@ fn show(sprites:&Sprites,(item,origin):(Item,Option<Realm>),grade:Rarity,age:u32
     let look=Look{turn:angle,scale:scale*(1.0-0.42*p),..Look::default()};
     let lead=if sheet==Sheet::Swords {art::sword_lead(id)*look.scale} else {0.0};
     let corner=(corner.0+angle.cos()*lead,corner.1+angle.sin()*lead);
-    for (dx,dy) in [(1.0,0.0),(-1.0,0.0),(0.0,1.0),(0.0,-1.0)] {
-        sprites.draw(sheet,id,(corner.0+dx,corner.1+dy),Look{white:true,tint:DARK,..look});
+    // O azul fica junto da peça e o escuro por fora dele, para se ler em qualquer chão.
+    // Os quatro lados primeiro; o contorno azul usa também os cantos, para não ter falhas.
+    let around=[(1.0,0.0),(-1.0,0.0),(0.0,1.0),(0.0,-1.0),(0.7,0.7),(-0.7,0.7),(0.7,-0.7),(-0.7,-0.7)];
+    let (sides,rims):(usize,&[(f32,Color)])=if ether {
+        let pulse=0.5+0.5*(age as f32/18.0).sin();
+        draw_circle(x,y,9.0+2.0*pulse,alpha(WARD,0.22+0.12*pulse));
+        (8,&[(2.0,DARK),(1.0,WARD)])
+    } else {
+        (4,&[(1.0,DARK)])
+    };
+    for &(reach,tint) in rims {
+        for (dx,dy) in &around[..sides] {
+            sprites.draw(sheet,id,(corner.0+dx*reach,corner.1+dy*reach),Look{white:true,tint,..look});
+        }
     }
     sprites.draw(sheet,id,corner,look);
 }
 
-fn label(session:&Session,item:Item,origin:Option<Realm>,rarity:Rarity)->(String,&'static str){
-    (piece_name(item,origin,&session.world.data),hud::grade_name(item,rarity))
+fn label(session:&Session,item:Item,origin:Option<Realm>,ethereal:bool,rarity:Rarity)->(String,&'static str){
+    (full_name(item,origin,ethereal,&session.world.data),hud::full_grade(item,rarity,ethereal))
 }
 
 pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
@@ -185,7 +199,8 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
         let reach=Rect::new(view.x-24.0,view.y,view.w+48.0,view.h+height(r));
         if !reach.contains(vec2(d.pos.x,d.pos.y)) {continue;}
         let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
-        show(sprites,(item,origin),r,d.age,d.pos.x,d.pos.y,&bodies);
+        let ether=matches!(&d.prize,Prize::Gear(g) if g.trades_life());
+        show(sprites,(item,origin,ether),r,d.age,d.pos.x,d.pos.y,&bodies);
         let gap=(d.pos-s.world.player.pos).length();
         if gap<dist && d.age>135 && view.contains(vec2(d.pos.x,d.pos.y)) {
             nearest=Some((d,item,r));dist=gap;
@@ -194,7 +209,8 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
     // A peça em foco já tem a ficha.
     if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
         let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
-        let (name,grade)=label(s,item,origin,r);
+        let ethereal=matches!(&d.prize,Prize::Gear(g) if g.ethereal);
+        let (name,grade)=label(s,item,origin,ethereal,r);
         let text=format!("{name}  /  {grade}");
         let w=font.width(&text) as f32+9.0;
         let x=(d.pos.x-w/2.0).clamp(view.x+1.0,view.x+view.w-w-1.0);
@@ -206,7 +222,7 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
 
 pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
     for (i,r) in s.reveals.iter().rev().take(2).enumerate(){
-        let (name,grade)=label(s,r.item,r.origin,r.rarity);
+        let (name,grade)=label(s,r.item,r.origin,r.ethereal,r.rarity);
         let c=hud::rarity_color(r.rarity);
         let slide=(1.0-(r.age as f32/9.0).min(1.0)).powi(2);
         let edge=r.age.saturating_sub(125) as f32/17.0;
@@ -219,6 +235,9 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
         draw_rectangle(x,y,31.0,31.0,alpha(c,0.16));
         draw_rectangle(x,y,2.0,31.0,c);
         draw_rectangle(x,y+30.0,w*(1.0-r.age as f32/142.0),1.0,c);
+        if r.trades {
+            gauges::ether_glow(sprites,r.item,(x+16.0,y+15.0),1.18,r.age);
+        }
         match r.item{
             Item::Wear(..)=>hud::item_icon(sprites,(r.item,None),(x+16.0,y+15.0),1.18),
             Item::Weapon(id)=>hud::sword_icon(sprites,art::sword_frame(id,r.origin),x+16.0,y+15.0,0.86),
@@ -233,6 +252,8 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
 
 /// Passo entre as linhas da ficha: um pouco menor que o da fonte, para a ficha mais cheia caber.
 const STEP: f32 = 9.5;
+/// O passo de uma ficha com troca que não cabe de outro jeito.
+const TIGHT: f32 = 8.5;
 /// Margem da ficha nos lados.
 const SIDE: f32 = 4.0;
 /// Sobra em cima e embaixo, onde fica a barra de reciclar.
@@ -250,6 +271,8 @@ pub enum Tone {
     Effect,
     /// O texto do efeito, que só entra se couber.
     Detail,
+    /// A vida que a peça troca e o escudo que entra no lugar.
+    Trade,
 }
 
 /// Uma linha da ficha. `delta` é o ganho (ou a perda) em relação à peça comparada.
@@ -377,9 +400,9 @@ pub fn lines(
     data: &GameData,
     worn: f32,
 ) -> Vec<Line> {
-    let grade = hud::grade_name(gear.item, gear.rarity);
+    let grade = hud::full_grade(gear.item, gear.rarity, gear.ethereal);
     let mut all = vec![
-        line(Tone::Name, piece_name(gear.item, gear.origin, data)),
+        line(Tone::Name, gear_name(gear, data)),
         line(Tone::Grade, grade),
     ];
     match gear.item {
@@ -459,7 +482,7 @@ fn wear_lines(
         let whose = if same_kind(gear.item, old.item) {
             format!("contra a sua, {}", hud::blade_rarity(old.rarity))
         } else {
-            format!("contra {}", name_of(old.item, data))
+            format!("contra {}", gear_name(old, data))
         };
         all.push(line(Tone::Rival, whose));
     }
@@ -494,6 +517,24 @@ fn wear_lines(
     }
 }
 
+/// As duas linhas da troca, com o que muda contra a comparada: ficar com mais vida é ganho.
+fn trade_lines(trade: Trade) -> [Line; 2] {
+    let signed = |v: f32| match v.round() as i32 {
+        0 => "–".to_string(),
+        n => format!("{n:+}"),
+    };
+    let row = |text: &str, value: f32, delta: Option<f32>| Line {
+        value: signed(value),
+        delta: delta.map(|d| d.round() as i32),
+        ..line(Tone::Trade, text)
+    };
+    let (out, ward) = trade.new;
+    [
+        row("Vida que sai", -out, trade.old.map(|(old, _)| old.round() - out.round())),
+        row("Escudo", ward, trade.old.map(|(_, old)| ward.round() - old.round())),
+    ]
+}
+
 /// Com o que comparar uma peça: a mesma arma, se está em uma das mãos, ou a arma ativa. Qualquer
 /// peça de vestir, com a que está vestida no mesmo espaço.
 pub fn rival(player: &Player, gear: &Gear) -> Option<Gear> {
@@ -521,6 +562,8 @@ pub struct Card<'a> {
     pub against: Option<&'a Gear>,
     /// Quantas peças deste reino o jogador teria vestidas com esta peça.
     pub set: Option<usize>,
+    /// A vida e o escudo que esta peça e a comparada trocam.
+    pub trade: Option<Trade>,
     /// O dano do que o jogador veste, que se soma ao Fio das espadas.
     pub damage: f32,
     /// Mostra "Nova!" ao lado do grau.
@@ -603,9 +646,14 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
         let parts = font.wrap(&from.text, max);
         parts.into_iter().map(|p| line(from.tone, p)).collect()
     };
-    let (detail, main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, card.set, data, card.damage)
+    let (detail, mut main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, card.set, data, card.damage)
         .into_iter()
         .partition(|l| l.tone == Tone::Detail);
+    if let Some(trade) = card.trade {
+        // Antes do efeito, que é sempre o último e tem o texto embaixo.
+        let at = main.iter().position(|l| l.tone == Tone::Effect).unwrap_or(main.len());
+        main.splice(at..at, trade_lines(trade));
+    }
     let rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
     let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
     let tall = |n: usize| ((n + footer) as f32 * STEP + PAD).ceil();
@@ -628,6 +676,23 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
             return (whole, height);
         }
     }
+    // Com a troca de vida por escudo, a ficha cresce: antes de calar o efeito, saem um a um os
+    // status que só a comparada tem, e por último as linhas se juntam.
+    if card.trade.is_some() {
+        let kept = rows.iter().filter(|row| !spare.contains(&row.tone));
+        let mut whole: Vec<Line> = kept.chain(&detail).cloned().collect();
+        while let Some(at) = whole.iter().rposition(|l| l.tone == Tone::Stat && l.value == "–") {
+            whole.remove(at);
+            let height = tall(whole.len());
+            if height <= area.h {
+                return (whole, height);
+            }
+        }
+        let height = ((whole.len() + footer) as f32 * TIGHT + PAD).ceil();
+        if height <= area.h {
+            return (whole, height);
+        }
+    }
     for cut in 0..=spare.len() {
         let kept: Vec<Line> = rows
             .iter()
@@ -645,6 +710,11 @@ pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (
 /// Desenha a ficha de uma peça no alto de `area`. Devolve a altura usada.
 pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     let (rows, height) = layout(card, data, font, area);
+    let max = (area.w - 2.0 * SIDE) as u32;
+    let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
+    // Só uma ficha apertada sai mais baixa que as suas linhas no passo de sempre.
+    let loose = ((rows.len() + footer) as f32 * STEP + PAD).ceil();
+    let step = if height < loose { TIGHT } else { STEP };
     let grade = hud::rarity_color(card.gear.rarity);
     let set_color = card.gear.item.realm().map_or(FADED, realm_color);
     let (x, w) = (area.x + SIDE, area.w - 2.0 * SIDE);
@@ -671,6 +741,7 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
             Tone::Set => set_color,
             Tone::Rival | Tone::Detail => FADED,
             Tone::Stat => PAPER,
+            Tone::Trade => WARD,
         };
         if !row.text.is_empty() {
             naming::draw(font, data, &row.text, x, y, color);
@@ -690,13 +761,13 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
         if row.tone == badge && card.new {
             right(new_label, y, GOLD);
         }
-        y += STEP;
+        y += step;
     }
     draw_rectangle(x, y + 0.5, w, 0.5, EMPTY);
     for text in card.footer {
         y = font.wrap(text, w as u32).iter().fold(y, |y, part| {
             font.draw(part, x, y + 0.5, PAPER);
-            y + STEP
+            y + step
         });
     }
     if let Some(part) = card.progress {
@@ -751,6 +822,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
         gear: &gear,
         against: against.as_ref(),
         set: set_count(&world.player, &gear),
+        trade: Trade::of(&world.player, &gear, against.as_ref()),
         damage: world.player.bonus.damage,
         new: never_owned(&world.player, &gear),
         footer: match (can_scrap, area.x < VIEW_W / 2.0) {
@@ -1055,6 +1127,16 @@ pub(crate) mod tests {
         (mine, theirs)
     }
 
+    /// A troca como a ficha a mostraria, com números de três dígitos.
+    pub(crate) fn trade_of(gear: &Gear, against: Option<&Gear>) -> Option<Trade> {
+        let swap = |g: &Gear| g.ward_trade(2_000.0).unwrap_or_default();
+        let trades = gear.trades_life() || against.is_some_and(Gear::trades_life);
+        trades.then(|| Trade {
+            new: swap(gear),
+            old: against.map(swap),
+        })
+    }
+
     /// Todas as peças que a ficha pode receber, com os status mais largos.
     pub(crate) fn every_piece(data: &GameData) -> Vec<(Gear, Option<Gear>)> {
         use laminas_core::gear::Family;
@@ -1106,8 +1188,19 @@ pub(crate) mod tests {
                             let mut old = Gear::plain(1, Item::Wear(slot, Family::Forge), Rarity::Common);
                             old.affixes = old_aff.clone();
                             old.effect = old_eff;
-                            all.push((new.clone(), Some(old)));
-                            all.push((new, None));
+                            all.push((new.clone(), Some(old.clone())));
+                            all.push((new.clone(), None));
+                            // Armadura etérea, contra uma comum e contra outra etérea.
+                            if slot != Slot::Ring {
+                                let mut ether = new.clone();
+                                ether.ethereal = true;
+                                all.push((ether.clone(), Some(old.clone())));
+                                all.push((ether.clone(), None));
+                                let mut worn = old.clone();
+                                worn.ethereal = true;
+                                all.push((ether, Some(worn.clone())));
+                                all.push((new, Some(worn)));
+                            }
                         }
                     }
                 }
@@ -1168,6 +1261,7 @@ pub(crate) mod tests {
                     gear,
                     against: against.as_ref(),
                     set,
+                    trade: trade_of(gear, against.as_ref()),
                     damage: 0.0,
                     new: is_new,
                     footer: if area.x < 160.0 { &one } else { &two },
@@ -1214,6 +1308,7 @@ pub(crate) mod tests {
             gear: &gear,
             against: None,
             set: Some(3),
+            trade: None,
             damage: 0.0,
             new: false,
             footer: &footer,
@@ -1242,6 +1337,7 @@ pub(crate) mod tests {
             gear: &gear,
             against: None,
             set: None,
+            trade: None,
             damage: 0.0,
             new: false,
             footer: &footer,

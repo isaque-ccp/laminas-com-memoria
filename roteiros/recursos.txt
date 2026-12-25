@@ -1,0 +1,183 @@
+# Mana, frascos, escudo de energia e peças etéreas: a tela na luta, o gole, o chão, a ficha, a
+# mochila, a Forja, o escudo quebrando e voltando, o equipamento e a aba Skills.
+40
+menu confirma
+classe ronin
+menu confirma
+# A espada do ferreiro.
+lugar 30 34
+10
+1 usa
+menu confirma
+menu confirma
+menu confirma
+30
+skill 1 passo
+lugar 34 41
+60
+1 direita
+60
+foto 01-hud-nivel-1
+# Os frascos: o gole, os dois segundos depois dele, de costas, vazio e recusado.
+frasco vida
+16
+foto 02-bebendo-vida
+40
+foto 03-efeito-vida
+140
+1 baixo
+frasco mana
+16
+foto 04-bebendo-mana
+40
+foto 05-efeito-mana
+140
+1 cima
+frasco vida
+18
+foto 06-bebendo-de-costas
+140
+frasco vida
+60
+frasco vida
+20
+foto 07-frasco-vazio-recusado
+100
+# Sem mana.
+mana 0
+1 tecnica
+10
+foto 08-sem-mana
+90
+# As peças etéreas no chão. Com o espaço vazio, pegar não veste: o aviso diz onde a peça ficou.
+vai floresta
+lugar 164 59
+120
+eterea 1
+eterea 2
+eterea 3
+eterea 4
+eterea 5
+eterea 6
+eterea 7
+150
+foto 09-chao-etereas
+16 baixo
+30
+foto 10-chao-ficha
+1 usa
+30
+foto 11-espera-na-mochila
+200
+menu inventario
+foto 12-mochila-sem-vestir
+menu inventario
+menu baixo
+menu baixo
+menu baixo
+menu confirma
+foto 13-lista-da-bota
+menu volta
+menu mapa
+menu direita
+foto 14-forja
+menu volta
+menu volta
+30
+# Com as peças comuns vestidas, a ficha da etérea diz o que sai e o que entra.
+equipa
+10
+vai floresta
+lugar 164 59
+120
+eterea 4
+150
+16 baixo
+30
+foto 15-chao-contra-a-comum
+200
+# O escudo: cheio, ferido, quebrando, quebrado, começando a voltar, voltando e cheio de novo. O
+# comando veste o conjunto etéreo.
+vai vila
+lugar 34 41
+60
+espada 1
+1 direita
+escudo 100
+60
+foto 16-escudo-cheio
+ataque 14 0
+16
+foto 17-escudo-ferido
+espada 1
+escudo 8
+40
+ataque 14 0
+14
+foto 18-escudo-quebrando
+espada 1
+40
+foto 19-escudo-quebrado
+204
+foto 20-escudo-comeca-a-voltar
+90
+foto 21-escudo-voltando
+148
+foto 22-escudo-cheio-de-novo
+60
+# Com o conjunto etéreo vestido: mochila, equipamento, a comum contra ele e os totais.
+menu inventario
+foto 23-mochila
+menu inventario
+foto 24-equipamento
+menu confirma
+foto 25-lista-comum-contra-a-eterea
+menu volta
+menu filtro
+foto 26-conjuntos-e-totais
+menu volta
+menu volta
+menu volta
+30
+# Nível 30, com as marcas da arma, o veneno, a marca da classe e a barra do chefe.
+classe cavaleiro
+menu confirma
+viajante
+tudo
+tudo
+tudo
+tudo
+tudo
+tudo
+tudo
+tudo
+nivel 30
+espada 6
+skill 1 passo
+skill 2 tremor
+skill 3 pontos
+escudo 70
+mana 60
+guardas
+vai fortaleza
+lugar 17 13
+# Os avisos da entrada somem antes da foto.
+200
+veneno 60
+2
+foto 27-chefe-nivel-30
+veneno 0
+menu inventario
+menu inventario
+menu inventario
+foto 28-skills-com-custo
+menu volta
+# A Lâmina Rubra diz a mana e a vida que gasta.
+classe berserker
+menu confirma
+skill 1 lamina
+menu inventario
+menu inventario
+menu inventario
+foto 29-skills-lamina-rubra
+menu volta

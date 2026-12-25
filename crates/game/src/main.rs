@@ -15,6 +15,7 @@ mod dodges;
 mod farewell;
 mod font;
 mod forge;
+mod gauges;
 mod glow;
 mod ground;
 mod hud;
@@ -44,6 +45,8 @@ use laminas_core::workshop::Item;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
+use laminas_core::flask::FlaskKind;
+use laminas_core::input::Input;
 use laminas_core::lands::{Lands, Place, Realm};
 use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
 use laminas_core::map::{Map, TILE};
@@ -481,6 +484,54 @@ async fn play_script(
                 if let Some(session) = &mut app.session {
                     let player = &mut session.world.player;
                     player.mana = player.max_mana * percent as f32 / 100.0;
+                }
+            }
+            Cue::Flask(kind) => {
+                if let Some(session) = &mut app.session {
+                    let player = &mut session.world.player;
+                    match kind {
+                        FlaskKind::Life if player.hp >= player.max_hp => {
+                            player.hp = player.max_hp * 0.4;
+                        }
+                        FlaskKind::Mana if player.mana >= player.max_mana => {
+                            player.mana = player.max_mana * 0.2;
+                        }
+                        _ => {}
+                    }
+                }
+                let mut flasks = [false; 2];
+                flasks[kind.index()] = true;
+                let mut latch = Latch::default();
+                latch.read(Input { flasks, ..Input::default() });
+                app.tick(&mut latch);
+            }
+            Cue::Ward(percent) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    if world.player.max_ward <= 0.0 {
+                        use laminas_core::gear::{Family, Slot};
+                        for slot in [Slot::Helm, Slot::Glove, Slot::Belt, Slot::Boot] {
+                            let item = Item::Wear(slot, Family::Forge);
+                            let mut gear = world.roll_gear(item, Rarity::Epic);
+                            gear.ethereal = true;
+                            let id = gear.id;
+                            world.collect_gear(gear, &mut Vec::new());
+                            world.wear(id);
+                        }
+                    }
+                    world.player.ward = world.player.max_ward * percent as f32 / 100.0;
+                }
+            }
+            Cue::Ethereal(n) => {
+                if let Some(session) = &mut app.session {
+                    use laminas_core::gear::{Family, Slot};
+                    let world = &mut session.world;
+                    let slot = [Slot::Helm, Slot::Glove, Slot::Belt, Slot::Boot][n % 4];
+                    let item = Item::Wear(slot, Family::ALL[(n + 1) % 4]);
+                    let mut gear = world.roll_gear(item, Rarity::ALL[n]);
+                    gear.ethereal = true;
+                    let gap = laminas_core::math::vec2((n as f32 - 3.0) * 26.0, 34.0);
+                    world.let_fall(Prize::Gear(gear), world.player.pos + gap);
                 }
             }
             Cue::Level(lvl) => {

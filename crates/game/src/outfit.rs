@@ -15,6 +15,7 @@ use crate::app::App;
 use crate::art;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
+use crate::gauges::Trade;
 use crate::hud::{
     self, BREATH, DARK, EMPTY, FADED, GOLD, ORANGE, PANEL, PAPER, SKY, SLOT, rarity_color,
 };
@@ -64,7 +65,9 @@ const PAGE: usize = 6;
 /// Largura de uma casa da soma, e quantas cabem em cada uma das duas colunas.
 const CELL_W: f32 = 74.0;
 #[cfg(test)]
-const CELLS: usize = 6;
+const CELLS: usize = 7;
+/// As casas que aparecem embaixo do personagem.
+const MAIN_CELLS: usize = 8;
 /// O vão entre as duas colunas de espaços.
 const MIDDLE_W: u32 = 101;
 /// Largura dos textos corridos nos painéis.
@@ -156,7 +159,7 @@ fn removable(p: &Player, spot: Spot) -> bool {
 }
 
 /// O que está valendo de verdade: o vestido, os bônus dos chefes, a espada na mão e os limites.
-/// As seis primeiras casas aparecem sempre; as outras, só quando não são zero.
+/// As oito primeiras casas aparecem sempre; as outras, só quando não são zero.
 pub fn totals(p: &Player) -> Vec<Total> {
     let b = p.bonus;
     let percent = |v: f32| (v * 100.0).round();
@@ -170,6 +173,8 @@ pub fn totals(p: &Player) -> Vec<Total> {
     let off = percent(dodge.min(MAX_LIGHT));
     let mut all = vec![
         total("Vida", format!("{}", p.max_hp.round())),
+        total("Escudo", format!("{}", p.max_ward.round())),
+        total("Mana", format!("{}", p.max_mana.round())),
         total("Fôlego", format!("{}", p.max_stamina.round())),
         total(
             "Dano",
@@ -398,7 +403,7 @@ fn cursor_on(r: Rect) {
 }
 
 /// A moldura e o ícone de uma peça, na cor do grau.
-fn tile(sprites: &Sprites, r: Rect, gear: &Gear) {
+fn tile(sprites: &Sprites, r: Rect, gear: &Gear, clock: u32) {
     let c = rarity_color(gear.rarity);
     sprites.frame(SLOT, r, WHITE);
     draw_rectangle(
@@ -410,7 +415,7 @@ fn tile(sprites: &Sprites, r: Rect, gear: &Gear) {
     );
     outline(r, -0.5, 1.4, c);
     let middle = r.center();
-    hud::item_icon(sprites, (gear.item, gear.origin), (middle.x, middle.y), 1.0);
+    hud::gear_icon(sprites, gear, (middle.x, middle.y), 1.0, clock);
 }
 
 /// O desenho apagado de um lugar vazio.
@@ -520,7 +525,7 @@ fn figure(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
     for (n, spot) in SPOTS.into_iter().enumerate() {
         let r = slot_rect(n);
         match worn(p, spot) {
-            Some(gear) => tile(sprites, r, gear),
+            Some(gear) => tile(sprites, r, gear, app.clock),
             None => silhouette(sprites, r, spot),
         }
         if n == at {
@@ -564,11 +569,11 @@ fn summary(font: &Font, p: &Player) {
         let middle = 28.0 + n as f32 * 52.0;
         let have = p.set(realm);
         let color = if have >= 2 { realm_color(realm) } else { FADED };
-        font.centered(short_name(realm), middle, 116.0, color);
-        beads(middle - 12.0, 129.5, have, realm_color(realm));
+        font.centered(short_name(realm), middle, 113.0, color);
+        beads(middle - 12.0, 126.0, have, realm_color(realm));
     }
     let all = totals(p);
-    cells(font, &all[..6], 5.0, 134.0, 10.5);
+    cells(font, &all[..MAIN_CELLS], 5.0, 129.0, 9.0);
 }
 
 /// O que fica embaixo da ficha de um amuleto: o que ele é, de onde vem e a Fortuna da moeda.
@@ -603,6 +608,7 @@ fn piece_sheet(
         gear,
         against,
         set: set_count(p, gear),
+        trade: Trade::of(p, gear, against),
         damage: p.bonus.damage,
         new: false,
         footer,
@@ -660,7 +666,7 @@ fn list(app: &App, font: &Font, sprites: &Sprites, p: &Player, at: usize) {
         match *entry {
             Entry::Piece(id) => {
                 let Some(gear) = p.gear_by(id) else { continue };
-                tile(sprites, r, gear);
+                tile(sprites, r, gear, app.clock);
                 if used.is_some_and(|g| g.id == id) {
                     // Um visto marca a peça em uso.
                     draw_rectangle(r.right() - 9.0, r.y, 9.0, 8.0, DARK);
@@ -744,7 +750,7 @@ fn sets_view(app: &App, font: &Font, sprites: &Sprites, p: &Player) {
         }
         y += 8.0;
     }
-    cells(font, &totals(p), 164.0, 17.0, 10.5);
+    cells(font, &totals(p), 164.0, 16.0, 9.4);
     draw_rectangle(166.0, 82.0, 148.0, 1.0, EMPTY);
     font.draw("Bônus dos chefes", 166.0, 85.0, GOLD);
     if p.boons.is_empty() {
@@ -807,7 +813,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
 /// com um anel, e o amuleto fica de fora.
 pub fn sample(world: &mut World) {
     let mut add = |item: Item, rarity: Rarity| {
-        let gear = world.roll_gear(item, rarity);
+        let mut gear = world.roll_gear(item, rarity);
+        // A etérea não se veste sozinha, e o conjunto ficaria pela metade.
+        gear.ethereal = false;
         world.collect_gear(gear, &mut Vec::new());
     };
     // A primeira peça de um espaço vazio já vem vestida: a da Forja vai na frente.
@@ -1190,6 +1198,7 @@ mod tests {
             let card = Card {
                 gear,
                 against: Some(&old),
+                trade: crate::spoils::tests::trade_of(gear, Some(&old)),
                 damage: 0.0,
                 new: false,
                 set: gear.item.realm().filter(|_| gear.sword().is_none()).map(|_| 4),

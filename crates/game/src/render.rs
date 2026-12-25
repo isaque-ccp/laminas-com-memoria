@@ -32,6 +32,7 @@ use crate::class_fx;
 use crate::dodges;
 use crate::farewell::Farewell;
 use crate::font::Font;
+use crate::gauges;
 use crate::glow::{self, Glow};
 use crate::ground::Ground;
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
@@ -259,6 +260,7 @@ impl Canvas {
         if !class_fx::hidden(&world.player) {
             aura::around(&world.player, &self.sprites, clock);
             aura::sickness(&world.player, clock);
+            gauges::sip_glow(&world.player, clock);
             if world.player.alive() {
                 class_fx::equipment(&self.sprites, &world.player, hand(&world.player), clock);
             }
@@ -1320,12 +1322,22 @@ impl Canvas {
                 wraps::draw(player, (view, col, flip_x), vec2(x, y), back);
             }
         };
-        let sword = player.sword().filter(|_| !bare).zip(sword_angle(player));
+        // Bebendo, o frasco toma o lugar da espada.
+        let sipping = matches!(player.action, Action::Drink { .. });
+        let sword = player.sword().filter(|_| !bare && !sipping).zip(sword_angle(player));
+        gauges::ward_rim(player, &self.sprites, row + col, (x, y), look, session.clock);
         wraps(true);
         if let (Some((id, angle)), 2) = (sword, view) {
             self.sword(player, id, angle);
         }
+        // De costas, o frasco fica atrás do corpo, como a espada.
+        if view == 2 {
+            gauges::drinking(player, hand(player), &self.sprites);
+        }
         self.sprite(Sheet::Player, row + col, x, y, look);
+        if view != 2 {
+            gauges::drinking(player, hand(player), &self.sprites);
+        }
         if let (Some((id, angle)), 0 | 1) = (sword, view) {
             self.sword(player, id, angle);
         }
@@ -1726,6 +1738,8 @@ impl Canvas {
         let rise = (fx.age as f32 * 0.6).min(10.0);
         match fx.kind {
             FxKind::Class(flash) => flash.draw(&self.sprites, fx.pos, fx.age),
+            // O escudo acompanha quem o veste.
+            FxKind::Ward(ward) => gauges::ward_effect(ward, fx.age, player),
             FxKind::Spark => {
                 let half = Sheet::Hit.size() / 2.0;
                 let mut tint = fx.sword.map_or(WHITE, |id| melee_fx::color(player, id));

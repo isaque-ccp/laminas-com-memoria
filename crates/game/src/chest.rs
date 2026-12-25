@@ -16,6 +16,7 @@ use crate::app::App;
 use crate::audio::Sfx;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::Font;
+use crate::gauges::{self, Trade};
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER};
 use crate::screens::MenuAction;
 use crate::spoils::{self, Card};
@@ -271,6 +272,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
         draw_circle_lines(px, py, 10.0, 1.0, color);
         let piece = app.session.as_ref().and_then(|s| s.world.player.gear_by(reward.piece));
         let origin = piece.and_then(|g| g.origin);
+        if piece.is_some_and(|g| g.trades_life()) {
+            gauges::ether_glow(sprites, reward.item, (px, py), 1.0, app.clock);
+        }
         hud::item_icon(sprites, (reward.item, origin), (px, py), 1.0);
         if !ready {
             continue;
@@ -303,6 +307,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             gear: &gear,
             against: old.as_ref(),
             set: spoils::set_count(&world.player, &gear),
+            trade: Trade::of(&world.player, &gear, old.as_ref()),
             damage: world.player.bonus.damage,
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,
@@ -450,6 +455,7 @@ mod tests {
                 gear: &gear,
                 against: Some(&old),
                 set: None,
+                trade: None,
                 damage: 0.0,
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
@@ -472,6 +478,7 @@ mod tests {
                 gear: &gear,
                 against: old.as_ref(),
                 set,
+                trade: spoils::tests::trade_of(&gear, old.as_ref()),
                 damage: 0.0,
                 new: matches!(gear.item, Item::Amulet(_)),
                 footer: &["Fortuna!   Guardar (a primeira fica)"],

@@ -101,6 +101,8 @@ pub enum Sheet {
     Title,
     Portraits,
     Logo,
+    /// Os frascos de vida e de mana, com o nível pelos usos.
+    Flasks,
     /// Projéteis e efeitos das armas e skills novas.
     #[allow(dead_code)]
     Shots,
@@ -108,7 +110,7 @@ pub enum Sheet {
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 75] = [
+    const FILES: [(&str, u16, u16); 76] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -183,6 +185,7 @@ impl Sheet {
         ("title.png", 640, 360),
         ("portraits.png", 192, 112),
         ("logo.png", 480, 124),
+        ("flasks.png", 32, 32),
         ("shots.png", 64, 64),
     ];
 
@@ -197,9 +200,10 @@ impl Sheet {
         vec2(f32::from(w), f32::from(h)) / DENSITY
     }
 
-    /// As folhas de quem pode piscar em branco ao ser atingido.
+    /// As folhas com silhueta branca: quem pode piscar ao ser atingido, e as peças, que ganham
+    /// contorno.
     fn flashes(at: usize) -> bool {
-        at <= Sheet::Murasaki as usize
+        at <= Sheet::Murasaki as usize || at == Sheet::Loot as usize || at == Sheet::Wear as usize
     }
 }
 
@@ -267,8 +271,8 @@ impl Default for Look {
 /// As folhas prontas para desenhar.
 pub struct Sprites {
     normal: Vec<Texture2D>,
-    /// Silhuetas brancas das primeiras folhas, as dos personagens.
-    white: Vec<Texture2D>,
+    /// Silhuetas brancas das folhas que as usam, na mesma posição de `normal`.
+    white: Vec<Option<Texture2D>>,
 }
 
 impl Sprites {
@@ -286,13 +290,14 @@ impl Sprites {
         let white = images
             .iter()
             .enumerate()
-            .filter(|(at, _)| Sheet::flashes(*at))
-            .map(|(_, image)| {
-                let mut image = image.clone();
-                for pixel in image.get_image_data_mut() {
-                    *pixel = [255, 255, 255, pixel[3]];
-                }
-                upload(&image)
+            .map(|(at, image)| {
+                Sheet::flashes(at).then(|| {
+                    let mut image = image.clone();
+                    for pixel in image.get_image_data_mut() {
+                        *pixel = [255, 255, 255, pixel[3]];
+                    }
+                    upload(&image)
+                })
             })
             .collect();
         Sprites { normal, white }
@@ -300,7 +305,7 @@ impl Sprites {
 
     /// Desenha o quadro `frame`, contado por linhas, com o canto em (`x`, `y`) do mundo.
     pub fn draw(&self, sheet: Sheet, frame: u32, (x, y): (f32, f32), look: Look) {
-        let texture = match self.white.get(sheet as usize) {
+        let texture = match self.white.get(sheet as usize).and_then(Option::as_ref) {
             Some(white) if look.white => white,
             _ => &self.normal[sheet as usize],
         };

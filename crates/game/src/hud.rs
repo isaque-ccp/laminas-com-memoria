@@ -4,7 +4,7 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
-use laminas_core::gear::{Effect, Family, Slot};
+use laminas_core::gear::{Effect, Family, Gear, Slot};
 use laminas_core::ground::Focus;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
@@ -19,6 +19,7 @@ use macroquad::prelude::*;
 
 use crate::art;
 use crate::aura;
+use crate::gauges::{self, BARS};
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::Font;
 use crate::melee_fx;
@@ -42,7 +43,8 @@ pub const SLOT: u32 = 2;
 pub const SLOT_CHOSEN: u32 = 3;
 pub const STRIP: u32 = 4;
 const GEM_EMPTY: u32 = 5;
-const MANA: Color = Color::new(0.32, 0.52, 0.92, 1.0);
+/// O número de mana embaixo de cada skill.
+const COST: Color = Color::new(0.56, 0.78, 1.0, 1.0);
 
 /// Barra com contorno, brilho em cima e sombra embaixo.
 pub fn bar(x: f32, y: f32, w: f32, h: f32, filled: f32, color: Color) {
@@ -135,6 +137,15 @@ pub fn grade_name(item: Item, rarity: Rarity) -> &'static str {
     forms[form]
 }
 
+/// O mesmo, contando que a peça etérea tem outro nome, sempre no singular: luva épica.
+pub fn full_grade(item: Item, rarity: Rarity, ethereal: bool) -> &'static str {
+    match item {
+        Item::Wear(Slot::Helm | Slot::Belt, _) if ethereal => rarity_name(rarity),
+        Item::Wear(..) if ethereal => blade_rarity(rarity),
+        _ => grade_name(item, rarity),
+    }
+}
+
 /// O mesmo, para uma arma.
 pub fn blade_rarity(rarity: Rarity) -> &'static str {
     match rarity {
@@ -159,6 +170,10 @@ pub fn rarity_color(rarity: Rarity) -> Color {
         Rarity::Celestial => GOLD,
     }
 }
+
+/// Onde começam os espaços de skill, e o que vem depois deles.
+const SKILLS_X: f32 = 101.0;
+const AFTER_SKILLS: f32 = SKILLS_X + 61.0;
 
 /// Nível em que cada espaço de skill abre.
 pub const SLOT_LEVELS: [u32; 3] = [1, 6, 14];
@@ -221,9 +236,17 @@ pub fn item_icon(
     }
 }
 
+/// O ícone de uma peça que se tem, com o brilho de quem troca vida por escudo.
+pub fn gear_icon(sprites: &Sprites, gear: &Gear, at: (f32, f32), scale: f32, clock: u32) {
+    if gear.trades_life() {
+        gauges::ether_glow(sprites, gear.item, at, scale, clock);
+    }
+    item_icon(sprites, (gear.item, gear.origin), at, scale);
+}
+
 pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
     let player = &session.world.player;
-    vitals(&session.world, session.clock, font, sprites);
+    vitals(session, font, sprites);
     venom(player, session.clock, font);
     swords(session, font, sprites);
     soul(&session.world, session.clock, sprites);
@@ -315,10 +338,8 @@ fn shade(x: f32, y: f32, w: f32, h: f32) {
     draw_rectangle(x, y, w, h, Color { a: 0.6, ..DARK });
 }
 
-/// Onde começam as barras, ao lado do retrato.
-const BARS: f32 = 33.0;
-
-fn vitals(world: &World, clock: u32, font: &Font, sprites: &Sprites) {
+fn vitals(session: &Session, font: &Font, sprites: &Sprites) {
+    let (world, clock) = (&session.world, session.clock);
     let player = &world.player;
     // O retrato é o próprio boneco, da cintura para cima.
     sprites.frame(SLOT_CHOSEN, Rect::new(3.0, 3.0, 28.0, 28.0), WHITE);
@@ -333,35 +354,13 @@ fn vitals(world: &World, clock: u32, font: &Font, sprites: &Sprites) {
     let tint = if hurt { LIFE } else { WHITE };
     sprites.piece(Sheet::Player, source, Rect::new(6.0, 6.0, 22.0, 22.0), tint);
 
-    let life = (40.0 + player.max_hp * 0.45).min(130.0);
-    let part = player.hp / player.max_hp;
-    // Com pouca vida, a barra pulsa.
-    let alarm = part < 0.3 && (clock / 12).is_multiple_of(2);
-    let color = if alarm { ORANGE } else { LIFE };
-    bar(BARS, 4.0, life, 8.0, part, color);
-    if player.soul.owed > 0.0 {
-        // A vida que os próximos golpes leves devolvem. Pisca antes de se perder.
-        let drying = player.soul.drops_left() < 60 && (clock / 5).is_multiple_of(2);
-        let inside = life - 2.0;
-        let from = inside * part;
-        let wide = (inside * player.soul.owed / player.max_hp).min(inside - from);
-        let color = Color {
-            a: if drying { 0.35 } else { 1.0 },
-            ..aura::PINK
-        };
-        draw_rectangle(BARS + 1.0 + from, 5.0, wide, 6.0, color);
-    }
-    let breath = (player.max_stamina * 0.6).min(120.0);
-    bar(
-        BARS,
-        13.0,
-        breath,
-        5.0,
-        player.stamina / player.max_stamina,
-        BREATH,
-    );
+    let no_mana = session.skill_hint.as_ref().is_some_and(|(_, text, age)| {
+        text == crate::session::NO_MANA && *age < 24
+    });
+    gauges::bars(player, &session.pulses, clock, no_mana);
+    // A experiência fica embaixo do retrato, para as três barras terem a coluna.
     let xp = xp_for_next(player.level).map_or(1.0, |cost| player.xp as f32 / cost as f32);
-    bar(BARS, 19.0, 40.0, 3.0, xp, SKY);
+    bar(3.0, 31.5, 28.0, 3.0, xp, SKY);
 
     // Na linha de baixo: nível, bônus da classe e pontos para gastar.
     let mut x = BARS + 2.0;
@@ -426,23 +425,27 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             sword_icon(sprites, frame, x + 13.0, top + 13.0, 0.75);
         }
     }
-    // A mana sobe em pé, na altura dos espaços das espadas.
-    let left = (player.mana / player.max_mana.max(1.0)).clamp(0.0, 1.0);
-    let tall = (24.0 * left * 2.0).floor() / 2.0;
-    draw_rectangle(60.0, top, 8.0, 26.0, DARK);
-    draw_rectangle(61.0, top + 1.0, 6.0, 24.0, EMPTY);
-    draw_rectangle(61.0, top + 25.0 - tall, 6.0, tall, MANA);
-    // Os três espaços de skill ao lado da mana, sem subir além da faixa de baixo.
+    gauges::flasks(session, font, sprites, top);
+    // Os três espaços de skill depois dos frascos, sem subir além da faixa de baixo.
     let open = player.open_slots();
     for i in 0..3 {
-        let sx = 71.0 + i as f32 * 20.0;
+        let sx = SKILLS_X + i as f32 * 20.0;
         let box_rect = Rect::new(sx, top, 18.0, 18.0);
         let rejected = session
             .skill_hint
             .as_ref()
             .is_some_and(|(s, _, age)| *s == i && *age < 16);
-        let key_box = |alpha: f32| {
-            draw_rectangle(sx + 4.0, top + 18.0, 10.0, 9.5, Color { a: alpha, ..DARK });
+        // Embaixo de cada espaço: a tecla à esquerda e, à direita, o que a skill gasta.
+        let key_box = |alpha: f32, key: Color, cost: Option<(&str, Color)>| {
+            draw_rectangle(sx, top + 18.0, 18.0, 9.5, Color { a: alpha, ..DARK });
+            match cost {
+                None => font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, key),
+                Some((cost, color)) => {
+                    font.draw(SKILL_KEYS[i], sx + 1.0, top + 16.0, key);
+                    let right = sx + 17.0 - font.width(cost) as f32;
+                    font.draw(cost, right, top + 16.0, color);
+                }
+            }
         };
         if i >= open {
             draw_rectangle(sx + 1.0, top + 1.0, 16.0, 16.0, Color { a: 0.78, ..DARK });
@@ -455,8 +458,7 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             let level = format!("N{}", SLOT_LEVELS[i]);
             let level_color = Color::new(0.76, 0.78, 0.88, 1.0);
             font.centered(&level, sx + 9.0, top + 3.0, level_color);
-            key_box(0.55);
-            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.70, ..FADED });
+            key_box(0.55, Color { a: 0.70, ..FADED }, None);
         } else if let Some(skill) = player.loadout.slots[i] {
             let ready = player.can_cast(i, &session.world.data);
             let frame_style = if i == 0 && ready { SLOT_CHOSEN } else { SLOT };
@@ -479,8 +481,14 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
             } else {
                 FADED
             };
-            key_box(0.72);
-            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, key_color);
+            let cost = player.mana_cost(i, &session.world.data).unwrap_or_default();
+            // Zero é o Ki cheio pagando: o nome dele diz mais que o número.
+            let (cost, cost_color) = if cost == 0.0 {
+                ("Ki".to_string(), GOLD)
+            } else {
+                (format!("{}", cost.round()), if ready { COST } else { ORANGE })
+            };
+            key_box(0.82, key_color, Some((&cost, cost_color)));
         } else {
             draw_rectangle(sx + 1.0, top + 1.0, 16.0, 16.0, Color { a: 0.42, ..DARK });
             let frame_tint = if rejected {
@@ -489,15 +497,15 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
                 Color::new(1.0, 1.0, 1.0, 0.40)
             };
             sprites.frame(SLOT, box_rect, frame_tint);
-            key_box(0.55);
-            font.centered(SKILL_KEYS[i], sx + 9.0, top + 16.0, Color { a: 0.82, ..FADED });
+            let faded = Color { a: 0.82, ..FADED };
+            key_box(0.55, faded, Some(("--", faded)));
         }
     }
     relic_mark(player, top);
     if let Some((_, text, age)) = &session.skill_hint {
         let left = crate::session::SKILL_HINT_LIFE.saturating_sub(*age);
         let alpha = (left as f32 / 20.0).min(1.0);
-        let hx = 133.0;
+        let hx = AFTER_SKILLS;
         let w = font.width(text) as f32 + 6.0;
         draw_rectangle(hx - 2.0, top + 15.0, w, 11.0, Color { a: 0.76 * alpha, ..DARK });
         font.draw(text, hx + 1.0, top + 13.5, Color { a: alpha, ..PAPER });
@@ -513,8 +521,8 @@ fn relic_mark(player: &Player, top: f32) {
         Some(Effect::Bastion) => GOLD,
         _ => return,
     };
-    shade(133.0, top + 2.0, 8.0, 8.0);
-    draw_rectangle(134.5, top + 3.5, 5.0, 5.0, color);
+    shade(AFTER_SKILLS, top + 2.0, 8.0, 8.0);
+    draw_rectangle(AFTER_SKILLS + 1.5, top + 3.5, 5.0, 5.0, color);
 }
 
 /// O que a espada na mão guarda, acima dos espaços das espadas.

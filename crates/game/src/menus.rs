@@ -17,9 +17,10 @@ use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::font::{Font, LINE};
 use crate::forge;
+use crate::gauges::{self, Trade};
 use crate::hud::{
     BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT,
-    SLOT_CHOSEN, bar, blade_rarity, grade_name, item_icon, rarity_color, skill_icon, sword_icon,
+    SLOT_CHOSEN, bar, blade_rarity, full_grade, item_icon, rarity_color, skill_icon, sword_icon,
 };
 use crate::moves;
 use crate::naming::{self, piece_name};
@@ -377,15 +378,15 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         "{}  Nv {}  {xp}  Vida {}/{}",
         app.data.class(player.class).name,
         player.level,
-        player.hp.ceil(),
-        player.max_hp
+        player.hp.ceil().min(player.max_hp.round()),
+        player.max_hp.round()
     );
     let status = if font.width(&status) > 182 {
         format!(
             "Nv {}  {xp}  Vida {}/{}",
             player.level,
-            player.hp.ceil(),
-            player.max_hp
+            player.hp.ceil().min(player.max_hp.round()),
+            player.max_hp.round()
         )
     } else {
         status
@@ -516,6 +517,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
             gear,
             against: None,
             set: None,
+            trade: None,
             damage: player.bonus.damage,
             new: false,
             footer: &lines,
@@ -840,6 +842,9 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         draw_rectangle_lines(x+0.5,y+0.5,22.0,22.0,1.3,Color{a:0.8,..tint});
         draw_rectangle(x+4.0,y+21.0,15.0,1.5,c);
         let origin=p.gear_by(piece).and_then(|g|g.origin);
+        if p.gear_by(piece).is_some_and(|g|g.trades_life()) {
+            gauges::ether_glow(sprites,item,(x+11.0,y+11.0),0.95,app.clock);
+        }
         item_icon(sprites,(item,origin),(x+11.0,y+11.0),0.95);
         if p.protected(piece) {
             let lock=if p.favorite(piece){GOLD}else{PAPER};
@@ -864,7 +869,8 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let against=rival(p,gear).filter(|r|r.id!=gear.id);
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
-        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),damage:p.bonus.damage,new:false,footer:&lines,progress:None};
+        let trade=Trade::of(p,gear,against.as_ref());
+        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.damage,new:false,footer:&lines,progress:None};
         sheet(&card,&app.data,font,SHEET);
     }else{
         panel(sprites,175.0,17.0,142.0,127.0);
@@ -879,6 +885,9 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         panel(sprites,32.0,top,111.0,height);
         if let Some((item,rarity))=look(p,open.piece) {
             let origin=p.gear_by(open.piece).and_then(|g|g.origin);
+            if p.gear_by(open.piece).is_some_and(|g|g.trades_life()) {
+                gauges::ether_glow(sprites,item,(87.0,top+10.0),1.13,app.clock);
+            }
             item_icon(sprites,(item,origin),(87.0,top+10.0),1.13);
             draw_rectangle(72.0,top+18.0,30.0,1.0,rarity_color(rarity));
         }
@@ -945,7 +954,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
     match selected {
         Some(id) if let Some(gear) = p.gear_by(id) => {
             if let Some((r, cost)) = next {
-                let grade = grade_name(gear.item, r);
+                let grade = full_grade(gear.item, r, gear.ethereal);
                 upgrade = format!("{grade} por {cost}");
             }
             if gear.sword().is_some() {
@@ -959,6 +968,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
                 gear,
                 against: None,
                 set: crate::spoils::set_count(p, gear),
+                trade: Trade::of(p, gear, None),
                 damage: p.bonus.damage,
                 new: false,
                 footer: &lines,
@@ -1249,6 +1259,7 @@ mod tests {
                     gear: &gear,
                     against: None,
                     set: None,
+                    trade: None,
                     damage: 0.0,
                     new: false,
                     footer: &lines,

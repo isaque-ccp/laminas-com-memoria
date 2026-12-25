@@ -6,7 +6,7 @@ use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
 use laminas_core::gear::AffixKind;
 use laminas_core::loadout::LESSON_COST;
 use laminas_core::modifier::{ModId, ModKind};
-use laminas_core::skill::{SkillDef, SkillId, Tag};
+use laminas_core::skill::{LAMINA_RUBRA_COST, SkillDef, SkillId, Tag};
 use laminas_core::world::World;
 use macroquad::prelude::*;
 
@@ -15,6 +15,7 @@ use crate::audio::Sfx;
 use crate::camera::{VIEW_H, VIEW_W};
 use crate::emblem;
 use crate::font::Font;
+use crate::gauges::MANA;
 use crate::hud::{
     BREATH, DARK, EMPTY, FADED, GOLD, ORANGE, PANEL, PANEL_CHOSEN, PAPER, SKY, SLOT, SLOT_CHOSEN,
     mod_icon, skill_icon,
@@ -275,6 +276,16 @@ impl<'a> Writer<'a> {
     }
 }
 
+/// O que um uso gasta.
+fn cost_text(def: &SkillDef) -> String {
+    let mana = format!("Custo: {} de mana", def.cost.round());
+    if def.id == SkillId::LaminaRubra {
+        format!("{mana} e {}% da vida", (LAMINA_RUBRA_COST * 100.0).round())
+    } else {
+        mana
+    }
+}
+
 /// A ficha de uma skill: o que é, quanto tira, o que está encaixado e, se falta, onde achar.
 fn skill_lines(
     font: &Font,
@@ -292,6 +303,7 @@ fn skill_lines(
     w.gap(2.0);
     w.put(&def.text, PAPER);
     w.gap(2.0);
+    w.put(&cost_text(def), MANA);
     match hurt {
         Some(n) => w.put(&format!("Dano base {n} {}", per_hit(skill)), GOLD),
         None => w.put("Sem arma na mão: fale com o ferreiro", FADED),
@@ -1637,6 +1649,13 @@ mod tests {
                 "sem arma não há conta"
             );
             assert!(w.choose_starter(sword));
+            // A arma sorteada pode trazer chance de crítico, que dobraria o golpe de vez em quando.
+            let item = laminas_core::workshop::Item::Weapon(sword);
+            let mut plain = w.roll_gear(item, laminas_core::loot::Rarity::Common);
+            plain.affixes.clear();
+            let id = plain.id;
+            w.collect_gear(plain, &mut Vec::new());
+            assert!(w.player.equip_gear(0, id));
             w.player.loadout.fits = Default::default();
             w.player.loadout.taught.push(SkillId::Roda);
             assert!(w.player.put_skill(0, Some(SkillId::Roda)));

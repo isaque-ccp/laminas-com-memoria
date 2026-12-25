@@ -318,6 +318,9 @@ impl App {
             self.sounds.extend(sound);
             // As peças já são do jogador: sair só aplica as escolhas, e Esc guarda tudo.
             if matches!(action, MenuAction::Confirm | MenuAction::Back) {
+                for reward in &t.rewards {
+                    session.tell_waiting(reward.piece);
+                }
                 self.save();
                 self.go(Screen::Playing);
             }
@@ -948,6 +951,30 @@ mod tests {
         app.act(MenuAction::Confirm);
         let player = &app.session.as_ref().unwrap().world.player;
         (player.gear().len(), player.workshop.fragments)
+    }
+
+    #[test]
+    fn leaving_the_chest_says_which_ethereal_piece_waits_in_the_bag() {
+        use laminas_core::gear::{Family, Slot};
+        use laminas_core::workshop::Item;
+        let dir = folder("bau-etereo");
+        let (mut app, mut treasure) = at_the_chest(&dir);
+        let world = &mut app.session.as_mut().unwrap().world;
+        // A luva do baú é sorteada: aqui ela é trocada por uma etérea, com o espaço vazio.
+        let item = Item::Wear(Slot::Glove, Family::Forge);
+        let mut glove = world.roll_gear(item, laminas_core::loot::Rarity::Mythic);
+        glove.ethereal = true;
+        let id = glove.id;
+        world.collect_gear(glove, &mut Vec::new());
+        let reward = treasure.rewards.iter_mut().find(|r| r.item == item).unwrap();
+        reward.piece = id;
+        app.go(Screen::Chest(treasure, app.clock));
+        wait(&mut app);
+        app.act(MenuAction::Back);
+        let session = app.session.as_ref().unwrap();
+        assert!(session.world.player.worn(Slot::Glove).is_none());
+        let told = |text: &str| session.toasts.iter().any(|(t, _)| t == text);
+        assert!(told("Luva etérea da Forja espera na mochila"), "{:?}", session.toasts);
     }
 
     #[test]

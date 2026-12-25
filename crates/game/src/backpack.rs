@@ -590,7 +590,7 @@ mod tests {
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
             other.affixes=AffixKind::SWORD[3..].iter().map(|&k|affix(k)).collect();
-            let card=Card{gear:&gear,against:Some(&other),set:None,damage: 0.0, new:false,footer:&footer,progress:None};
+            let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,damage: 0.0, new:false,footer:&footer,progress:None};
             let (rows,height)=layout(&card,&data,&font,SHEET);
             assert!(height<=SHEET.h,"{effect:?}: {height}");
             for row in &rows {assert!(row_width(&font,row)<=max,"{}",row.text);}
@@ -599,7 +599,8 @@ mod tests {
         for (gear,against) in crate::spoils::tests::every_piece(&data) {
             if gear.sword().is_some() {continue;}
             let set=gear.item.realm().map(|_|3);
-            let card=Card{gear:&gear,against:against.as_ref(),set,damage: 0.0, new:false,footer:&footer,progress:None};
+            let trade=crate::spoils::tests::trade_of(&gear,against.as_ref());
+            let card=Card{gear:&gear,against:against.as_ref(),set,trade,damage: 0.0, new:false,footer:&footer,progress:None};
             let (rows,height)=layout(&card,&data,&font,SHEET);
             assert!(height<=SHEET.h,"{gear:?} vs {against:?}: {height}");
             for row in &rows {

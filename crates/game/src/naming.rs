@@ -1,6 +1,7 @@
 //! O nome das armas do viajante, que dizem em que reino a peça nasceu.
 
 use laminas_core::data::{GameData, SwordId};
+use laminas_core::gear::{Gear, Slot};
 use laminas_core::lands::Realm;
 use laminas_core::workshop::Item;
 use macroquad::prelude::Color;
@@ -25,6 +26,24 @@ pub fn piece_name(item: Item, origin: Option<Realm>, data: &GameData) -> String 
         (Item::Weapon(id), Some(realm)) if id.traveler() => format!("{name}{}", suffix(realm)),
         _ => name.to_string(),
     }
+}
+
+/// O nome de uma peça, contando a etérea, que troca o nome dela pelo do espaço e diz de onde veio:
+/// "Luva etérea do Jardim".
+pub fn full_name(item: Item, origin: Option<Realm>, ethereal: bool, data: &GameData) -> String {
+    let base = match item {
+        Item::Wear(Slot::Helm, _) if ethereal => "Capacete etéreo",
+        Item::Wear(Slot::Glove, _) if ethereal => "Luva etérea",
+        Item::Wear(Slot::Belt, _) if ethereal => "Cinto etéreo",
+        Item::Wear(Slot::Boot, _) if ethereal => "Bota etérea",
+        _ => return piece_name(item, origin, data),
+    };
+    format!("{base}{}", item.realm().map_or(" do Andarilho", suffix))
+}
+
+/// O nome de uma peça que se tem.
+pub fn gear_name(gear: &Gear, data: &GameData) -> String {
+    full_name(gear.item, gear.origin, gear.ethereal, data)
 }
 
 /// Onde, em um texto qualquer, está o reino de uma arma do viajante.
@@ -83,6 +102,29 @@ mod tests {
         assert_eq!(name(Some(Realm::Forge)), "Fim de Tarde da Forja");
         assert_eq!(name(Some(Realm::Blood)), "Fim de Tarde do Jardim");
         assert_eq!(name(Some(Realm::Venom)), "Fim de Tarde do Pântano");
+    }
+
+    #[test]
+    fn an_ethereal_piece_is_named_by_its_slot_and_agrees_in_gender() {
+        use crate::hud::full_grade;
+        use laminas_core::gear::Family;
+        use laminas_core::loot::Rarity;
+        let data = crate::load_data(&crate::root()).unwrap();
+        let cases = [
+            (Slot::Helm, Family::Forge, "Capacete etéreo da Forja", "raro"),
+            (Slot::Glove, Family::Blood, "Luva etérea do Jardim", "rara"),
+            (Slot::Belt, Family::Venom, "Cinto etéreo do Pântano", "raro"),
+            (Slot::Boot, Family::Wanderer, "Bota etérea do Andarilho", "rara"),
+        ];
+        for (slot, family, name, grade) in cases {
+            let item = Item::Wear(slot, family);
+            assert_eq!(full_name(item, None, true, &data), name);
+            assert_eq!(full_grade(item, Rarity::Rare, true), grade);
+            assert_eq!(full_name(item, None, false, &data), piece_name(item, None, &data));
+        }
+        // A que não é etérea segue com o plural de sempre.
+        let gloves = Item::Wear(Slot::Glove, Family::Blood);
+        assert_eq!(full_grade(gloves, Rarity::Rare, false), "raras");
     }
 
     #[test]

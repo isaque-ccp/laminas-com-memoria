@@ -65,11 +65,17 @@ pub enum Sfx {
     SwingTwin,
     SwingPole,
     SwingFist,
+    /// O escudo quebrando, voltando e cheio, e o gole de cada frasco: também feitos de dois sons.
+    WardBreak,
+    WardRise,
+    WardFull,
+    SipLife,
+    SipMana,
 }
 
 impl Sfx {
     /// Os arquivos, na ordem de `Sfx`.
-    const FILES: [&str; 47] = [
+    const FILES: [&str; 52] = [
         "swing.wav",
         "hit.wav",
         "block.wav",
@@ -117,6 +123,11 @@ impl Sfx {
         "swing_needle.wav",
         "swing_shaft.wav",
         "dodge.wav",
+        "shatter.wav",
+        "charge.wav",
+        "ready.wav",
+        "venom.wav",
+        "venom.wav",
     ];
 
     /// Os sons que tocam juntos, cada um com a sua parte do volume.
@@ -125,6 +136,13 @@ impl Sfx {
             Sfx::SwingTwin => vec![(Sfx::SwingNeedle, 1.0), (Sfx::SwingSting, 0.7)],
             Sfx::SwingPole => vec![(Sfx::SwingShaft, 1.0), (Sfx::Swing, 0.8)],
             Sfx::SwingFist => vec![(Sfx::Dodge, 0.8), (Sfx::SwingPoker, 0.5)],
+            // Pedra partindo com um sino que fica; um degrau subindo; dois sinos; e as bolhas do
+            // gole com o que ele devolve.
+            Sfx::WardBreak => vec![(Sfx::Shatter, 1.0), (Sfx::SwingMoon, 1.0)],
+            Sfx::WardRise => vec![(Sfx::Charge, 0.45), (Sfx::SwingMoon, 0.5)],
+            Sfx::WardFull => vec![(Sfx::Ready, 0.55), (Sfx::Perfect, 0.45)],
+            Sfx::SipLife => vec![(Sfx::Venom, 0.55), (Sfx::Rise, 0.4)],
+            Sfx::SipMana => vec![(Sfx::Venom, 0.55), (Sfx::SwingMoon, 0.75)],
             one => vec![(one, 1.0)],
         }
     }
@@ -281,11 +299,14 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Crushed { .. } => Sfx::Finish,
         Event::Poisoned | Event::VenomBurst { .. } | Event::Spores { .. } => Sfx::Venom,
         Event::LotusCut { .. } => Sfx::Ready,
-        Event::FlaskDrank(FlaskKind::Life) => Sfx::Rise,
-        Event::FlaskDrank(FlaskKind::Mana) => Sfx::DropRare,
+        Event::FlaskDrank(FlaskKind::Life) => Sfx::SipLife,
+        Event::FlaskDrank(FlaskKind::Mana) => Sfx::SipMana,
         Event::DrinkBroken(_) => Sfx::Shatter,
         Event::FlaskFilled(_) => Sfx::Ready,
         Event::FlaskRefused(_) => Sfx::Block,
+        Event::WardBroken => Sfx::WardBreak,
+        Event::WardRising => Sfx::WardRise,
+        Event::WardFull => Sfx::WardFull,
         _ => return None,
     })
 }
@@ -385,6 +406,18 @@ mod tests {
             assert!(sound_for(&Event::DrinkBroken(kind), None).is_some());
             assert!(sound_for(&Event::FlaskFilled(kind), None).is_some());
             assert!(sound_for(&Event::FlaskRefused(kind), None).is_some());
+        }
+    }
+
+    #[test]
+    fn the_shield_breaking_rising_and_filling_sound_apart() {
+        let ward = [Event::WardBroken, Event::WardRising, Event::WardFull];
+        let sounds = ward.map(|event| sound_for(&event, None).expect("o escudo tem som"));
+        assert_eq!(sounds, [Sfx::WardBreak, Sfx::WardRise, Sfx::WardFull]);
+        for voice in sounds.into_iter().chain([Sfx::SipLife, Sfx::SipMana]) {
+            let layers = voice.layers();
+            assert_eq!(layers.len(), 2, "{voice:?}");
+            assert!(layers.iter().all(|(sfx, gain)| sfx.layers().len() == 1 && *gain > 0.0));
         }
     }
 
