@@ -22,7 +22,7 @@ Você escolhe uma ao começar. Toda classe usa toda arma e pode aprender toda sk
 | Assassino | 90 | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
 | Arqueiro | 95 | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
 | Mago | 85 | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
-| Monge | 105 | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar carga. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
+| Monge | 105 | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
 
 A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos dois baús da Floresta. O estado da regra aparece ao lado do nível, na tela do jogo.
 
@@ -58,6 +58,7 @@ Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra
 | Skill 1 | L | RB |
 | Skill 2 | U | Segurar LT + X |
 | Skill 3 | O | Segurar LT + Y |
+| Beber: vida / mana | 1 / 2 | Segurar LT + A / LT + B |
 | Esquiva | Espaço | A |
 | Defesa | Shift | LB |
 | Trocar arma | Q | RT |
@@ -90,7 +91,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Bastão | Vara: salta longe | Giro: segura vários |
 | Punhos | Joelhada: avança | Sequência: quatro socos |
 
-- Seis acertos com a arma enchem uma carga de skill, até três. A carga guarda a força da arma que a encheu.
+- As skills gastam **mana**, que volta sozinha e mais rápido quando a arma acerta. Vida, mana, frascos e escudo têm a sua própria seção, mais abaixo.
 - Cada espada guarda algo durante a luta, mostrado acima dos espaços das espadas:
 
 | Espada | O que guarda | Skill que ensina |
@@ -248,11 +249,39 @@ Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jog
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
 
+## Vida, mana, frascos e escudo
+
+| Barra | O que faz | Como volta |
+|---|---|---|
+| Vida, vermelha | Acabou, você cai | Frasco, gotas, vida roubada, descansar, subir de nível |
+| Escudo, azul-claro | Apanha antes da vida. Só aparece com peças etéreas | Sozinho, depois de 6 segundos sem levar golpe |
+| Fôlego, verde | Esquiva, pesado e bloqueio | Sozinho, rápido |
+| Mana, azul | Skills | A cada ataque da arma que acerta. Sozinha, devagar na luta e depressa fora dela |
+
+A reserva de mana é da classe, e não cresce com o nível: Mago 130, Monge 115, Ronin, Assassino e Arqueiro 100, Cavaleiro e Berserker 90. Depois de 4 segundos sem inimigo acordado por perto, ela enche em uns 12 segundos.
+
+**Frascos.** Você tem um de vida (**1**) e um de mana (**2**), com três usos cada. O de vida cura 35% da vida e o de mana devolve metade da mana, em 2 segundos.
+
+- Beber leva meio segundo, andando devagar, e não dá para esquivar no meio. Um golpe interrompe: você perde o gole, mas não o uso.
+- **Derrotar inimigos os recarrega:** quatro comuns devolvem um uso aos dois; um elite, guarda de castelo ou campeão devolve um sozinho. Na luta contra um chefe, nada recarrega.
+- Descansar e acordar enchem os dois.
+
+**Escudo de energia.** Uma em cada três peças de armadura cai **etérea**: além do poder e dos status dela, troca 15% da sua vida máxima por escudo, e o escudo rende mais do que a vida que saiu.
+
+| Grau | Comum | Incomum | Rara | Épica | Lendária | Mítica | Celestial |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Escudo pela vida que sai | 110% | 115% | 120% | 127% | 135% | 145% | 155% |
+
+- Nenhuma cura enche o escudo, e **o veneno passa por ele** e tira vida direto.
+- Pagar com vida (Lâmina Rubra, Sangria, Última Gota) conta sobre vida e escudo somados. Quando a vida chega a 1, o resto sai do escudo.
+- Uma peça etérea brilha em azul e nunca se veste sozinha: ela espera na mochila. A ficha diz quanto de vida sai e quanto de escudo entra.
+- O amuleto mítico ou celestial com **Corpo Etéreo** deixa você com 1 de vida, troca todo o resto por escudo e o livra do veneno.
+
 ## Skills e modificadores
 
 Aperte **Tab três vezes** para abrir a aba Skills. Ela mostra os três espaços, todas as skills e os modificadores, inclusive os que faltam e como conseguir cada um. Dá para ver em qualquer lugar; **trocar, só** na vila, perto de uma fogueira acesa ou na porta de um chefe.
 
-Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O segundo espaço abre no nível 6 e o terceiro, no 14. Todas gastam as mesmas cargas.
+Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O segundo espaço abre no nível 6 e o terceiro, no 14. Todas gastam da mesma mana, cada uma com o seu custo, que aparece no botão dela e na aba Skills. A força vem do dano por segundo da arma que está na mão, então uma skill rende parecido com adaga, punho ou montante do mesmo degrau.
 
 | Skill | De quem é | O que faz |
 |---|---|---|
@@ -330,6 +359,7 @@ Anéis e amuletos míticos e celestiais trazem um efeito:
 | Anel | Fôlego de Aço | Aparar ou bloquear devolve 20 de fôlego, no máximo uma vez a cada 3 segundos |
 | Amuleto | Segunda Chance | Um golpe que derrubaria deixa você com 1 de vida, uma vez por descanso |
 | Amuleto | Passo Vivo | A esquiva perfeita cura 3% da vida máxima, no máximo uma vez a cada 3 segundos |
+| Amuleto | Corpo Etéreo | A vida vira 1, e toda ela, escudo a 130%. O veneno não faz nada |
 | Amuleto | Casca Grossa | Depois de levar um golpe, o próximo em até 3 segundos tira 30% menos |
 
 ### Conjuntos
@@ -422,4 +452,4 @@ cargo run -p arte
 cargo run --release -- --captura capturas --roteiro roteiros/telas.txt
 ```
 
-`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, e `roteiros/classes.txt`, pelas quatro classes novas.
+`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, `roteiros/classes.txt`, pelas quatro classes novas, e `roteiros/recursos.txt`, pela mana, pelos frascos e pelo escudo.
