@@ -87,7 +87,7 @@
          tiers: ((3, 3), (4, 5), (6, 8), (9, 11), (12, 15)), spots: [Weapon, Slot(Glove), Slot(Ring)]),
         (kind: Linger, name: "Duração dos efeitos", text: "Fogo, veneno e sangue duram mais",
          tiers: ((4, 6), (7, 10), (11, 15), (16, 21), (22, 28)), spots: [Weapon, Slot(Ring), Slot(Amulet)]),
-        (kind: Area, name: "Área das skills", text: "As skills alcançam mais longe",
+        (kind: Area, name: "Área das skills", text: "Skills de perto e de área alcançam mais",
          tiers: ((2, 3), (4, 5), (6, 8), (9, 11), (12, 15)), spots: [Weapon, Slot(Helm), Slot(Amulet)]),
         (kind: ManaHit, name: "Mana por acerto", text: "Cada acerto devolve mais mana",
          tiers: ((4, 6), (7, 10), (11, 15), (16, 21), (22, 28)), spots: [Weapon, Slot(Glove), Slot(Ring)]),

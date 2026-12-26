@@ -2,6 +2,7 @@
 //! atirada, o ritmo do bastão, o calor e o soco carregado dos punhos, a troca e o golpe final de cada
 //! uma. Segue a família da arma, e não a espada.
 
+use crate::ailment::Theme;
 use crate::branch::Branch;
 use crate::combat::{Push, Shape};
 use crate::data::{SwordDef, SwordKind};
@@ -334,7 +335,7 @@ impl World {
     ) -> bool {
         let sword = self.data.sword(wave.blow.sword);
         let light_s = sword.light_s;
-        let realm = self.player.realm_of(wave.blow.sword);
+        let realm = wave.blow.ail.realm;
         let blow = wave.blow.sharpened(&self.player).braced(&self.player);
         let enemy = &mut self.enemies[n];
         wave.hit.push(enemy.id);
@@ -342,11 +343,9 @@ impl World {
         let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events) else {
             return false;
         };
-        brand((realm, blow.sword), enemy, &blow, light_s);
-        let venom = self.player.bonus.venom;
-        if venom && !enemy.bleeding() {
-            let pulse = blow.offshoot(crate::finish::BLEED_POWER * 0.8, 0.0, 0.0, blow.dir);
-            enemy.poison(pulse.amount(), blow.sword);
+        brand(enemy, &blow);
+        if blow.ail.venom_set && !enemy.bleeding() {
+            enemy.poison(blow.pulse(crate::finish::BLEED_POWER * 0.8, Theme::Venom));
         }
         let hit = (enemy.id, amount);
         if realm == Some(crate::lands::Realm::Blood) {

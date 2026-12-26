@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::ailment::Theme;
 use crate::combat::{PostureHit, Shape};
 use crate::data::{ClassId, SwordDef, SwordId};
 use crate::math::ticks;
@@ -152,6 +153,16 @@ impl SkillId {
         SkillId::PalmaDeVento,
         SkillId::CemPunhos,
     ];
+
+    /// O status de tipo que aumenta o dano direto dela.
+    pub fn theme(self) -> Option<Theme> {
+        match self {
+            Self::BolaDeFogo => Some(Theme::Fire),
+            Self::SerpenteViva => Some(Theme::Venom),
+            Self::LaminaRubra | Self::MareRubra => Some(Theme::Blood),
+            _ => None,
+        }
+    }
 
     pub fn of_class(class: ClassId) -> [SkillId; 2] {
         match class {

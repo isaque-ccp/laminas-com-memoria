@@ -1,6 +1,7 @@
 //! Regras do jogo, sem tela, relógio ou arquivos.
 
 mod aim;
+pub mod ailment;
 mod akane;
 mod area;
 pub mod blades;

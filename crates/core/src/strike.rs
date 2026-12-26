@@ -1,16 +1,45 @@
 //! Golpes aplicados nos inimigos e recebidos pelo jogador.
 
+use std::sync::Arc;
+
+use crate::ailment::{Ailing, Theme, afflict};
 use crate::combat::{DamageInput, PostureHit, Push, damage};
 use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId};
 use crate::enemy::{Enemy, Touch};
 use crate::field::Wave;
 use crate::gear::AffixKind;
+use crate::loot::Bonus;
 use crate::math::Vec2;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
 use crate::rules::{Landing, Strike};
 use crate::lands::Realm;
 use crate::trick::{Shot, ShotKind};
 use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Echo, Event};
+
+/// O que um golpe leva do momento em que começou: o vestido, a arma na mão e os status dela. Trocar de
+/// peça, ou mudá-la, não mexe no que já saiu.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Outfit {
+    /// A soma já com os status da arma.
+    pub bonus: Bonus,
+    /// Quanto o reino e o grau da peça multiplicam a arma.
+    birth: f32,
+    strength: f32,
+    pub realm: Option<Realm>,
+}
+
+impl Player {
+    pub(crate) fn outfit_for(&self, sword: SwordId) -> Arc<Outfit> {
+        let mut bonus = self.bonus;
+        bonus.sheet = self.with_weapon(bonus.sheet, Some(sword));
+        Arc::new(Outfit {
+            bonus,
+            birth: self.birth_of(sword),
+            strength: self.edge(sword),
+            realm: self.realm_of(sword),
+        })
+    }
+}
 
 /// O crescente do duelista, devolvido.
 const RETURN_POWER: f32 = 2.4;
@@ -39,12 +68,23 @@ pub(crate) struct Blow {
     pub boost: f32,
     /// Se o alvo estava de costas ou no aviso quando o golpe encostou.
     pub exposed: bool,
+    /// Quanto o status de tipo multiplica o dano direto de uma skill. Os golpes que nascem deste não
+    /// o levam.
+    pub tinge: f32,
+    /// O que ele leva para os efeitos que deixar.
+    pub ail: Ailing,
 }
 
 impl Blow {
     /// O dano em quem está com a postura inteira.
     pub fn amount(&self) -> i32 {
-        damage(&self.damage)
+        self.dealt(self.damage)
+    }
+
+    /// O dano direto, com o tipo da skill.
+    pub fn dealt(&self, mut hit: DamageInput) -> i32 {
+        hit.class_mult *= self.tinge;
+        damage(&hit)
     }
 
     /// Mais forte enquanto dura o fio de uma esquiva perfeita.
@@ -83,7 +123,8 @@ impl Blow {
                 crit: false,
                 ..self.damage
             },
-            posture: PostureHit::Points(posture),
+            posture: PostureHit::Points(posture * (1.0 + self.ail.weight)),
+            tinge: 1.0,
             heavy: false,
             light: false,
             skill: true,
@@ -100,12 +141,30 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         ClassId::Knight => attack.impact_bonus,
         _ => player.class_mult(false),
     };
-    let bonus = attack.outfit.as_deref().copied().unwrap_or(player.bonus);
-    let sheet = player.with_weapon(bonus.sheet, Some(sword.id));
+    let worn = attack.outfit.clone();
+    let worn = worn.unwrap_or_else(|| player.outfit_for(sword.id));
+    let sheet = &worn.bonus.sheet;
+    let skill = match attack.mv {
+        Move::Skill(id) => Some(id),
+        _ => None,
+    };
+    let skilled = skill.map_or(0.0, |_| sheet.get(AffixKind::Skill));
+    let ail = Ailing {
+        power: [AffixKind::Fire, AffixKind::Venom, AffixKind::Blood].map(|k| sheet.get(k)),
+        chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| sheet.get(k)),
+        linger: sheet.get(AffixKind::Linger),
+        weight: sheet.get(AffixKind::Weight),
+        area: sheet.get(AffixKind::Area),
+        light_s: sword.light_s,
+        realm: worn.realm,
+        venom_set: worn.bonus.venom,
+        seed: attack.cast.seed,
+    };
+    let theme: Option<Theme> = skill.and_then(|id| id.theme());
     Blow {
         sword: sword.id,
         damage: DamageInput {
-            base: player.base_of(sword),
+            base: sword.base * worn.birth,
             mv: attack.power(),
             level: player.level,
             strength: player.strength,
@@ -113,15 +172,17 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             class_mult: class_mult
                 * attack.cast.boost
                 * (1.0 + sheet.get(AffixKind::Edge))
-                * (player.edge(sword.id) / player.birth_of(sword.id))
+                * (worn.strength / worn.birth)
                 * attack.swap_power
-                * player.relic_power(),
+                * player.relic_power()
+                * (1.0 + skilled),
             posture_broken: false,
             crit: attack.crit,
+            cruel: sheet.get(AffixKind::Cruel),
         },
         posture: match attack.posture(sword) {
             PostureHit::Points(points) => {
-                let weight = 1.0 + sheet.get(AffixKind::Weight);
+                let weight = 1.0 + ail.weight;
                 PostureHit::Points(points * weight * attack.cast.boost)
             }
             PostureHit::Fraction(part) => PostureHit::Fraction(part * attack.cast.boost),
@@ -129,7 +190,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         },
         heavy: attack.heavy(),
         light: matches!(attack.mv, Move::Light(_)),
-        skill: matches!(attack.mv, Move::Skill(_)),
+        skill: skill.is_some(),
         shot: false,
         mods: attack.cast.mods.clone(),
         stamp: attack.stamp,
@@ -138,6 +199,8 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         strike: Strike::of(attack.mv),
         boost: attack.cast.boost,
         exposed: false,
+        tinge: 1.0 + theme.map_or(0.0, |theme| ail.power_of(theme)),
+        ail,
     }
 }
 
@@ -171,20 +234,15 @@ pub(crate) fn land(
     done
 }
 
-/// O que a arma de um reino põe em quem ela acerta: fogo, da Forja, e veneno, do Pântano. `light_s`
-/// é o tempo do leve dela.
-pub(crate) fn brand(
-    (realm, sword): (Option<Realm>, SwordId),
-    enemy: &mut Enemy,
-    blow: &Blow,
-    light_s: f32,
-) {
-    let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
-    match realm {
-        Some(Realm::Forge) => enemy.ignite(pulse(BURN_POWER / light_s), sword),
+/// O que a arma de um reino põe em quem ela acerta: fogo, da Forja, e veneno, do Pântano.
+pub(crate) fn brand(enemy: &mut Enemy, blow: &Blow) {
+    let light_s = blow.ail.light_s;
+    match blow.ail.realm {
+        Some(Realm::Forge) => enemy.ignite(blow.pulse(BURN_POWER / light_s, Theme::Fire)),
         // A Presa cuida das doses dela à parte.
-        Some(Realm::Venom) if !sword.exclusive() => {
-            enemy.dose(1, pulse(DOSE_POWER * DOSE_PACE / light_s), sword);
+        Some(Realm::Venom) if !blow.sword.exclusive() => {
+            let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / light_s, Theme::Venom);
+            enemy.dose(1, pulse);
         }
         _ => {}
     }
@@ -211,8 +269,9 @@ pub(crate) fn strike(
         }
         return None;
     }
-    let amount = blow.modified_hit(enemy)?;
+    let (amount, raw) = blow.modified_hit(enemy)?;
     enemy.hp -= amount as f32;
+    afflict(enemy, blow, raw);
     if !enemy.frozen() {
         enemy.push = Push::new(blow.dir, blow.push);
     }
@@ -426,7 +485,9 @@ pub(crate) fn take_shot(
 pub(crate) fn return_shot(player: &mut Player, shot: &Shot, data: &GameData) -> Option<Wave> {
     let sword = data.sword(player.sword()?);
     let dir = shot.dir * -1.0;
-    let thorn = player.thorn(sword);
+    let mut thorn = player.thorn(sword);
+    // Devolver não é a skill Roseira: o Dano de skill não entra.
+    thorn.mv = Move::Counter;
     let blow = blow_of(&thorn, player, sword, dir);
     let mut blow = blow.offshoot(RETURN_POWER, RETURN_POSTURE, 10.0, dir);
     // Devolver é um ataque, e não um estilhaço: pode ser crítico, e é um contra-ataque.

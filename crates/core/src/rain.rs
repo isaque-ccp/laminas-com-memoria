@@ -31,7 +31,7 @@ impl World {
     ) {
         events.push(Event::RainMarked {
             pos,
-            radius: CHUVA_RADIUS,
+            radius: CHUVA_RADIUS * (1.0 + blow.ail.area),
         });
         self.rains.push(Rain {
             pos,
@@ -50,7 +50,7 @@ impl World {
             }
             events.push(Event::RainPulse {
                 pos: rain.pos,
-                radius: CHUVA_RADIUS,
+                radius: CHUVA_RADIUS * (1.0 + rain.blow.ail.area),
             });
             let blow = rain.blow.sharpened(&self.player).braced(&self.player);
             self.melee(rain.attack.clone(), rain.pos, blow, events);

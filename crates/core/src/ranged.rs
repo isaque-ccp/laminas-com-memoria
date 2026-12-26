@@ -1,6 +1,7 @@
 //! Como o arco e o cajado lutam: a mira, os disparos, a puxada e a carga, a explosão, o orbe parado
 //! e a defesa de cada um.
 
+use crate::ailment::Theme;
 use crate::branch::{Branch, NOVA_RADIUS};
 use crate::combat::Shape;
 use crate::data::{SwordDef, SwordId, SwordKind};
@@ -24,7 +25,7 @@ const BOW_SPEED: f32 = 7.0;
 const STAFF_RANGE: f32 = 150.0;
 const BIG_ORB_RADIUS: f32 = 9.0;
 /// Até onde a explosão do orbe grande alcança.
-const BLAST_RADIUS: f32 = 30.0;
+pub const BLAST_RADIUS: f32 = 30.0;
 
 /// O quanto a mira se ajeita para o inimigo, porque o teclado só aponta em oito direções.
 const AIM_HELP: f32 = 12.0 * std::f32::consts::PI / 180.0;
@@ -153,7 +154,8 @@ impl AttackState {
 impl Player {
     /// Quantos passos puxando até o brilho do arco. A corda tensa o adianta.
     fn glint_from(&self) -> u32 {
-        ticks(GLINT_FROM_S * self.soul.haste(SwordId::FimDeTarde))
+        let quick = self.soul.haste(SwordId::FimDeTarde) * self.tempo(SwordId::FimDeTarde);
+        ticks(GLINT_FROM_S * quick)
     }
 
     fn bow_glints(&self, held: u32) -> bool {
@@ -312,7 +314,7 @@ impl World {
             return;
         };
         let bow = attack.kind == SwordKind::Bow;
-        let (gift, venom) = (attack.gift, attack.outfit.as_ref().is_some_and(|b| b.venom));
+        let (gift, venom) = (attack.gift, blow.ail.venom_set);
         let pos = self.player.pos;
         let flight = match mv {
             // O chute é um golpe de perto.
@@ -350,7 +352,7 @@ impl World {
         };
         let shaft = Shaft {
             flight,
-            realm: self.player.realm_of(blow.sword),
+            realm: blow.ail.realm,
             counted: false,
             spent: gift == Gift::Candles,
             venomous: blow.heavy && venom,
@@ -557,10 +559,9 @@ impl World {
         let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events) else {
             return false;
         };
-        brand((shaft.realm, blow.sword), enemy, &blow, light_s);
+        brand(enemy, &blow);
         if shaft.venomous && !enemy.bleeding() {
-            let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, blow.dir);
-            enemy.poison(pulse.amount(), blow.sword);
+            enemy.poison(blow.pulse(BLEED_POWER * 0.8, Theme::Venom));
         }
         let hit = (enemy.id, amount);
         if shaft.realm == Some(Realm::Blood) {
@@ -706,6 +707,7 @@ impl World {
                 push,
                 if toward == Vec2::ZERO { dir } else { toward },
             );
+            blow.ail.seed = self.player.chance_seed(&attack);
             // Um escudo erguido a segura, como a um golpe leve.
             (blow.skill, blow.light, blow.stamp) = (false, true, None);
             if let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events) {

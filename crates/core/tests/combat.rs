@@ -91,6 +91,7 @@ fn damage_multiplies_every_bonus() {
         class_mult: 1.0,
         posture_broken: false,
         crit: false,
+        cruel: 0.0,
     };
     assert_eq!(damage(&plain), 10);
     assert_eq!(

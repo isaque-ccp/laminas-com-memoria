@@ -1,3 +1,4 @@
+use crate::ailment::{Pulse, lasting, rest_pulse};
 use crate::blood::Burst;
 use crate::combat::{PostureHit, Push};
 use crate::data::{EnemyDef, EnemyKind, SwordId, TrickDef};
@@ -166,10 +167,17 @@ pub struct Enemy {
     dose_left: u32,
     /// De que arma é o veneno.
     dosed_by: SwordId,
+    /// A sobra da Duração nas doses, e se vieram de uma chance.
+    dose_rest: u32,
+    dose_chance: bool,
     /// Passos em chamas, o dano de cada pulso e a arma que o acendeu.
     pub burning: u32,
     burn: (i32, SwordId),
+    burn_rest: u32,
+    burn_chance: bool,
     pub(crate) marks: crate::modifier::Marks,
+    /// Os ataques que já sortearam as chances de efeito nele.
+    pub(crate) rolled: Vec<u64>,
 }
 
 /// Um círculo que um golpe marca no chão.
@@ -187,6 +195,8 @@ pub(crate) struct Bleed {
     pub left: u32,
     pub damage: i32,
     pub sword: SwordId,
+    /// A sobra da Duração, que sai no último pulso.
+    rest: u32,
 }
 
 impl Enemy {
@@ -242,7 +252,12 @@ impl Enemy {
             dosed_by: SwordId::Presa,
             burning: 0,
             burn: (0, SwordId::Juramento),
+            burn_rest: 0,
+            burn_chance: false,
+            dose_rest: 0,
+            dose_chance: false,
             marks: Default::default(),
+            rolled: Vec::new(),
         }
     }
 
@@ -495,22 +510,32 @@ impl Enemy {
         self.stitch_left = ticks(STITCH_S);
     }
 
-    /// Sangra por mais `roses` rosas, com `damage` em cada pulso.
-    pub(crate) fn cut_open(&mut self, roses: u8, damage: i32, sword: SwordId) {
+    /// Sangra por mais `roses` rosas, com o dano do pulso em cada uma.
+    pub(crate) fn cut_open(&mut self, roses: u8, pulse: Pulse) {
         self.poisoned = false;
-        let more = u32::from(roses) * PULSES_PER_ROSE * PULSE_EVERY;
-        let left = self.bleed.as_ref().map_or(0, |b| b.left) + more;
-        let most = u32::from(MAX_ROSES) * PULSES_PER_ROSE * PULSE_EVERY;
+        let drip = |roses: u8| u32::from(roses) * PULSES_PER_ROSE * PULSE_EVERY;
+        let (held, held_rest) = self.bleed.as_ref().map_or((0, 0), |b| {
+            (b.left.saturating_sub(b.rest), b.rest)
+        });
+        let (more, more_rest) = lasting(drip(roses), pulse.linger, PULSE_EVERY);
+        let rest = held_rest + more_rest;
+        let whole = held + more + rest / PULSE_EVERY * PULSE_EVERY;
+        let mut bleed = (whole, rest % PULSE_EVERY);
+        let most = lasting(drip(MAX_ROSES), pulse.linger, PULSE_EVERY);
+        if bleed.0 + bleed.1 > most.0 + most.1 {
+            bleed = most;
+        }
         self.bleed = Some(Bleed {
-            left: left.min(most),
-            damage,
-            sword,
+            left: bleed.0 + bleed.1,
+            damage: pulse.damage,
+            sword: pulse.sword,
+            rest: bleed.1,
         });
     }
 
     /// Pinga veneno por um tempo curto.
-    pub(crate) fn poison(&mut self, damage: i32, sword: SwordId) {
-        self.cut_open(1, damage, sword);
+    pub(crate) fn poison(&mut self, pulse: Pulse) {
+        self.cut_open(1, pulse);
         self.poisoned = true;
     }
 
@@ -532,22 +557,33 @@ impl Enemy {
         }
         let bleed = self.bleed.as_mut()?;
         bleed.left -= 1;
-        let pulse = bleed
-            .left
-            .is_multiple_of(PULSE_EVERY)
-            .then_some((bleed.damage, bleed.sword));
-        if bleed.left == 0 {
+        let (left, rest) = (bleed.left, bleed.rest);
+        let full = left >= rest && (left - rest).is_multiple_of(PULSE_EVERY);
+        let pulse = if full {
+            Some(bleed.damage)
+        } else {
+            (left == 0).then(|| rest_pulse(bleed.damage, rest, PULSE_EVERY))
+        };
+        let sword = bleed.sword;
+        if left == 0 {
             self.bleed = None;
         }
-        pulse
+        pulse.map(|damage| (damage, sword))
     }
 
-    /// Junta doses de veneno, com `damage` de cada uma por pulso.
-    pub(crate) fn dose(&mut self, count: u8, damage: i32, sword: SwordId) {
+    /// Junta doses de veneno, com o dano do pulso em cada uma.
+    pub(crate) fn dose(&mut self, count: u8, pulse: Pulse) {
+        let damage = pulse.damage.max(1);
+        if self.doses > 0 && pulse.yields_to(self.dose, self.dose_chance) {
+            return;
+        }
+        let same = self.doses > 0 && damage == self.dose;
+        self.dose_chance = pulse.chance || same && self.dose_chance;
         self.doses = (self.doses + count).min(MAX_DOSES);
-        self.dose = damage.max(1);
-        self.dosed_by = sword;
-        self.dose_left = ticks(DOSE_S);
+        self.dose = damage;
+        self.dosed_by = pulse.sword;
+        let (whole, rest) = lasting(ticks(DOSE_S), pulse.linger, DOSE_EVERY);
+        (self.dose_left, self.dose_rest) = (whole + rest, rest);
     }
 
     /// Tira todas as doses de uma vez e diz quantas eram.
@@ -556,11 +592,19 @@ impl Enemy {
     }
 
     /// Pega fogo, ou recomeça a queimar.
-    pub(crate) fn ignite(&mut self, damage: i32, sword: SwordId) {
+    pub(crate) fn ignite(&mut self, pulse: Pulse) {
+        let damage = pulse.damage.max(1);
+        if self.burning > 0 && pulse.yields_to(self.burn.0, self.burn_chance) {
+            return;
+        }
+        let same = self.burning > 0 && damage == self.burn.0;
+        self.burn_chance = pulse.chance || same && self.burn_chance;
         // O pulso não recomeça a cada golpe, senão quem bate rápido nunca o veria.
-        let phase = self.burning % BURN_EVERY;
-        self.burning = ticks(BURN_S) + phase;
-        self.burn = (damage.max(1), sword);
+        let ahead = self.burning.checked_sub(self.burn_rest);
+        let phase = ahead.map_or(0, |left| left % BURN_EVERY);
+        let (whole, rest) = lasting(ticks(BURN_S), pulse.linger, BURN_EVERY);
+        (self.burning, self.burn_rest) = (whole + rest + phase, rest);
+        self.burn = (damage, pulse.sword);
     }
 
     /// Se um modificador de efeito ainda age neste inimigo.
@@ -574,17 +618,31 @@ impl Enemy {
             return None;
         }
         self.burning -= 1;
-        self.burning.is_multiple_of(BURN_EVERY).then_some(self.burn)
+        let (left, rest) = (self.burning, self.burn_rest);
+        if left >= rest && (left - rest).is_multiple_of(BURN_EVERY) {
+            return Some(self.burn);
+        }
+        let (damage, sword) = self.burn;
+        (left == 0).then(|| (rest_pulse(damage, rest, BURN_EVERY), sword))
     }
 
     /// O tempo do veneno. Devolve o pulso deste passo.
     pub(crate) fn simmer(&mut self) -> Option<(i32, SwordId)> {
+        let ran_out = self.dose_left == 1;
         self.dose_left = self.dose_left.saturating_sub(1);
-        if self.dose_left == 0 {
+        let (left, rest) = (self.dose_left, self.dose_rest);
+        let all = self.dose * i32::from(self.doses);
+        let pulse = if self.doses == 0 {
+            None
+        } else if left > rest && (left - rest).is_multiple_of(DOSE_EVERY) {
+            Some(all)
+        } else {
+            (ran_out && rest > 0).then(|| rest_pulse(all, rest, DOSE_EVERY))
+        };
+        if left == 0 {
             self.doses = 0;
         }
-        let pulse = self.doses > 0 && self.dose_left.is_multiple_of(DOSE_EVERY);
-        pulse.then(|| (self.dose * i32::from(self.doses), self.dosed_by))
+        pulse.map(|damage| (damage, self.dosed_by))
     }
 
     /// Onde um golpe o alcança: no trecho que brilha, na cabeça ou no anel mais próximo de `from`.

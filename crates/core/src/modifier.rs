@@ -2,6 +2,7 @@ use std::sync::{Arc, Weak};
 
 use serde::{Deserialize, Serialize};
 
+use crate::ailment::Theme;
 use crate::data::SwordId;
 use crate::combat::{DamageInput, damage};
 use crate::enemy::Enemy;
@@ -173,8 +174,11 @@ struct Wound {
     effect: ModId,
     sword: SwordId,
     left: f32,
-    pulses: u32,
+    /// Com a Duração, o último pulso pode ser só uma parte.
+    pulses: f32,
     wait: u32,
+    /// Se é o sangramento de uma chance, que não se junta ao da Sangria.
+    chance: bool,
 }
 
 impl Marks {
@@ -189,9 +193,19 @@ impl Marks {
         true
     }
 
-    /// Junta mais dano a um efeito e recomeça o tempo dele, sem perder o que faltava.
-    fn linger(&mut self, effect: ModId, amount: f32, pulses: u32, sword: SwordId) {
-        if let Some(wound) = self.wounds.iter_mut().find(|w| w.effect == effect) {
+    /// Junta mais dano a um efeito e recomeça o tempo dele, sem perder o que faltava. A Duração dá
+    /// mais pulsos, da mesma força.
+    fn linger(
+        &mut self,
+        effect: ModId,
+        (amount, pulses): (f32, u32),
+        longer: f32,
+        sword: SwordId,
+    ) {
+        let amount = amount * (1.0 + longer);
+        let pulses = pulses as f32 * (1.0 + longer);
+        let running = |w: &&mut Wound| w.effect == effect && !w.chance;
+        if let Some(wound) = self.wounds.iter_mut().find(running) {
             wound.left += amount;
             (wound.pulses, wound.sword) = (pulses, sword);
             return;
@@ -202,6 +216,29 @@ impl Marks {
             left: amount,
             pulses,
             wait: PULSE_EVERY,
+            chance: false,
+        });
+    }
+
+    /// O sangramento da chance, com a força da Sangria, para um golpe que feriu `dealt`. Um mais
+    /// fraco não troca o que já age.
+    pub(crate) fn bleed_by_chance(&mut self, dealt: f32, sword: SwordId, longer: f32) {
+        let rule = lingers(ModId::Sangria);
+        let amount = (dealt * rule.share).max(1.0) * (1.0 + longer);
+        let pulses = rule.pulses as f32 * (1.0 + longer);
+        if let Some(wound) = self.wounds.iter_mut().find(|w| w.chance) {
+            if wound.left / wound.pulses <= amount / pulses {
+                (wound.left, wound.pulses, wound.sword) = (amount, pulses, sword);
+            }
+            return;
+        }
+        self.wounds.push(Wound {
+            effect: ModId::Sangria,
+            sword,
+            left: amount,
+            pulses,
+            wait: PULSE_EVERY,
+            chance: true,
         });
     }
 
@@ -224,9 +261,13 @@ impl Marks {
                 continue;
             }
             // Divide só o que falta, para o arredondamento não se perder.
-            let amount = (wound.left / wound.pulses as f32).round();
+            let amount = if wound.pulses < 1.0 {
+                wound.left.round().max(1.0)
+            } else {
+                (wound.left / wound.pulses).round()
+            };
             wound.left -= amount;
-            wound.pulses -= 1;
+            wound.pulses -= 1.0;
             wound.wait = PULSE_EVERY;
             if amount > 0.0 {
                 let echo = match wound.effect {
@@ -237,32 +278,44 @@ impl Marks {
                 out.push(((amount as i32, wound.sword), echo));
             }
         }
-        self.wounds.retain(|w| w.pulses > 0 && w.left >= 0.5);
+        // Uma sobra de Duração menor que meio ponto ainda dá o pulso dela.
+        self.wounds
+            .retain(|w| w.pulses > 0.001 && (w.left >= 0.5 || w.pulses < 1.0 && w.left > 0.001));
         out
     }
 }
 
 impl Blow {
-    /// O dano deste acerto com os modificadores, ou `None` se ele não vale neste inimigo.
-    pub fn modified_hit(&self, enemy: &mut Enemy) -> Option<i32> {
+    /// O dano deste acerto com os modificadores, e o golpe que o feriu antes de o efeito tomar a
+    /// parte dele, ou `None` se ele não vale neste inimigo.
+    pub fn modified_hit(&self, enemy: &mut Enemy) -> Option<(i32, DamageInput)> {
         let mut hit = DamageInput {
             posture_broken: enemy.stunned(),
             ..self.damage
         };
         let Some(cast) = &self.mods.fit else {
-            return Some(damage(&hit));
+            return Some((self.dealt(hit), hit));
         };
         if cast.form == Some(ModId::Leque) && !enemy.marks.first(cast, self.mods.back) {
             return None;
         }
         hit.mv *= self.mods.form_power();
+        let raw = hit;
         if let Some(effect) = cast.effect {
             let rule = lingers(effect);
-            let amount = damage(&hit) as f32 * rule.share;
-            enemy.marks.linger(effect, amount, rule.pulses, self.sword);
+            let theme = match effect {
+                ModId::Brasa => Theme::Fire,
+                ModId::Peconha => Theme::Venom,
+                _ => Theme::Blood,
+            };
+            let power = 1.0 + self.ail.power_of(theme);
+            let amount = damage(&hit) as f32 * rule.share * power;
+            enemy
+                .marks
+                .linger(effect, (amount, rule.pulses), self.ail.linger, self.sword);
             hit.mv *= rule.direct;
         }
-        Some(damage(&hit))
+        Some((self.dealt(hit), raw))
     }
 }
 
@@ -344,7 +397,8 @@ impl World {
             self.start_rain(mark.pos, fuse.attack, fuse.blow, events);
             return;
         }
-        self.open_area(mark.skill, mark.pos, mark.dir, events);
+        let grow = 1.0 + fuse.blow.ail.area;
+        self.open_area(mark.skill, (mark.pos, mark.dir), grow, events);
         // O fio da esquiva e o Bastião valem só quando a marca sai, como em um disparo que acerta.
         let blow = fuse.blow.sharpened(&self.player).braced(&self.player);
         self.melee(fuse.attack, mark.pos, blow, events);

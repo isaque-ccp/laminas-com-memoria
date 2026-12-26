@@ -12,6 +12,8 @@ pub struct DamageInput {
     pub class_mult: f32,
     pub posture_broken: bool,
     pub crit: bool,
+    /// O que o Dano do crítico soma ao dobro.
+    pub cruel: f32,
 }
 
 pub fn damage(d: &DamageInput) -> i32 {
@@ -23,7 +25,7 @@ pub fn damage(d: &DamageInput) -> i32 {
         * growth(0.06, d.sword_level - 1)
         * d.class_mult
         * if d.posture_broken { 1.5 } else { 1.0 }
-        * if d.crit { 2.0 } else { 1.0 };
+        * if d.crit { 2.0 + d.cruel } else { 1.0 };
     total.round() as i32
 }
 
@@ -40,6 +42,19 @@ pub enum Shape {
 const THRUST_HALF: f32 = 4.0;
 
 impl Shape {
+    /// O mesmo desenho, alcançando `times` vezes mais longe.
+    pub(crate) fn grown(self, times: f32) -> Shape {
+        match self {
+            Shape::Arc { reach, cos } => Shape::Arc {
+                reach: reach * times,
+                cos,
+            },
+            Shape::Thrust { reach } => Shape::Thrust {
+                reach: reach * times,
+            },
+        }
+    }
+
     /// Se o golpe virado para `dir` alcança um corpo de raio `size`.
     pub fn reaches(self, from: Vec2, dir: Vec2, target: Vec2, size: f32) -> bool {
         let to = target - from;

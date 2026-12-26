@@ -1,5 +1,6 @@
 //! O golpe final em quem está com a postura quebrada, um para cada espada.
 
+use crate::ailment::Theme;
 use crate::data::SwordId;
 use crate::enemy::{EntityId, MAX_DOSES};
 use crate::lands::Realm;
@@ -96,7 +97,7 @@ impl World {
         };
         let pos = target.pos;
         let pace = self.data.sword(blow.sword).light_s;
-        let realm = self.player.realm_of(blow.sword);
+        let realm = blow.ail.realm;
         target.stand_up(self.data.foe(target));
         events.push(Event::Finished {
             pos,
@@ -106,8 +107,7 @@ impl World {
             SwordId::VentoRaso => self.player.soul.fill_wind(),
             SwordId::LuaPartida => self.player.soul.moon = FULL_MOON,
             SwordId::EspinhoDaRainha => {
-                let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, blow.dir).amount();
-                target.cut_open(MAX_ROSES, pulse, blow.sword);
+                target.cut_open(MAX_ROSES, blow.pulse(BLEED_POWER, Theme::Blood));
             }
             SwordId::Juramento => {
                 self.player.heal(self.player.max_hp * HEAL, events);
@@ -167,21 +167,17 @@ impl World {
         match realm {
             Some(Realm::Blood) => self.player.heal(self.player.max_hp * DRINK, events),
             Some(Realm::Forge) => {
-                let pulse = blow
-                    .offshoot(BURN_POWER * 2.0 / pace, 0.0, 0.0, blow.dir)
-                    .amount();
+                let pulse = blow.pulse(BURN_POWER * 2.0 / pace, Theme::Fire);
                 for enemy in &mut self.enemies {
                     if (enemy.pos - pos).length() <= BLAZE_RADIUS {
-                        enemy.ignite(pulse, blow.sword);
+                        enemy.ignite(pulse);
                     }
                 }
             }
             Some(Realm::Venom) => {
-                let pulse = blow
-                    .offshoot(DOSE_POWER * DOSE_PACE / pace, 0.0, 0.0, blow.dir)
-                    .amount();
+                let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / pace, Theme::Venom);
                 if let Some(target) = self.enemies.iter_mut().find(|e| e.id == id) {
-                    target.dose(MAX_DOSES, pulse, blow.sword);
+                    target.dose(MAX_DOSES, pulse);
                 }
             }
             None => {}

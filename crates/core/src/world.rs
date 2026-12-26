@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::ailment::Theme;
 use crate::blades::{Blade, Tally};
 use crate::blood::{Blood, roomy};
 use crate::boss::BossMove;
@@ -1023,7 +1024,8 @@ impl World {
         if attack.just_opened() {
             self.unleash(attack.mv, &blow, events);
             if let Move::Skill(skill) = attack.mv {
-                self.open_area(skill, self.player.pos, dir, events);
+                let grow = 1.0 + blow.ail.area;
+                self.open_area(skill, (self.player.pos, dir), grow, events);
             }
         }
         let blow = blow.sharpened(&self.player).braced(&self.player);
@@ -1039,7 +1041,7 @@ impl World {
         events: &mut Vec<Event>,
     ) {
         let sword = self.data.sword(attack.sword).clone();
-        let realm = self.player.realm_of(sword.id);
+        let realm = blow.ail.realm;
         let dir = blow.dir;
         let Some(shape) = attack.shape(&sword) else {
             return;
@@ -1112,12 +1114,11 @@ impl World {
             if attack.mv == Move::Branch(Branch::Windmill) && !enemy.elite() {
                 enemy.stagger(def);
             }
-            let pulse = |power: f32| blow.offshoot(power, 0.0, 0.0, dir).amount();
             if !attack.again() {
-                brand((realm, sword.id), enemy, blow, sword.light_s);
+                brand(enemy, blow);
             }
             if sword.id == SwordId::Presa {
-                let burst = blow.offshoot(DOSE_BURST, 0.0, 0.0, dir).amount();
+                let burst = blow.pulse(DOSE_BURST, Theme::Venom).damage;
                 match enemy.doses {
                     0 if blow.heavy && !enemy.suffers(ModId::Peconha) => {}
                     _ if blow.heavy => {
@@ -1132,16 +1133,14 @@ impl World {
                             wound(enemy, all, Echo::Venom, events);
                         }
                     }
-                    _ => enemy.dose(1, pulse(DOSE_POWER), sword.id),
+                    _ => enemy.dose(1, blow.pulse(DOSE_POWER, Theme::Venom)),
                 }
             }
             if roses > 0 {
-                let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, dir).amount();
-                enemy.cut_open(roses, pulse, sword.id);
+                enemy.cut_open(roses, blow.pulse(BLEED_POWER, Theme::Blood));
             }
-            if attack.outfit.as_ref().is_some_and(|b| b.venom) && blow.heavy && !enemy.bleeding() {
-                let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, dir).amount();
-                enemy.poison(pulse, sword.id);
+            if blow.ail.venom_set && blow.heavy && !enemy.bleeding() {
+                enemy.poison(blow.pulse(BLEED_POWER * 0.8, Theme::Venom));
             }
             if sword.id == SwordId::Agulha && (blow.light || blow.skill) {
                 enemy.stitch();
@@ -1496,7 +1495,8 @@ impl World {
             return;
         };
         let sword = self.data.sword(id);
-        let attack = AttackState::thorn(sword);
+        // Um golpe leve serve de medida: as brasas não são skill.
+        let attack = AttackState::light(sword);
         let pos = self.player.pos;
         events.push(Event::Sparks { pos });
         for enemy in &mut self.enemies {
@@ -1506,7 +1506,8 @@ impl World {
             }
             let dir = gap.normalized();
             let blow = blow_of(&attack, &self.player, sword, dir);
-            let blow = blow.offshoot(SPARKS_POWER, 10.0, 4.0, dir);
+            let mut blow = blow.offshoot(SPARKS_POWER, 10.0, 4.0, dir);
+            blow.tinge = 1.0 + blow.ail.power_of(Theme::Fire);
             strike(enemy, self.data.foe(enemy), &blow, events);
         }
     }

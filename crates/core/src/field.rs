@@ -1,5 +1,6 @@
 //! O que as técnicas deixam no mundo: cortes que voam, o muro, o fio e quem é arrastado.
 
+use crate::ailment::Theme;
 use crate::branch::Branch;
 use crate::combat::{Push, Shape};
 use crate::data::{EnemyDef, SwordId};
@@ -163,6 +164,11 @@ impl Wave {
         self.blow.mods.effect()
     }
 
+    /// Quanto a Área de quem o soltou aumenta a largura da onda e a explosão.
+    pub fn grow(&self) -> f32 {
+        1.0 + self.blow.ail.area
+    }
+
     /// Se toca um corpo de raio `size` em `at`.
     fn touches(&self, at: Vec2, size: f32) -> bool {
         let to = at - self.pos;
@@ -170,7 +176,9 @@ impl Wave {
             WaveKind::Tide | WaveKind::Gust => {
                 let ahead = to.dot(self.dir);
                 let aside = (to - self.dir * ahead).length();
-                return ahead.abs() <= TIDE_DEPTH + size && aside <= TIDE_HALF + size;
+                let grow = self.grow();
+                return ahead.abs() <= TIDE_DEPTH * grow + size
+                    && aside <= TIDE_HALF * grow + size;
             }
             WaveKind::Risco => RISCO_RADIUS,
             WaveKind::LaminaRubra => LAMINA_RUBRA_RADIUS,
@@ -389,7 +397,7 @@ impl World {
                 wave.left = 0.0;
                 events.push(Event::Blast {
                     pos: wave.pos,
-                    radius: FIREBALL_RADIUS,
+                    radius: FIREBALL_RADIUS * wave.grow(),
                 });
             }
             let single = matches!(wave.kind, WaveKind::Kunai | WaveKind::Arrow);
@@ -426,7 +434,7 @@ impl World {
                     // O alcance pelas pontas não atravessa paredes.
                     enemy.touched(def.size, wave.pos, |at, size| {
                         if wave.fireball() {
-                            return (at - wave.pos).length() <= FIREBALL_RADIUS
+                            return (at - wave.pos).length() <= FIREBALL_RADIUS * wave.grow()
                                 && self.map.clear(wave.pos, at);
                         }
                         wave.touches(at, size)
@@ -460,8 +468,7 @@ impl World {
                         }
                         if wave.kind == WaveKind::Serpent {
                             let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
-                            let pulse = blow.offshoot(power, 0.0, 0.0, blow.dir).amount();
-                            enemy.dose(1, pulse, wave.blow.sword);
+                            enemy.dose(1, blow.pulse(power, Theme::Venom));
                         }
                         landed.push(((enemy.id, amount), wave.blow.sword));
                         if wave.kind == WaveKind::Gust

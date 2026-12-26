@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::boon::Boon;
 use crate::branch::Branch;
 use crate::charmed::CharmedState;
@@ -18,6 +20,7 @@ use crate::relic::RelicState;
 use crate::rules::{Rule, Strike};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::skill::SkillId;
+use crate::strike::Outfit;
 use crate::ward::Warding;
 use crate::world::Event;
 
@@ -144,6 +147,10 @@ pub struct Cast {
     pub power: f32,
     /// O que a regra da classe multiplica neste golpe, decidido quando ele começa.
     pub(crate) boost: f32,
+    /// O vestido e a arma do começo da skill, para as emendas e os espinhos dela.
+    pub(crate) worn: Option<Arc<Outfit>>,
+    /// De onde saem os sorteios das chances de efeito deste uso. Zero não sorteia.
+    pub(crate) seed: u64,
 }
 
 impl Default for Cast {
@@ -153,6 +160,8 @@ impl Default for Cast {
             slot: 0,
             power: 0.0,
             boost: 1.0,
+            worn: None,
+            seed: 0,
         }
     }
 }
@@ -192,9 +201,13 @@ pub struct AttackState {
     pub(crate) impact_bonus: f32,
     /// Para onde o jogador apontava ao começar, para os disparos.
     pub(crate) aim: Vec2,
-    /// Trocar de roupa durante a preparação não muda o golpe já iniciado.
-    /// Na caixa, para a soma dos status não engordar toda `Action`.
-    pub(crate) outfit: Option<Box<Bonus>>,
+    /// Trocar de roupa ou de arma não muda o golpe já iniciado.
+    /// Atrás de um ponteiro, para a soma dos status não engordar toda `Action`.
+    pub(crate) outfit: Option<Arc<Outfit>>,
+    /// Com a Velocidade de ataque: a duração sem ela e quantos cortes têm de caber no golpe. Zero nos
+    /// golpes que ela não encurta.
+    unhasted: u32,
+    cuts_to_fit: u32,
     /// O número deste ataque, para o Bastião valer em um só.
     pub(crate) stamp: Option<u32>,
     /// Quanto a Troca Afiada multiplica este golpe, decidido quando ele começa.
@@ -258,6 +271,8 @@ impl AttackState {
             impact_bonus: 1.0,
             aim: dir,
             outfit: None,
+            unhasted: 0,
+            cuts_to_fit: 0,
             stamp: None,
             swap_power: 1.0,
             echoing: None,
@@ -288,6 +303,9 @@ impl AttackState {
 
     /// Se neste passo uma nova estocada começa e pode acertar os mesmos alvos.
     fn repeats(&self) -> bool {
+        if self.unhasted > 0 {
+            return self.quick_repeats();
+        }
         if self.cuts_again() {
             return true;
         }
@@ -305,10 +323,37 @@ impl AttackState {
         if let Move::Skill(id) = self.mv {
             return id.marks();
         }
-        (
-            (self.total as f32 * 0.3) as u32,
-            (self.total as f32 * 0.6) as u32,
-        )
+        let windup = (self.total as f32 * 0.3) as u32;
+        let active = (self.total as f32 * 0.6) as u32;
+        // Um golpe encurtado pela Velocidade ainda tem um passo para cada corte.
+        let fit = match self.unhasted {
+            0 => 0,
+            _ => self.cuts_to_fit.max(u32::from(self.cuts)),
+        };
+        (windup, active.max(windup + fit))
+    }
+
+    /// Os cortes de um golpe encurtado pela Velocidade: os mesmos do golpe inteiro, apertados no
+    /// corte mais curto, cada um no seu passo.
+    fn quick_repeats(&self) -> bool {
+        if self.phase() != Phase::Active {
+            return false;
+        }
+        let mut whole = self.clone();
+        (whole.total, whole.unhasted, whole.cuts_to_fit) = (self.unhasted, 0, 0);
+        let (first, last) = whole.marks();
+        let (windup, active) = self.marks();
+        let (long, short) = ((last - first).max(1), active - windup);
+        let since = self.t - windup - 1;
+        let cuts = whole.strikes();
+        let many = cuts.len() as u32;
+        let mut at = 0;
+        cuts.iter().zip(0..).skip(1).any(|(cut, n)| {
+            let fit = (cut - first - 1) * short / long;
+            // Nunca dois no mesmo passo, nem além do fim do corte.
+            at = fit.max(at + 1).min(short.saturating_sub(many - n));
+            at == since
+        })
     }
 
     /// 30% de preparação, 30% cortando e 40% de recuperação.
@@ -451,6 +496,12 @@ impl AttackState {
         }
     }
 
+    /// Quanto a Área multiplica o alcance da skill.
+    fn grow(&self) -> f32 {
+        let area = |worn: &Arc<Outfit>| worn.bonus.sheet.get(AffixKind::Area);
+        1.0 + self.outfit.as_ref().map_or(0.0, area)
+    }
+
     /// O que o golpe alcança, ou `None` se ele não corta de perto.
     pub(crate) fn shape(&self, sword: &SwordDef) -> Option<Shape> {
         let reach = sword.reach;
@@ -487,7 +538,7 @@ impl AttackState {
             return (!self.throws).then_some(shape);
         }
         Some(match (self.mv, self.kind) {
-            (Move::Skill(id), _) => return id.shape(),
+            (Move::Skill(id), _) => return id.shape().map(|shape| shape.grown(self.grow())),
             // O disparo sai em `unleash`. O chute, a onda e o golpe final chegam perto.
             _ if self.shoots() => return None,
             (Move::Branch(branch), _) => branch.shape(reach),
@@ -518,6 +569,20 @@ impl AttackState {
             (_, _) => Shape::Arc { reach, cos: 0.5 },
         })
     }
+}
+
+/// A Velocidade de ataque encurta leves, pesados, combos, golpe final, troca e o preparo do arco, e
+/// não as skills nem o contra-ataque. Nenhum corte se perde.
+fn quicken(attack: &mut AttackState) {
+    let haste = |worn: &Arc<Outfit>| worn.bonus.sheet.get(AffixKind::Haste);
+    let haste = attack.outfit.as_ref().map_or(0.0, haste);
+    if haste <= 0.0 || matches!(attack.mv, Move::Skill(_) | Move::Counter) {
+        return;
+    }
+    let cuts = attack.strikes().len() as u32;
+    attack.unhasted = attack.total;
+    attack.cuts_to_fit = cuts;
+    attack.total = ((attack.total as f32 / (1.0 + haste)).round() as u32).max(cuts + 2);
 }
 
 /// O que a defesa fez com um golpe recebido de frente.
@@ -1037,12 +1102,15 @@ impl Player {
         };
         let def = data.skill(id);
         self.pay_skill(def.cost);
+        let worn = self.outfit_for(sword.id);
         let cast = Cast {
             slot,
             // A força vem da arma na mão, pelo dano por segundo dela.
             power: def.power * sword.skill_pace(),
             mods: crate::modifier::Modifiers::new(self.loadout.fits[slot]),
             boost: self.rule_start(Strike::Skill, Some(id)),
+            seed: self.seed_from(&worn),
+            worn: Some(worn),
         };
         self.face(stick);
         if id == SkillId::Roseira {
@@ -1233,16 +1301,19 @@ impl Player {
                 } else if let Some(sword) = sword {
                     let (held, lights) = (*t, *lights);
                     let branch = self.branch(sword, lights).filter(|_| held <= TAP);
-                    let mut attack = match branch {
+                    let attack = match branch {
                         Some(branch) => self.strong_branch(branch, sword, around.nearest),
                         None => self.heavy_attack(sword, held, events),
                     };
-                    attack.t = 1;
-                    // A flecha e o orbe saem assim que se solta.
-                    if attack.mv == Move::Heavy && attack.shoots() {
-                        attack.t = attack.marks().0;
-                    }
                     self.begin(attack);
+                    // Depois de começar, que é quando a Velocidade decide a duração.
+                    if let Action::Attack(attack) = &mut self.action {
+                        attack.t = 1;
+                        // A flecha e o orbe saem assim que se solta.
+                        if attack.mv == Move::Heavy && attack.shoots() {
+                            attack.t = attack.marks().0;
+                        }
+                    }
                 }
             }
             Action::Attack(attack) => {
@@ -1336,12 +1407,13 @@ impl Player {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
         if let Some((sword, light_s)) = weapon {
-            let sheet = match &self.action {
-                Action::Attack(a) if a.sword == sword => {
-                    let bonus = a.outfit.as_deref().copied().unwrap_or(self.bonus);
-                    self.with_weapon(bonus.sheet, Some(sword))
-                }
-                _ => self.with_weapon(self.bonus.sheet, Some(sword)),
+            let worn = match &self.action {
+                Action::Attack(a) if a.sword == sword => a.outfit.clone(),
+                _ => None,
+            };
+            let sheet = match &worn {
+                Some(worn) => worn.bonus.sheet,
+                None => self.with_weapon(self.bonus.sheet, Some(sword)),
             };
             self.mana_from_blow(light_s, sheet.get(AffixKind::ManaHit));
             let life = self.max_hp * sheet.get(AffixKind::LifeHit) * light_s;
@@ -1381,7 +1453,9 @@ impl Player {
         if !matches!(attack.mv, Move::Skill(_)) {
             attack.cast.boost = self.rule_start(Strike::of(attack.mv), None);
         }
-        self.action = Action::Attack(self.keen(attack));
+        let mut attack = self.keen(attack);
+        quicken(&mut attack);
+        self.action = Action::Attack(attack);
     }
 
     /// Um espinho, que sai sem tirar o jogador do que está fazendo.
@@ -1397,15 +1471,43 @@ impl Player {
     /// não são ataques. Sem chance, ou já crítico, não sorteia, para não deslocar os sorteios das
     /// peças.
     fn keen(&mut self, mut attack: AttackState) -> AttackState {
-        attack.outfit = Some(Box::new(self.bonus));
+        let worn = attack.cast.worn.clone();
+        let worn = worn.unwrap_or_else(|| self.outfit_for(attack.sword));
+        attack.outfit = Some(worn.clone());
         if attack.mv == Move::Transition {
             attack.swap_power = self.swap_power();
         }
         if !attack.crit {
-            let chance = self.stat_of(attack.sword, AffixKind::Keen);
+            let chance = worn.bonus.sheet.get(AffixKind::Keen);
             attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
         }
+        if attack.cast.seed == 0 {
+            attack.cast.seed = self.seed_from(&worn);
+        }
         attack
+    }
+
+    /// A semente das chances de efeito de um ataque. Como a Precisão, sem chance não sorteia.
+    fn seed_from(&mut self, worn: &Outfit) -> u64 {
+        let any = [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed]
+            .into_iter()
+            .any(|kind| worn.bonus.sheet.get(kind) > 0.0);
+        if !any {
+            return 0;
+        }
+        let half = |dice: &mut Rng| dice.below(1 << 31) as u64;
+        half(&mut self.dice) << 31 | half(&mut self.dice) | 1
+    }
+
+    /// O mesmo, para um golpe que não passa pelo começo de um ataque: a pancada do arco.
+    pub(crate) fn chance_seed(&mut self, attack: &AttackState) -> u64 {
+        let worn = self.outfit_for(attack.sword);
+        self.seed_from(&worn)
+    }
+
+    /// Quanto a Velocidade de ataque desta arma multiplica o tempo de um golpe: 1 sem nenhuma.
+    pub fn tempo(&self, sword: SwordId) -> f32 {
+        1.0 / (1.0 + self.stat_of(sword, AffixKind::Haste))
     }
 
     /// Conta uma defesa bem-sucedida.

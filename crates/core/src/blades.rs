@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::data::{ClassId, EnemyKind, GameData, SwordDef, SwordId};
+use crate::data::{ClassId, EnemyKind, GameData, SwordId};
 use crate::gear::{AffixKind, Gear, GearId};
 use crate::lands::{Place, Realm};
 use crate::loot::{Rarity, Reward, promote, roll};
@@ -102,11 +102,7 @@ impl Player {
         self.gear_of(id).map_or(1.0, Gear::strength)
     }
 
-    /// O dano base da arma já com o reino da peça em uso.
-    pub(crate) fn base_of(&self, sword: &SwordDef) -> f32 {
-        sword.base * self.birth_of(sword.id)
-    }
-
+    /// Quanto o reino da peça que vale multiplica o dano base da arma.
     pub(crate) fn birth_of(&self, id: SwordId) -> f32 {
         self.gear_of(id).map_or(1.0, Gear::birth)
     }

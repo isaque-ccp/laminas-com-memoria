@@ -144,6 +144,11 @@ fn fallen(event: &Event) -> bool {
     )
 }
 
+/// Se a explosão é a da Bola de Fogo, que a Área aumenta. A do orbe e a da onda têm raio fixo.
+fn fiery(radius: f32) -> bool {
+    radius != laminas_core::ranged::BLAST_RADIUS && radius != laminas_core::branch::NOVA_RADIUS
+}
+
 fn splash(radius: f32, color: Color) -> FxKind {
     FxKind::Splash { radius, color }
 }
@@ -457,7 +462,7 @@ impl Session {
             if let FxKind::Class(Flash::Blast(radius, color)) = &mut fx.kind
                 && *radius != laminas_core::branch::NOVA_RADIUS
                 && let Some((_, _, tint)) = orbs.iter()
-                    .filter(|(_, fire, _)| *fire == (*radius == laminas_core::skill::FIREBALL_RADIUS))
+                    .filter(|(_, fire, _)| *fire == fiery(*radius))
                     .min_by(|a, b| (a.0 - fx.pos).length().total_cmp(&(b.0 - fx.pos).length()))
             {
                 *color = *tint;
@@ -687,7 +692,7 @@ impl Session {
                 self.frozen = HIT_STOP;
             }
             Event::Blast { pos, radius } => {
-                let color = if radius == laminas_core::skill::FIREBALL_RADIUS {
+                let color = if fiery(radius) {
                     crate::aura::tinted(hud::ORANGE, class_fx::cast(&self.world.player))
                 } else {
                     class_fx::realm_color(self.world.player.realm_of(SwordId::VelaDeOsso), VIOLET)
