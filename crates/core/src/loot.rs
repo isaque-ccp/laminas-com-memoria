@@ -546,9 +546,6 @@ impl World {
                 self.let_fall(Prize::Craft(orb), pos + Vec2 { x: 9.0, y: 6.0 });
             }
         }
-        let share = self.player.stat(AffixKind::Thirst) * self.player.max_hp;
-        let thirst = self.player.bonus.thirst + share;
-        self.player.heal(thirst, events);
     }
 
     /// Guarda um amuleto.

@@ -577,13 +577,16 @@ impl Enemy {
         if self.doses > 0 && pulse.yields_to(self.dose, self.dose_chance) {
             return;
         }
+        // Como no fogo, o pulso não recomeça a cada golpe.
+        let ahead = self.dose_left.checked_sub(self.dose_rest).filter(|_| self.doses > 0);
+        let phase = ahead.map_or(0, |left| left % DOSE_EVERY);
         let same = self.doses > 0 && damage == self.dose;
         self.dose_chance = pulse.chance || same && self.dose_chance;
         self.doses = (self.doses + count).min(MAX_DOSES);
         self.dose = damage;
         self.dosed_by = pulse.sword;
         let (whole, rest) = lasting(ticks(DOSE_S), pulse.linger, DOSE_EVERY);
-        (self.dose_left, self.dose_rest) = (whole + rest, rest);
+        (self.dose_left, self.dose_rest) = (whole + rest + phase, rest);
     }
 
     /// Tira todas as doses de uma vez e diz quantas eram.

@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use crate::ailment::Feed;
 use crate::boon::Boon;
 use crate::branch::Branch;
 use crate::charmed::CharmedState;
@@ -1398,26 +1399,17 @@ impl Player {
         }
     }
 
-    /// Conta um acerto, que gasta o fio da esquiva perfeita. `weapon` traz a arma e o tempo do leve
-    /// dela, para a mana e a vida por acerto: só vêm uma vez por ataque, e nunca de uma skill.
-    pub(crate) fn landed_hit(&mut self, weapon: Option<(SwordId, f32)>, events: &mut Vec<Event>) {
+    /// Conta um acerto, que gasta o fio da esquiva perfeita. `feed` é a mana e a vida por acerto: só
+    /// vêm uma vez por ataque, e nunca de uma skill.
+    pub(crate) fn landed_hit(&mut self, feed: Option<Feed>, events: &mut Vec<Event>) {
         self.since_hit = 0;
         self.focus = 0;
         if self.class == ClassId::Ronin {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
-        if let Some((sword, light_s)) = weapon {
-            let worn = match &self.action {
-                Action::Attack(a) if a.sword == sword => a.outfit.clone(),
-                _ => None,
-            };
-            let sheet = match &worn {
-                Some(worn) => worn.bonus.sheet,
-                None => self.with_weapon(self.bonus.sheet, Some(sword)),
-            };
-            self.mana_from_blow(light_s, sheet.get(AffixKind::ManaHit));
-            let life = self.max_hp * sheet.get(AffixKind::LifeHit) * light_s;
-            self.heal(life, events);
+        if let Some(feed) = feed {
+            self.mana_from_blow(feed.light_s, feed.mana);
+            self.heal(self.max_hp * feed.life * feed.light_s, events);
         }
     }
 

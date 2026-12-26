@@ -227,7 +227,8 @@ impl Marks {
         let amount = (dealt * rule.share).max(1.0) * (1.0 + longer);
         let pulses = rule.pulses as f32 * (1.0 + longer);
         if let Some(wound) = self.wounds.iter_mut().find(|w| w.chance) {
-            if wound.left / wound.pulses <= amount / pulses {
+            // A sobra do fim, menor que um pulso, não vale como se fosse inteira.
+            if wound.left / wound.pulses.max(1.0) <= amount / pulses {
                 (wound.left, wound.pulses, wound.sword) = (amount, pulses, sword);
             }
             return;
@@ -309,7 +310,8 @@ impl Blow {
                 _ => Theme::Blood,
             };
             let power = 1.0 + self.ail.power_of(theme);
-            let amount = damage(&hit) as f32 * rule.share * power;
+            let steady = DamageInput { crit: false, ..hit };
+            let amount = damage(&steady) as f32 * rule.share * power;
             enemy
                 .marks
                 .linger(effect, (amount, rule.pulses), self.ail.linger, self.sword);

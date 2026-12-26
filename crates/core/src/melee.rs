@@ -333,8 +333,6 @@ impl World {
         (n, touch): (usize, Touch),
         events: &mut Vec<Event>,
     ) -> bool {
-        let sword = self.data.sword(wave.blow.sword);
-        let light_s = sword.light_s;
         let realm = wave.blow.ail.realm;
         let blow = wave.blow.sharpened(&self.player).braced(&self.player);
         let enemy = &mut self.enemies[n];
@@ -355,7 +353,7 @@ impl World {
         self.player.relic.take_bastion(blow.stamp);
         let counted = wave.bites > 0;
         self.player
-            .landed_hit((!counted).then_some((blow.sword, light_s)), events);
+            .landed_hit((!counted).then_some(blow.feed()), events);
         self.pull_thread(&[hit], blow.sword, events);
         true
     }

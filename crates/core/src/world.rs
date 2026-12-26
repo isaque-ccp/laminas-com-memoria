@@ -1180,7 +1180,7 @@ impl World {
             // A mana e a vida por acerto vêm uma vez por ataque, acerte quantos alvos acertar.
             let feeds = n == 0 && !attack.landed && !blow.skill;
             self.player
-                .landed_hit(feeds.then_some((sword.id, sword.light_s)), events);
+                .landed_hit(feeds.then_some(blow.feed()), events);
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }
@@ -1273,6 +1273,9 @@ impl World {
             } else {
                 self.leave_loot(enemy.kind, enemy.pos, events);
             }
+            let share = self.player.stat(AffixKind::Thirst) * self.player.max_hp;
+            let thirst = self.player.bonus.thirst + share;
+            self.player.heal(thirst, events);
         }
         for id in found {
             self.find_sword(id, events);

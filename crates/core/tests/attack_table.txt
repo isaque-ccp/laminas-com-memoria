@@ -50,11 +50,11 @@ UltimaGota combo2: [Light(1) 19@1] 6:15 [Light(2) 19@19] 25:16 [Branch(Spin) 29@
 UltimaGota final: [Finisher 33@1] 10:119
 UltimaGota troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:38!
 UltimaGota contra: [Counter 19@4] 4:23
-Presa leves: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Light(3) 14@28] 33:20 [Light(1) 14@42] 47:14 [Light(2) 14@56] 61:14 [Light(3) 14@70] 75:22 [Light(1) 14@84] 89:15 [Light(2) 14@98] 103:16 [Light(3) 14@112] 117:24 [Light(1) 14@126] 131:17 [Light(2) 14@140] 145:17
+Presa leves: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Light(3) 14@28] 33:20 34:3Venom [Light(1) 14@42] 47:14 [Light(2) 14@56] 61:14 64:5Venom [Light(3) 14@70] 75:22 [Light(1) 14@84] 89:15 94:10Venom [Light(2) 14@98] 103:16 [Light(3) 14@112] 117:24 124:10Venom [Light(1) 14@126] 131:17 [Light(2) 14@140] 145:17
 Presa pesado: [Heavy 23@1] 7:22
 Presa carregado: [Heavy 23@1] 7:22
 Presa combo1: [Light(1) 14@1] 5:12 [Branch(Retreat) 22@14] 21:19 21:7Venom
-Presa combo2: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Branch(Triple) 29@28] 37:11 37:14Venom 40:11 43:11
+Presa combo2: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Branch(Triple) 29@28] 34:2Venom 37:11 37:14Venom 40:11 43:11
 Presa final: [Finisher 33@1] 10:95 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
 Presa troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:15 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
 FioDaForja leves: [Light(1) 19@1] 6:13 [Light(2) 19@19] 25:13 35:2Ember [Light(3) 19@38] 44:20 [Light(1) 19@57] 63:14 65:3Ember [Light(2) 19@76] 82:15 [Light(3) 19@95] 95:3Ember 101:23 [Light(1) 19@114] 120:16 125:3Ember [Light(2) 19@133] 139:16
@@ -100,26 +100,26 @@ HasteCarmesim combo1: [Light(1) 25@1] 8:22 [Branch(Sweep) 30@25] 35:32
 HasteCarmesim combo2: [Light(1) 25@1] 8:22 [Light(2) 25@25] 33:23 [Branch(Skewer) 38@50] 62:45
 HasteCarmesim final: [Finisher 33@1] 10:172
 HasteCarmesim troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:27
-LinguaBifida leves: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 [Light(3) 19@38] 44:31 [Light(1) 19@57] 63:21 [Light(2) 19@76] 82:22 [Light(3) 19@95] 101:34 [Light(1) 19@114] 120:24 [Light(2) 19@133] 139:24
+LinguaBifida leves: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 35:2Venom [Light(3) 19@38] 44:31 [Light(1) 19@57] 63:21 65:8Venom [Light(2) 19@76] 82:22 [Light(3) 19@95] 95:10Venom 101:34 [Light(1) 19@114] 120:24 125:10Venom [Light(2) 19@133] 139:24
 LinguaBifida pesado: [Heavy 31@2] 11:34 40:1Venom 70:1Venom 100:1Venom 130:1Venom 160:1Venom 190:1Venom
 LinguaBifida carregado: [Heavy 31@37] 46:68! 75:1Venom 105:1Venom 135:1Venom 165:1Venom 195:1Venom 225:1Venom
-LinguaBifida combo1: [Light(1) 19@1] 6:19 [Branch(Draw) 19@20] 25:32 54:2Venom 84:2Venom 114:2Venom 144:2Venom 174:2Venom 204:2Venom
-LinguaBifida combo2: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 [Branch(Spin) 29@39] 47:41 76:6Venom 106:6Venom 136:6Venom 166:6Venom 196:6Venom 226:6Venom
+LinguaBifida combo1: [Light(1) 19@1] 6:19 [Branch(Draw) 19@20] 25:32 35:2Venom 65:2Venom 95:2Venom 125:2Venom 155:2Venom 185:2Venom
+LinguaBifida combo2: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 35:2Venom [Branch(Spin) 29@39] 47:41 65:6Venom 95:6Venom 125:6Venom 155:6Venom 185:6Venom 215:6Venom
 LinguaBifida final: [Finisher 33@1] 10:148 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
 LinguaBifida troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:47! 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
 LinguaBifida contra: [Counter 19@4] 4:29
-Mandibula leves: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 [Light(3) 36@72] 76:2Venom 83:53 [Light(1) 36@108] 112:3Venom 119:37 [Light(2) 36@144] 148:4Venom
+Mandibula leves: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 70:2Venom [Light(3) 36@72] 83:53 100:3Venom [Light(1) 36@108] 119:37 130:4Venom [Light(2) 36@144]
 Mandibula pesado: [Heavy 58@1] 18:59 47:1Venom 77:1Venom 107:1Venom 137:1Venom 167:1Venom 197:1Venom
 Mandibula carregado: [Heavy 58@1] 18:59 47:1Venom 77:1Venom 107:1Venom 137:1Venom 167:1Venom 197:1Venom 227:1Venom
-Mandibula combo1: [Light(1) 36@1] 11:33 [Branch(Shoulder) 29@36] 40:1Venom 45:41 74:2Venom 104:2Venom 134:2Venom 164:2Venom 194:2Venom
-Mandibula combo2: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 [Branch(Leap) 54@72] 76:2Venom 106:2Venom 136:2Venom 166:2Venom 196:2Venom 226:2Venom
+Mandibula combo1: [Light(1) 36@1] 11:33 [Branch(Shoulder) 29@36] 40:1Venom 45:41 70:2Venom 100:2Venom 130:2Venom 160:2Venom 190:2Venom
+Mandibula combo2: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 70:2Venom [Branch(Leap) 54@72] 100:2Venom 130:2Venom 160:2Venom 190:2Venom 220:2Venom
 Mandibula final: [Finisher 33@1] 10:257 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
 Mandibula troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:41 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
-CaudaLonga leves: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 [Light(3) 25@50] 58:41 [Light(1) 25@75] 83:29 [Light(2) 25@100] 108:30 [Light(3) 25@125] 133:46 [Light(1) 25@150]
+CaudaLonga leves: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 37:4Venom [Light(3) 25@50] 58:41 67:6Venom [Light(1) 25@75] 83:29 97:8Venom [Light(2) 25@100] 108:30 [Light(3) 25@125] 127:10Venom 133:46 [Light(1) 25@150]
 CaudaLonga pesado: [Heavy 40@1] 13:46 42:1Venom 72:1Venom 102:1Venom 132:1Venom 162:1Venom 192:1Venom
 CaudaLonga carregado: [Heavy 40@1] 13:46 42:1Venom 72:1Venom 102:1Venom 132:1Venom 162:1Venom 192:1Venom 222:1Venom
-CaudaLonga combo1: [Light(1) 25@1] 8:26 [Branch(Sweep) 30@25] 35:37 64:4Venom 94:4Venom 124:4Venom 154:4Venom 184:4Venom
-CaudaLonga combo2: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 [Branch(Skewer) 38@50] 62:52 91:6Venom 121:6Venom 151:6Venom 181:6Venom 211:6Venom
+CaudaLonga combo1: [Light(1) 25@1] 8:26 [Branch(Sweep) 30@25] 35:37 37:4Venom 67:4Venom 97:4Venom 127:4Venom 157:4Venom 187:4Venom
+CaudaLonga combo2: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 37:4Venom [Branch(Skewer) 38@50] 62:52 67:6Venom 97:6Venom 127:6Venom 157:6Venom 187:6Venom 217:6Venom
 CaudaLonga final: [Finisher 33@1] 10:199 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
 CaudaLonga troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:32 48:2Venom 78:2Venom 108:2Venom 138:2Venom 168:2Venom 198:2Venom
 DuasIrmas leves: [Light(1) 12@1] 4:3 6:3 [Light(2) 12@12] 16:3 18:3 [Light(3) 12@24] 28:4 30:4 [Light(1) 12@36] 40:3 42:3 [Light(2) 12@48] 52:3 54:3 [Light(3) 12@60] 64:5 66:5 [Light(1) 12@72] 76:3 78:3 [Light(2) 12@84] 88:3 90:3 [Light(3) 12@96] 100:5 102:5 [Light(1) 12@108] 112:4 114:4 [Light(2) 12@120] 124:4 126:4 [Light(3) 12@132] 136:5 138:5 [Light(1) 12@144] 148:4 150:4
@@ -164,7 +164,7 @@ Crescente None None: [Skill(Crescente) 27@1] 9:13 21:13 49:13 60:13
 Roseira None None: 12:21
 Investida None None: [Skill(Investida) 30@1] 10:26 14:27 39:3Ember 43:3Ember 69:3Ember 73:3Ember 99:3Ember 103:3Ember 129:3Ember 133:3Ember 159:3Ember 163:3Ember
 MareRubra None None: [Skill(MareRubra) 30@1] 10:20 23:20
-SerpenteViva None None: [Skill(SerpenteViva) 27@1] 9:14 25:14 38:2Venom 54:2Venom 68:2Venom 73:14 98:2Venom 102:4Venom 128:2Venom 132:4Venom 158:2Venom 162:4Venom 188:2Venom 192:4Venom 218:2Venom 222:4Venom 248:2Venom 252:4Venom 278:2Venom 282:4Venom 312:4Venom 342:4Venom
+SerpenteViva None None: [Skill(SerpenteViva) 27@1] 9:14 25:14 38:2Venom 54:2Venom 68:2Venom 73:14 84:4Venom 98:2Venom 114:4Venom 128:2Venom 144:4Venom 158:2Venom 174:4Venom 188:2Venom 204:4Venom 218:2Venom 234:4Venom 248:2Venom 264:4Venom 278:2Venom 294:4Venom 324:4Venom 354:4Venom
 Roda None None: [Skill(Roda) 24@1] 8:12
 Risco None None: [Skill(Risco) 45@1] 9:23 18:23
 Badalada None None: [Skill(Badalada) 30@1] 10:12

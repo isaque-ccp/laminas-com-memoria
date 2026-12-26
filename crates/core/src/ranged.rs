@@ -1,7 +1,7 @@
 //! Como o arco e o cajado lutam: a mira, os disparos, a puxada e a carga, a explosão, o orbe parado
 //! e a defesa de cada um.
 
-use crate::ailment::Theme;
+use crate::ailment::{Feed, Theme};
 use crate::branch::{Branch, NOVA_RADIUS};
 use crate::combat::Shape;
 use crate::data::{SwordDef, SwordId, SwordKind};
@@ -101,7 +101,7 @@ struct Struck {
     hit: (EntityId, i32),
     sword: SwordId,
     /// No primeiro acerto do ataque: o tempo do leve da arma e se ele gastou as velas.
-    first: Option<(f32, bool)>,
+    first: Option<(Feed, bool)>,
 }
 
 /// O que os disparos renderam neste passo.
@@ -404,7 +404,7 @@ impl World {
         self.player.heal(won.life, events);
         for Struck { hit, sword, first } in won.struck {
             self.player
-                .landed_hit(first.map(|(light_s, _)| (sword, light_s)), events);
+                .landed_hit(first.map(|(feed, _)| feed), events);
             if let Some((_, spent)) = first {
                 let soul = &mut self.player.soul;
                 match sword {
@@ -550,8 +550,6 @@ impl World {
         let Some(shaft) = &mut wave.shaft else {
             return false;
         };
-        let sword = self.data.sword(blow.sword);
-        let light_s = sword.light_s;
         let mut blow = blow.sharpened(&self.player).braced(&self.player);
         blow.shot = true;
         let enemy = &mut self.enemies[n];
@@ -572,7 +570,7 @@ impl World {
         won.struck.push(Struck {
             hit,
             sword: blow.sword,
-            first: first.then_some((light_s, shaft.spent)),
+            first: first.then_some((blow.feed(), shaft.spent)),
         });
         // O Eco conta um disparo leve como conta um corte.
         if first && blow.light && self.count_light() {
@@ -687,6 +685,7 @@ impl World {
         };
         events.push(Event::Shoved { pos: from });
         let mut landed = Vec::new();
+        let seed = self.player.chance_seed(&attack);
         for enemy in &mut self.enemies {
             let def = self.data.foe(enemy);
             let touch = enemy.touched(def.size, from, |at, size| {
@@ -707,7 +706,7 @@ impl World {
                 push,
                 if toward == Vec2::ZERO { dir } else { toward },
             );
-            blow.ail.seed = self.player.chance_seed(&attack);
+            blow.ail.seed = seed;
             // Um escudo erguido a segura, como a um golpe leve.
             (blow.skill, blow.light, blow.stamp) = (false, true, None);
             if let Some(amount) = land(&mut self.player, enemy, def, (touch, &blow), events) {

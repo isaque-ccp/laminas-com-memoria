@@ -181,11 +181,14 @@ fn fits(
         Temper if !free(g).any(|a| a.tier < g.rarity.top_tier()) => Err(Refusal::TopTier),
         Seal => match choice {
             _ if g.affixes.is_empty() => Err(Refusal::NothingToTake),
+            None if empty => Err(Refusal::NothingChanges),
             None => Err(Refusal::NeedsChoice),
             Some(k) if !g.affixes.iter().any(|a| a.kind == k) => Err(Refusal::WrongPiece),
             Some(_) if choice == g.sealed => Err(Refusal::NothingChanges),
             Some(_) => Ok(()),
         },
+        // Sem status solto nem efeito possível, nenhum dos quatro resultados mudaria nada.
+        Curse if empty && Effect::of(g.item).is_empty() => Err(Refusal::NothingChanges),
         Soul if g.rarity < Rarity::Mythic || g.effect.is_none() => Err(Refusal::NoEffect),
         Essence(family) => {
             if let Some(k) = choice {
@@ -223,6 +226,9 @@ impl World {
         let Some(g) = self.player.gear_by(target) else {
             return vec![];
         };
+        if g.cursed {
+            return vec![];
+        }
         match orb {
             Seal => g.affixes.iter().map(|a| a.kind).collect(),
             Essence(f) => pair(f)

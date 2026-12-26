@@ -30,6 +30,8 @@ pub(crate) struct Ailing {
     pub chance: [f32; 3],
     pub linger: f32,
     pub weight: f32,
+    /// A mana e a vida por acerto da arma.
+    pub feeds: (f32, f32),
     pub area: f32,
     /// O tempo do leve da arma, para a força de fogo e veneno não depender da velocidade dela.
     pub light_s: f32,
@@ -44,6 +46,14 @@ impl Ailing {
     pub fn power_of(&self, theme: Theme) -> f32 {
         self.power[theme as usize]
     }
+}
+
+/// O que um ataque com a arma rende ao acertar, uma vez só, com os status de quando começou.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Feed {
+    pub light_s: f32,
+    pub mana: f32,
+    pub life: f32,
 }
 
 /// Um efeito prestes a pegar: o dano de cada pulso, de que arma é e quanto ele dura a mais.
@@ -77,6 +87,12 @@ pub(crate) fn rest_pulse(damage: i32, rest: u32, every: u32) -> i32 {
 }
 
 impl Blow {
+    /// O que o primeiro acerto deste ataque rende a quem bateu.
+    pub(crate) fn feed(&self) -> Feed {
+        let (mana, life) = self.ail.feeds;
+        Feed { light_s: self.ail.light_s, mana, life }
+    }
+
     /// Um pulso de efeito com a força `mv`: sem crítico, e com o status do tipo uma vez só. O Dano e o
     /// Dano de skill já estão no golpe.
     pub(crate) fn pulse(&self, mv: f32, theme: Theme) -> Pulse {

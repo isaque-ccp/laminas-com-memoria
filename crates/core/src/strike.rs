@@ -154,6 +154,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| sheet.get(k)),
         linger: sheet.get(AffixKind::Linger),
         weight: sheet.get(AffixKind::Weight),
+        feeds: (sheet.get(AffixKind::ManaHit), sheet.get(AffixKind::LifeHit)),
         area: sheet.get(AffixKind::Area),
         light_s: sword.light_s,
         realm: worn.realm,
@@ -388,7 +389,7 @@ pub(crate) fn receive(
             if struck && let Action::Attack(attack) = &mut player.action {
                 attack.landed = true;
             }
-            player.landed_hit(struck.then_some((sword.id, sword.light_s)), events);
+            player.landed_hit(struck.then_some(blow.feed()), events);
             player.remember(sword.id, Move::Counter, true);
         }
         _ if player.unstoppable() => player.endure(def.damage, resist, events),
