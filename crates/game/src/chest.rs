@@ -7,6 +7,7 @@ use laminas_core::loot::Charm;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::gear::{AffixKind, Gear};
 use laminas_core::loot::{CharmKind, Rarity, Reward, Treasure};
+use laminas_core::orb::OrbKind;
 use laminas_core::player::Player;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
@@ -15,6 +16,7 @@ use macroquad::prelude::*;
 use crate::app::App;
 use crate::audio::Sfx;
 use crate::camera::{VIEW_H, VIEW_W};
+use crate::craft;
 use crate::font::Font;
 use crate::gauges::{self, Trade};
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER};
@@ -34,6 +36,9 @@ pub(crate) const SHEET: Rect = Rect {
     w: 280.0,
     h: 133.0,
 };
+/// Com orbes no baú, a ficha encolhe e eles ficam em uma coluna à direita.
+pub(crate) const NARROW: Rect = Rect { x: 4.0, y: 36.0, w: 224.0, h: 133.0 };
+pub(crate) const ORBS: Rect = Rect { x: 230.0, y: 36.0, w: 88.0, h: 133.0 };
 const HINT: &str = "←→ escolhe   X reciclar   E concluir   Esc guarda tudo";
 
 /// O que está marcado para reciclar. Começa tudo como "Guardar".
@@ -153,8 +158,12 @@ pub fn sample(world: &mut World) -> Treasure {
         (Item::Weapon(FioDaForja), Epic),
     ];
     let rewards = pieces.map(|(item, rarity)| world.grant(item, rarity, rarity == Celestial));
+    let orbs = vec![OrbKind::Void, OrbKind::Void, OrbKind::Essence(Family::Forge), OrbKind::Curse];
+    for &orb in &orbs {
+        world.player.orbs.add(orb, 1);
+    }
     Treasure {
-        orbs: vec![],
+        orbs,
         boss: EnemyKind::Bragar,
         rewards: rewards.into(),
         fragments: 22,
@@ -223,6 +232,36 @@ fn burst_out(x: f32, y: f32, tint: Color, burst: f32) {
             1.5,
             color,
         );
+    }
+}
+
+/// Os orbes do baú, um por linha, com quantos vieram de cada.
+pub(crate) fn orb_rows(orbs: &[OrbKind]) -> Vec<(OrbKind, usize)> {
+    OrbKind::ALL
+        .into_iter()
+        .map(|kind| (kind, orbs.iter().filter(|&&o| o == kind).count()))
+        .filter(|&(_, n)| n > 0)
+        .collect()
+}
+
+/// A altura da coluna com tantas linhas.
+fn orbs_height(rows: usize) -> f32 {
+    16.0 + rows as f32 * 11.0
+}
+
+fn orbs(font: &Font, sprites: &Sprites, got: &[OrbKind]) {
+    let rows = orb_rows(got);
+    let height = orbs_height(rows.len());
+    draw_rectangle(ORBS.x, ORBS.y, ORBS.w, height, Color { a: 0.93, ..DARK });
+    font.draw("Orbes", ORBS.x + 4.0, ORBS.y + 1.0, GOLD);
+    for (i, (kind, n)) in rows.into_iter().enumerate() {
+        let y = ORBS.y + 13.0 + i as f32 * 11.0;
+        craft::icon(sprites, kind, ORBS.x + 7.0, y + 4.0, 1.0);
+        font.draw(craft::short(kind), ORBS.x + 14.0, y, PAPER);
+        if n > 1 {
+            let count = format!("x{n}");
+            font.draw(&count, ORBS.right() - 2.0 - font.width(&count) as f32, y, PAPER);
+        }
     }
 }
 
@@ -298,6 +337,10 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
     if !ready {
         return;
     }
+    let area = if t.orbs.is_empty() { SHEET } else { NARROW };
+    if !t.orbs.is_empty() {
+        orbs(font, sprites, &t.orbs);
+    }
     let sum = total(world, t, &app.chest);
     font.draw(&sum, VIEW_W - 4.0 - font.width(&sum) as f32, 0.0, GOLD);
     if let Some(reward) = t.rewards.get(app.cursor) {
@@ -316,7 +359,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             progress: None,
             page: app.page,
         };
-        spoils::sheet(&card, &app.data, font, SHEET);
+        spoils::sheet(&card, &app.data, font, area);
     }
     font.centered(HINT, MIDDLE, VIEW_H - 11.0, FADED);
 }
@@ -442,6 +485,42 @@ mod tests {
         choice.act(&mut cursor, &t, &mut w, MenuAction::Erase);
         assert!(choice.refused.is_empty());
         assert!(verdict(&w, &t, &choice, 5).starts_with("Fortuna!"));
+    }
+
+    #[test]
+    fn a_chest_with_orbs_shows_them_beside_a_narrower_sheet() {
+        let font = crate::font::for_tests();
+        let w = world();
+        let data = w.data.clone();
+        assert!(NARROW.right() <= ORBS.x && ORBS.right() <= VIEW_W);
+        // Cinco orbes diferentes é o máximo de um baú; aqui, todos os nomes.
+        for orb in OrbKind::ALL {
+            let end = ORBS.x + 14.0 + font.width(craft::short(orb)) as f32;
+            assert!(end + 2.0 + font.width("x5") as f32 + 2.0 <= ORBS.right(), "{orb:?}");
+        }
+        assert!(orbs_height(5) <= ORBS.h);
+        let max = (NARROW.w - 8.0) as u32;
+        for (gear, old) in spoils::tests::every_piece(&data) {
+            let set = gear.item.realm().map(|_| 3);
+            let card = Card {
+                gear: &gear,
+                against: old.as_ref(),
+                set,
+                trade: spoils::tests::trade_of(&gear, old.as_ref()),
+                damage: 0.0,
+                new: true,
+                footer: &["Fortuna!   Guardar (a primeira fica)"],
+                progress: None,
+                page: 0,
+            };
+            let (pages, height) = spoils::every_page(&card, &data, &font, NARROW);
+            assert!(NARROW.y + height <= VIEW_H - 11.0, "{gear:?} vs {old:?}: {height}");
+            for row in pages.concat() {
+                assert!(spoils::row_width(&font, &row) <= max, "{row:?} em {gear:?}");
+            }
+        }
+        let got = [OrbKind::Curse, OrbKind::Void, OrbKind::Void];
+        assert_eq!(orb_rows(&got), [(OrbKind::Void, 2), (OrbKind::Curse, 1)]);
     }
 
     #[test]

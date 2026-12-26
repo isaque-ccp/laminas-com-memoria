@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::gear::{Gear, Slot};
 use laminas_core::loadout::LESSON_COST;
+use laminas_core::orb::OrbKind;
 use laminas_core::player::Player;
 use laminas_core::skill::{SkillId, Tag};
 use laminas_core::workshop::{Piece, promotion_chance};
@@ -13,7 +14,9 @@ use laminas_core::world::World;
 use macroquad::math::Rect;
 
 /// Quantas ações a Forja oferece.
-pub const ROWS: usize = 6;
+pub const ROWS: usize = 7;
+/// A linha que abre os orbes.
+pub const CRAFT_ROW: usize = 5;
 /// A metade esquerda, onde a ficha da espada é desenhada.
 pub const SHEET: Rect = Rect {
     x: 4.0,
@@ -24,11 +27,12 @@ pub const SHEET: Rect = Rect {
 pub const HINT: &str = "← → peça   ↑ ↓ ação   X favorito   E confirmar   Esc sair";
 pub const LESSON_HINT: &str = "↑ ↓ skill   E aprender   Esc voltar";
 /// O que diz cada linha da Forja, menos a da Fortuna, que tem números.
-pub const NOTES: [&str; 5] = [
+pub const NOTES: [&str; 6] = [
     "Peças até raras. Protegidas sempre ficam.",
     "Melhora a peça escolhida e mantém o domínio.",
     "Só cria armas que você já encontrou.",
     "Skills de outras classes, após vencer Bragar.",
+    "Orbes mudam os status das peças.",
     "Ouça o que o ferreiro tem a dizer.",
 ];
 
@@ -140,6 +144,16 @@ pub fn follow(old: &[Piece], index: usize, new: &[Piece]) -> usize {
         .chain(before.iter().rev())
         .find_map(|t| new.iter().position(|n| n == t))
         .unwrap_or(0)
+}
+
+/// O que a linha "Criar" diz: quantos orbes há na bolsa.
+pub fn orb_line(p: &Player) -> String {
+    let count: u64 = OrbKind::ALL.iter().map(|&o| u64::from(p.orbs.count(o))).sum();
+    match count {
+        0 => "Nenhum orbe".into(),
+        1 => "1 orbe".into(),
+        n => format!("{n} orbes"),
+    }
 }
 
 /// A linha de baixo da ficha: por onde se anda, e como está a peça.
@@ -330,7 +344,7 @@ mod tests {
                 assert!(font.has(c), "falta '{c}' em {text}");
             }
         }
-        for row in 0..6 {
+        for row in 0..ROWS {
             let line = note(row, 9999);
             assert!(font.width(&line) <= 316, "{row}: {line}");
         }

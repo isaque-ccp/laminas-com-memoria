@@ -19,6 +19,8 @@ pub enum MenuAction {
     More,
     /// Apagar um save ou reciclar peças.
     Erase,
+    /// Comprar um orbe na Forja.
+    Buy,
 }
 
 /// O que as telas precisam saber para escolher a próxima.
@@ -59,6 +61,8 @@ pub enum Screen {
     NewMod,
     Workshop,
     Recycle,
+    /// Os orbes, abertos pela Forja.
+    Craft,
     Chest(laminas_core::loot::Treasure, u32),
     Map,
     Paused,
@@ -171,6 +175,7 @@ impl Screen {
             Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => 1,
             Screen::Workshop => 5,
             Screen::Recycle => 2,
+            Screen::Craft => laminas_core::orb::OrbKind::ALL.len(),
             Screen::Chest(..) => 1,
             Screen::Paused => PAUSE_ITEMS.len(),
             Screen::Playing | Screen::Map | Screen::Dialog(_) | Screen::Victory | Screen::Quit => 1,
@@ -211,6 +216,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Skills, Inventory) => Screen::Status,
         (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
         (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
+        (Screen::Craft, Pause | Inventory) => Screen::Playing,
         (Screen::Chest(..), Confirm | Back) => Screen::Playing,
         (Screen::Paused, Confirm) => match PAUSE_ITEMS[ctx.cursor] {
             CONTINUE => Screen::Playing,

@@ -325,6 +325,8 @@ pub struct FuseMark {
     pub dir: Vec2,
     pub skill: SkillId,
     pub effect: Option<ModId>,
+    /// Quanto a Área aumenta o alcance, para a marca no chão.
+    pub grow: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -364,6 +366,7 @@ impl World {
             dir: blow.dir,
             skill,
             effect: blow.mods.effect(),
+            grow: 1.0 + blow.ail.area,
         };
         self.fuse = Some(Box::new(Fuse {
             mark,

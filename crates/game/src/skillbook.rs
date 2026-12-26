@@ -1,5 +1,6 @@
 //! A aba Skills e as escolhas em tela cheia: a skill e o modificador da criação, e cada
 //! modificador ganho depois.
+use laminas_core::ailment::Theme;
 use laminas_core::boon::Boon;
 use laminas_core::combat::{DamageInput, damage};
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
@@ -185,13 +186,23 @@ fn serves(data: &GameData, id: ModId) -> String {
 pub fn damage_of(world: &World, data: &GameData, skill: SkillId) -> Option<i32> {
     let p = &world.player;
     let sword = data.sword(p.sword()?);
+    let theme = skill.theme().map_or(0.0, |theme| {
+        p.stat(match theme {
+            Theme::Fire => AffixKind::Fire,
+            Theme::Venom => AffixKind::Venom,
+            Theme::Blood => AffixKind::Blood,
+        })
+    });
     Some(damage(&DamageInput {
         base: sword.base,
         mv: data.skill(skill).power * sword.skill_pace(),
         level: p.level,
         strength: p.strength,
         sword_level: p.memory(sword.id).level,
-        class_mult: (1.0 + p.stat(AffixKind::Edge)) * p.edge(sword.id),
+        class_mult: (1.0 + p.stat(AffixKind::Edge))
+            * p.edge(sword.id)
+            * (1.0 + p.stat(AffixKind::Skill))
+            * (1.0 + theme),
         posture_broken: false,
         crit: false,
         cruel: 0.0,
@@ -1684,6 +1695,69 @@ mod tests {
             }
             let hurt = 100_000.0 - world(&mut app).enemies.last().unwrap().hp;
             assert_eq!(hurt, shown as f32, "{sword:?}");
+        }
+    }
+
+    #[test]
+    fn the_damage_shown_counts_the_skill_and_type_stats() {
+        use laminas_core::gear::{Affix, AffixKind, Family, Slot};
+        use laminas_core::world::Event;
+        // A Roda só leva o dano de skill; a Bola de Fogo leva também o de fogo.
+        for (skill, class) in [(SkillId::Roda, ClassId::Ronin), (SkillId::BolaDeFogo, ClassId::Mage)] {
+            let data = crate::load_data(&crate::root()).unwrap();
+            let sword = class.starters()[0];
+            let mut w = World::arena(data.clone(), class, sword, 1);
+            w.player.facing = laminas_core::math::Dir8::Right;
+            let item = laminas_core::workshop::Item::Weapon(sword);
+            let mut plain = w.roll_gear(item, laminas_core::loot::Rarity::Common);
+            plain.affixes.clear();
+            let id = plain.id;
+            w.collect_gear(plain, &mut Vec::new());
+            assert!(w.player.equip_gear(0, id));
+            let ring = laminas_core::workshop::Item::Wear(Slot::Ring, Family::Forge);
+            let mut gear = w.roll_gear(ring, laminas_core::loot::Rarity::Legendary);
+            gear.affixes = [(AffixKind::Skill, 220), (AffixKind::Fire, 280)]
+                .map(|(kind, value)| Affix { kind, tier: 5, value })
+                .into();
+            (gear.effect, gear.ethereal) = (None, false);
+            // O poder fixo do anel é crítico, que dobraria o golpe de vez em quando.
+            let ring_id = gear.id;
+            w.collect_gear(gear, &mut Vec::new());
+            assert!(w.wear(ring_id) || w.player.wears(ring_id));
+            w.player.loadout.fits = Default::default();
+            w.player.loadout.taught.push(skill);
+            assert!(w.player.put_skill(0, Some(skill)));
+            let shown = damage_of(&w, &data, skill).unwrap();
+            let mut hits = Vec::new();
+            // O crítico é sorteado: basta o primeiro acerto sem ele.
+            for _ in 0..20 {
+                w.enemies.clear();
+                w.waves.clear();
+                w.player.mana = w.player.max_mana;
+                w.spawn(
+                    laminas_core::data::EnemyKind::Skeleton,
+                    w.player.pos + laminas_core::math::vec2(18.0, 0.0),
+                );
+                let foe = w.enemies.last_mut().unwrap();
+                (foe.posture, foe.hp, foe.state) = (
+                    100_000.0,
+                    100_000.0,
+                    laminas_core::enemy::EnemyState::Recover { left: 100_000 },
+                );
+                let mut input = Input { skills: [true, false, false], ..Input::default() };
+                for _ in 0..90 {
+                    for event in w.step(&input) {
+                        if let Event::Hit { amount, crit: false, .. } = event {
+                            hits.push(amount);
+                        }
+                    }
+                    input = Input::default();
+                }
+                if !hits.is_empty() {
+                    break;
+                }
+            }
+            assert_eq!(hits.first(), Some(&shown), "{skill:?}");
         }
     }
 

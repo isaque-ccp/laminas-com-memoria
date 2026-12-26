@@ -2,7 +2,7 @@
 
 use crate::ink::Sheet;
 use crate::{
-    bog, castles, crimson, farewell, figure, flasks, foes, font, gleam, land, logo, loot, pins, scenes,
+    bog, castles, crimson, farewell, figure, flasks, foes, font, gleam, land, logo, loot, orbs, pins, scenes,
     serpent, shots, skills, souls, venom, wear,
 };
 
@@ -43,6 +43,7 @@ pub fn all() -> Vec<(&'static str, Sheet)> {
         ("palace", castles::palace()),
         ("bursts", castles::bursts()),
         ("boons", loot::boons()),
+        ("orbs", orbs::orbs()),
         ("skills", skills::skills()),
         ("ground", land::ground()),
         ("water", land::water()),

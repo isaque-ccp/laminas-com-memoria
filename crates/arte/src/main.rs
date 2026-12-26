@@ -19,6 +19,7 @@ mod land;
 mod logo;
 mod loot;
 mod marks;
+mod orbs;
 mod pins;
 #[cfg(test)]
 mod preserve;

@@ -497,7 +497,7 @@ impl AttackState {
     }
 
     /// Quanto a Área multiplica o alcance da skill.
-    fn grow(&self) -> f32 {
+    pub fn grow(&self) -> f32 {
         let area = |worn: &Arc<Outfit>| worn.bonus.sheet.get(AffixKind::Area);
         1.0 + self.outfit.as_ref().map_or(0.0, area)
     }

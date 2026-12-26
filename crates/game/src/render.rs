@@ -23,6 +23,7 @@ use laminas_core::trick::ShotKind;
 use laminas_core::world::{Echo, MATRON_CUP};
 use macroquad::prelude::*;
 
+use crate::craft;
 use crate::app::App;
 use crate::art;
 use crate::atlas::Atlas;
@@ -510,6 +511,15 @@ impl Canvas {
         let jump = (drop.age as f32 / 20.0).min(1.0) * PI;
         let lift = jump.sin() * 14.0 + 5.0 + (clock as f32 / 16.0 + x).sin() * 1.2;
         self.shadow(drop.pos, 0.6);
+        if let Prize::Craft(orb) = drop.prize {
+            let color = crate::hud::rarity_color(craft::orb_grade(orb));
+            draw_circle(x, y - lift, 7.0, Color { a: 0.2, ..color });
+            craft::icon(&self.sprites, orb, x, y - lift, 1.0);
+            // Uma faísca que gira, para o olho achar.
+            let a = clock as f32 / 14.0 + x;
+            draw_rectangle(x + a.cos() * 7.0, y - lift + a.sin() * 5.0, 1.0, 1.0, color);
+            return;
+        }
         if drop.prize!=Prize::Orb {return;}
         let frame=CharmKind::ALL.len() as u32;
         // A gota pisca antes de sumir.
@@ -1394,7 +1404,7 @@ impl Canvas {
                     continue;
                 }
                 WaveKind::Tide => {
-                    aura::tide(wave.pos, wave.dir, session.clock);
+                    aura::tide(wave.pos, wave.dir, session.clock, wave.grow());
                     continue;
                 }
                 WaveKind::Risco => {
@@ -1650,7 +1660,8 @@ impl Canvas {
                     // Com o Pavio, o golpe só aparece quando a marca sai.
                     if attack.cast.form() != Some(ModId::Pavio) {
                         let t = (cut / 1.7).clamp(0.0, 1.0);
-                        aura::area(skill, player.pos, player.facing.vec(), t, attack.cast.effect());
+                        let effect = attack.cast.effect();
+                        aura::area(skill, player.pos, player.facing.vec(), t, effect, attack.grow());
                     }
                     return;
                 }
@@ -1903,9 +1914,9 @@ impl Canvas {
                 let y = fx.pos.y - 40.0 - rise / 2.0;
                 self.font.centered(text, fx.pos.x.round(), y.round(), PAPER);
             }
-            FxKind::Blast { skill, dir, effect } => {
+            FxKind::Blast { skill, dir, effect, grow } => {
                 let t = fx.age as f32 / fx.kind.life() as f32;
-                aura::area(skill, fx.pos, dir, t, effect);
+                aura::area(skill, fx.pos, dir, t, effect, grow);
             }
             FxKind::Quake { radius } => {
                 // Ondas grandes ficam mais transparentes para não esconder avisos inimigos.

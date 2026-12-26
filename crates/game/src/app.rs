@@ -66,6 +66,8 @@ pub struct App {
     pub book: crate::skillbook::Skillbook,
     /// O que está marcado no baú de chefe aberto.
     pub chest: crate::chest::Choice,
+    /// A tela de criar, da Forja.
+    pub craft: crate::craft::Craft,
     pub work_item: usize,
     pub work_note: String,
     /// Curso na lista "Aprender skill" da Forja, quando aberta.
@@ -110,6 +112,7 @@ impl App {
             outfit: Default::default(),
             book: Default::default(),
             chest: Default::default(),
+            craft: Default::default(),
             work_item: 0,
             work_note: String::new(),
             work_lesson: None,
@@ -255,7 +258,8 @@ impl App {
         } else {
             0
         };
-        if screen == Screen::Workshop && self.screen != Screen::Recycle {
+        // Voltar de reciclar ou de criar mantém a peça escolhida.
+        if screen == Screen::Workshop && !matches!(self.screen, Screen::Recycle | Screen::Craft) {
             // A Forja abre na espada que está na mão.
             let held = self.session.as_ref().and_then(|s| {
                 let p = &s.world.player;
@@ -274,6 +278,9 @@ impl App {
         }
         if screen == Screen::Outfit {
             self.outfit = Default::default();
+        }
+        if screen == Screen::Craft {
+            self.craft = Default::default();
         }
         if matches!(screen, Screen::Chest(..)) {
             self.chest = Default::default();
@@ -303,6 +310,10 @@ impl App {
                     if t.rewards.iter().any(|r| r.lucky) {
                         self.sounds.push(Sfx::Return);
                     }
+                }
+                // Os orbes soam um pouco depois das peças, para os dois se ouvirem.
+                if age == 40 && let Some(best) = t.orbs.iter().map(|&o| crate::craft::orb_grade(o)).max() {
+                    self.sounds.push(crate::audio::prize_sound(best));
                 }
             }
         }
@@ -364,6 +375,10 @@ impl App {
             }
             return;
         }
+        // Só a tela de criar compra; nas outras o mesmo botão tem outro comando.
+        if action == MenuAction::Buy && self.screen != Screen::Craft {
+            return;
+        }
         self.page = 0;
         if let Screen::Chest(t, _) = &self.screen {
             let Some(session) = &mut self.session else { return };
@@ -386,6 +401,9 @@ impl App {
             return;
         }
         if self.screen == Screen::Workshop && self.work(action) {
+            return;
+        }
+        if self.screen == Screen::Craft && self.in_craft(action) {
             return;
         }
         if self.screen == Screen::Skills && self.in_skills(action) {
@@ -804,7 +822,15 @@ impl App {
                     }
                     return true;
                 }
-                5 => {
+                forge::CRAFT_ROW => {
+                    if target.is_some() {
+                        self.go(Screen::Craft);
+                    } else {
+                        self.work_note = "Você ainda não tem peças".into();
+                    }
+                    return true;
+                }
+                6 => {
                     let tip = s.smith_tip(&self.texts);
                     self.go(Screen::Dialog(tip));
                     return true;
@@ -2112,5 +2138,219 @@ mod tests {
         assert_eq!(player.action, Action::Free);
         assert_eq!(player.flasks[0].uses, FLASK_USES - 1);
         assert_eq!(player.sipping(FlaskKind::Life), Some(1.0));
+    }
+
+    use laminas_core::gear::{Affix, AffixKind, GearId};
+    use laminas_core::orb::OrbKind;
+
+    /// Uma partida com uma peça desse tipo, já gravada, parada na tela de criar.
+    fn at_the_orbs(dir: &Folder, item: Item, orbs: &[(OrbKind, u32)]) -> (App, GearId) {
+        let mut app = open(dir);
+        start(&mut app);
+        let world = &mut app.session.as_mut().unwrap().world;
+        let mut gear = world.roll_gear(item, Rarity::Rare);
+        (gear.ethereal, gear.favorite) = (false, false);
+        let affix = |kind| Affix { kind, tier: 2, value: 40 };
+        gear.affixes = vec![affix(AffixKind::Edge), affix(AffixKind::Luck)];
+        let id = gear.id;
+        world.collect_gear(gear, &mut Vec::new());
+        for &(orb, n) in orbs {
+            world.player.orbs.add(orb, n);
+        }
+        assert!(app.save());
+        app.go(Screen::Workshop);
+        let pieces = forge::pieces(&app.session.as_ref().unwrap().world.player);
+        app.work_item = pieces.iter().position(|&t| t == id).unwrap();
+        app.cursor = forge::CRAFT_ROW;
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.screen, Screen::Craft);
+        (app, id)
+    }
+
+    const RING: Item = Item::Wear(Slot::Ring, Family::Forge);
+
+    fn pick(app: &mut App, orb: OrbKind) {
+        app.cursor = OrbKind::ALL.iter().position(|&o| o == orb).unwrap();
+    }
+
+    fn have(app: &App, orb: OrbKind) -> u32 {
+        app.session.as_ref().unwrap().world.player.orbs.count(orb)
+    }
+
+    fn piece(app: &App, id: GearId) -> Gear {
+        app.session.as_ref().unwrap().world.player.gear_by(id).unwrap().clone()
+    }
+
+    /// O que ficou gravado, como se o jogo tivesse fechado agora.
+    fn reopened(dir: &Folder) -> App {
+        let mut app = open(dir);
+        app.act(MenuAction::Confirm);
+        app
+    }
+
+    #[test]
+    fn the_forge_opens_the_orbs_on_the_chosen_piece_and_takes_it_back() {
+        use MenuAction::*;
+        let dir = folder("criar-abre");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[]);
+        let shown = app.work_item;
+        assert_eq!((app.cursor, piece(&app, id).id), (0, id));
+        app.act(Right);
+        let other = app.work_item;
+        assert_ne!(other, shown);
+        app.act(Down);
+        app.act(Up);
+        app.act(Up);
+        assert_eq!(app.cursor, OrbKind::ALL.len() - 1);
+        // X não faz nada aqui: nem protege, nem gasta.
+        app.act(Erase);
+        app.act(Back);
+        assert_eq!((&app.screen, app.cursor, app.work_item), (&Screen::Workshop, forge::CRAFT_ROW, other));
+        app.act(Confirm);
+        assert_eq!((&app.screen, app.cursor, app.work_item), (&Screen::Craft, 0, other));
+        app.act(Filter);
+        assert_eq!(app.craft.panel, crate::craft::Panel::Odds);
+        app.act(Back);
+        assert_eq!(app.screen, Screen::Craft);
+        app.act(Pause);
+        assert_eq!(app.screen, Screen::Playing);
+    }
+
+    #[test]
+    fn an_orb_is_saved_the_moment_it_is_used() {
+        let dir = folder("criar-grava");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(OrbKind::Temper, 2)]);
+        let before = piece(&app, id);
+        pick(&mut app, OrbKind::Temper);
+        app.act(MenuAction::Confirm);
+        let after = piece(&app, id);
+        assert_ne!(after.affixes, before.affixes);
+        assert_eq!(have(&app, OrbKind::Temper), 1);
+        let change = app.craft.change.as_ref().unwrap();
+        assert_eq!((&change.before, &change.after), (&before, &after));
+        let saved = reopened(&dir);
+        assert_eq!((have(&saved, OrbKind::Temper), piece(&saved, id).affixes), (1, after.affixes));
+    }
+
+    #[test]
+    fn buying_spends_the_exact_price_and_is_saved_at_once() {
+        let dir = folder("criar-compra");
+        let (mut app, _) = at_the_orbs(&dir, RING, &[]);
+        let price = app.data.orb(OrbKind::Seal).price.unwrap();
+        app.session.as_mut().unwrap().world.player.workshop.fragments = price + 3;
+        pick(&mut app, OrbKind::Seal);
+        app.act(MenuAction::Buy);
+        let fragments = |app: &App| app.session.as_ref().unwrap().world.player.workshop.fragments;
+        assert_eq!((have(&app, OrbKind::Seal), fragments(&app)), (1, 3));
+        // No controle, o mesmo Y manda apagar logo depois: o aviso da compra fica.
+        app.act(MenuAction::Erase);
+        assert_eq!(app.craft.note, format!("Comprou por {price} fragmentos."));
+        let saved = reopened(&dir);
+        assert_eq!((have(&saved, OrbKind::Seal), fragments(&saved)), (1, 3));
+        app.act(MenuAction::Buy);
+        assert_eq!(app.craft.note, format!("Faltam {} fragmentos.", price - 3));
+        pick(&mut app, OrbKind::Curse);
+        app.act(MenuAction::Buy);
+        assert_eq!(app.craft.note, "Não se vende: só cai.");
+        assert_eq!((have(&app, OrbKind::Seal), have(&app, OrbKind::Curse), fragments(&app)), (1, 0, 3));
+    }
+
+    #[test]
+    fn a_refused_orb_is_not_spent() {
+        let dir = folder("criar-recusa");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(OrbKind::Ether, 1), (OrbKind::Chance, 1)]);
+        let before = piece(&app, id);
+        pick(&mut app, OrbKind::Ether);
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.craft.note, "Só em capacete, luva, cinto ou bota.");
+        pick(&mut app, OrbKind::Growth);
+        app.act(MenuAction::Confirm);
+        assert_eq!(app.craft.note, "Você não tem esse orbe.");
+        assert_eq!((have(&app, OrbKind::Ether), have(&app, OrbKind::Chance)), (1, 1));
+        assert_eq!(piece(&app, id), before);
+        assert_eq!(app.craft.panel, crate::craft::Panel::List);
+    }
+
+    #[test]
+    fn the_cursed_orb_and_a_protected_piece_ask_before_spending() {
+        use crate::craft::Panel;
+        use MenuAction::*;
+        let dir = folder("criar-confirma");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(OrbKind::Curse, 1), (OrbKind::Chance, 2)]);
+        let asking = Panel::Confirm { yes: false, choice: None };
+        pick(&mut app, OrbKind::Curse);
+        app.act(Confirm);
+        // O padrão é voltar: apertar E de novo não gasta.
+        assert_eq!(app.craft.panel, asking);
+        app.act(Confirm);
+        assert_eq!((&app.craft.panel, have(&app, OrbKind::Curse)), (&Panel::List, 1));
+        app.act(Confirm);
+        app.act(Right);
+        app.act(Confirm);
+        assert_eq!((have(&app, OrbKind::Curse), piece(&app, id).cursed), (0, true));
+
+        let dir = folder("criar-protegida");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(OrbKind::Chance, 2)]);
+        app.session.as_mut().unwrap().world.player.toggle_favorite(id);
+        app.act(Confirm);
+        assert_eq!(app.craft.panel, asking);
+        app.act(Back);
+        assert_eq!((&app.craft.panel, have(&app, OrbKind::Chance)), (&Panel::List, 2));
+        app.act(Confirm);
+        app.act(Left);
+        app.act(Confirm);
+        assert_eq!(have(&app, OrbKind::Chance), 1);
+    }
+
+    #[test]
+    fn the_seal_and_the_essences_ask_which_status() {
+        use crate::craft::Panel;
+        use MenuAction::*;
+        let dir = folder("criar-escolha");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(OrbKind::Seal, 1)]);
+        pick(&mut app, OrbKind::Seal);
+        app.act(Confirm);
+        assert_eq!(app.craft.panel, Panel::Choose(0));
+        app.act(Down);
+        app.act(Confirm);
+        assert_eq!(piece(&app, id).sealed, Some(AffixKind::Luck));
+        assert_eq!(have(&app, OrbKind::Seal), 0);
+
+        let forge_essence = OrbKind::Essence(Family::Forge);
+        let dir = folder("criar-essencia");
+        let (mut app, id) = at_the_orbs(&dir, RING, &[(forge_essence, 1)]);
+        let world = &app.session.as_ref().unwrap().world;
+        let choices = world.orb_choices(forge_essence, id);
+        assert!(!choices.is_empty());
+        pick(&mut app, forge_essence);
+        app.act(Confirm);
+        assert_eq!(app.craft.panel, Panel::Choose(0));
+        app.act(Back);
+        assert_eq!((&app.craft.panel, have(&app, forge_essence)), (&Panel::List, 1));
+        app.act(Confirm);
+        app.act(Confirm);
+        assert_eq!(have(&app, forge_essence), 0);
+        assert!(piece(&app, id).affixes.iter().any(|a| a.kind == choices[0]));
+    }
+
+    #[test]
+    fn only_the_orb_screen_buys() {
+        let dir = folder("criar-so-aqui");
+        let (mut app, _) = at_the_orbs(&dir, RING, &[]);
+        app.act(MenuAction::Back);
+        app.work_note = "aviso".into();
+        app.act(MenuAction::Buy);
+        assert_eq!((app.work_note.as_str(), app.cursor), ("aviso", forge::CRAFT_ROW));
+    }
+
+    #[test]
+    fn the_orbs_of_a_boss_chest_sound_after_the_pieces() {
+        let dir = folder("bau-orbes");
+        let (mut app, mut treasure) = at_the_chest(&dir);
+        treasure.orbs = vec![OrbKind::Essence(Family::Forge)];
+        app.go(Screen::Chest(treasure, app.clock));
+        app.sounds.clear();
+        wait(&mut app);
+        assert!(app.sounds.contains(&Sfx::DropEpic), "{:?}", app.sounds);
     }
 }

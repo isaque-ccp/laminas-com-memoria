@@ -279,8 +279,9 @@ pub fn area_radius(skill: SkillId) -> f32 {
 }
 
 /// O corte de uma skill de área em `at`. `t` vai de 0 a 1.
-pub fn area(skill: SkillId, at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
-    let radius = area_radius(skill);
+/// `grow` é quanto a Área aumenta o alcance.
+pub fn area(skill: SkillId, at: Pos, dir: Pos, t: f32, effect: Option<ModId>, grow: f32) {
+    let radius = area_radius(skill) * grow;
     match skill {
         SkillId::PrisaoDeGelo => {
             let color = tinted(SKY, effect);
@@ -295,7 +296,7 @@ pub fn area(skill: SkillId, at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
             mod_accents(center, radius, t, effect, 1.0 - t);
         }
         SkillId::Badalada => badalada(at, dir, radius, t, effect),
-        SkillId::Desafio => desafio(at, dir, t, effect),
+        SkillId::Desafio => desafio(at, dir, t, effect, grow),
         SkillId::Machadada => machadada(at, radius, t, effect),
         _ => roda(at, dir, radius, t, effect),
     }
@@ -336,7 +337,7 @@ fn badalada(at: Pos, dir: Pos, radius: f32, t: f32, effect: Option<ModId>) {
 }
 
 /// Desafio (Cavaleiro): riscos de luz que correm de longe até o ponto na frente dele.
-fn desafio(at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
+fn desafio(at: Pos, dir: Pos, t: f32, effect: Option<ModId>, grow: f32) {
     let focus = vec2(at.x + dir.x * DESAFIO_SPOT, at.y + dir.y * DESAFIO_SPOT - 5.0);
     let color = tinted(SKY, effect);
     let light = mix_color(color, WHITE, 0.75);
@@ -350,7 +351,7 @@ fn desafio(at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
         if run <= 0.0 || run >= 1.0 {
             continue;
         }
-        let head = DESAFIO_PULL_RADIUS * 0.8 * (1.0 - run * run);
+        let head = DESAFIO_PULL_RADIUS * grow * 0.8 * (1.0 - run * run);
         let tail = head + 20.0 * (1.0 - run * 0.5);
         let (p, q) = (focus + out * head, focus + out * tail);
         draw_line(p.x, p.y, q.x, q.y, 4.0, faded(NIGHT, 0.4));
@@ -365,7 +366,7 @@ fn desafio(at: Pos, dir: Pos, t: f32, effect: Option<ModId>) {
         let a = 1.0 - hit * hit;
         let center = vec2(at.x, at.y - 5.0);
         let swing = aim - 1.4 + hit * 2.8;
-        band(center, DESAFIO_RADIUS * 0.85, (aim - 1.5, swing, 6.0), color, a);
+        band(center, DESAFIO_RADIUS * grow * 0.85, (aim - 1.5, swing, 6.0), color, a);
     }
     mod_accents(focus, 13.0, t, effect, 1.0 - t);
 }
@@ -448,8 +449,9 @@ pub fn pavio(mark: &FuseMark, left: f32, clock: u32) {
         dir,
         skill,
         effect,
+        grow,
     } = *mark;
-    let (center, radius) = (vec2(at.x, at.y), area_radius(skill));
+    let (center, radius) = (vec2(at.x, at.y), area_radius(skill) * grow);
     let color = tinted(Color::new(1.0, 0.78, 0.26, 1.0), effect);
     let urgent = left < 0.28 && (clock / 4).is_multiple_of(2);
     let line = if urgent { WHITE } else { color };
@@ -761,13 +763,13 @@ pub fn stream(from: Pos, to: Pos, clock: u32) {
 }
 
 /// A Maré Rubra: uma crista larga de sangue que corre para `dir`.
-pub fn tide(at: Pos, dir: Pos, clock: u32) {
+pub fn tide(at: Pos, dir: Pos, clock: u32, grow: f32) {
     let (ahead, side) = (vec2(dir.x, dir.y), vec2(-dir.y, dir.x));
     let middle = vec2(at.x, at.y - 3.0);
     // Curva para trás nas pontas, com a borda ondulando.
     let crest = |t: f32, back: f32| {
         let curl = t * t * 13.0 + (t * 8.0 + clock as f32 / 3.0).sin() * 1.5;
-        middle + side * (t * TIDE_HALF) + ahead * (TIDE_DEPTH - curl - back)
+        middle + side * (t * TIDE_HALF * grow) + ahead * (TIDE_DEPTH * grow - curl - back)
     };
     for (wide, back, color) in [
         (13.0, 5.0, faded(NIGHT, 0.85)),

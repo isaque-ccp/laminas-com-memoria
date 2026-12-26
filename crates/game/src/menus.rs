@@ -59,6 +59,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         }
         Screen::Status => crate::statbook::draw(app, font, sprites),
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
+        Screen::Craft => crate::craft::draw(app, font, sprites),
         Screen::Chest(t, start) => {
             crate::chest::draw(app, font, sprites, t, app.clock.wrapping_sub(*start))
         }
@@ -84,7 +85,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     }
 }
 
-fn panel(sprites: &Sprites, x: f32, y: f32, w: f32, h: f32) {
+pub(crate) fn panel(sprites: &Sprites, x: f32, y: f32, w: f32, h: f32) {
     draw_rectangle(x + 2.0, y + 3.0, w, h, Color { a: 0.45, ..DARK });
     sprites.frame(PANEL, Rect::new(x, y, w, h), WHITE);
 }
@@ -961,17 +962,18 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
         ("Melhorar peça", upgrade, true),
         ("Criar cópia", copy, true),
         ("Aprender skill", forge::lesson_subtitle(w), w.flags.bragar),
+        ("Criar", forge::orb_line(p), selected.is_some()),
         ("Conselho do ferreiro", String::new(), true),
     ];
     for (i, (title, value, open)) in rows.iter().enumerate() {
-        let y = 19.5 + i as f32 * 20.5;
+        let y = 19.5 + i as f32 * 18.0;
         let chosen = i == app.cursor;
         if chosen {
             draw_rectangle(
                 162.0,
                 y + 0.5,
                 148.0,
-                if i == 5 { 12.5 } else { 19.5 },
+                if i == forge::ROWS - 1 { 12.5 } else { 17.5 },
                 EMPTY,
             );
             font.draw("→", 165.0, y, if *open { GOLD } else { FADED });

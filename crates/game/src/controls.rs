@@ -78,6 +78,7 @@ fn keys_menu(playing: bool, pressed: impl Fn(KeyCode) -> bool) -> Vec<MenuAction
         (Inventory, &[KeyCode::Tab]),
         (Map, &[KeyCode::M]),
         (Erase, &[KeyCode::X, KeyCode::Delete]),
+        (Buy, &[KeyCode::C]),
         (Filter,&[KeyCode::F]),(Previous,&[KeyCode::Q]),(Next,&[KeyCode::R]),
         (More, &[KeyCode::V]),
     ];
@@ -263,6 +264,12 @@ fn menu_button(button: Button, playing: bool) -> Option<MenuAction> {
     })
 }
 
+/// Os comandos de um botão. Y compra na Forja e apaga nas outras telas: cada uma ouve o seu.
+fn menu_buttons(button: Button, playing: bool) -> impl Iterator<Item = MenuAction> {
+    let buy = (button == Button::North && !playing).then_some(MenuAction::Buy);
+    buy.into_iter().chain(menu_button(button, playing))
+}
+
 /// O que o controle pediu neste quadro.
 #[derive(Default)]
 pub struct PadFrame {
@@ -302,7 +309,7 @@ impl Pad {
             match event.event {
                 EventType::ButtonPressed(button, _) => {
                     events.push(PadEvent::Pressed(button));
-                    frame.menu.extend(menu_button(button, playing));
+                    frame.menu.extend(menu_buttons(button, playing));
                 }
                 EventType::ButtonReleased(button, _) => {
                     events.push(PadEvent::Released(button));
@@ -538,6 +545,12 @@ mod tests {
         assert!(pressed(Button::LeftTrigger).guard && pressed(Button::RightTrigger2).swap);
         assert!(pressed(Button::East).interact);
         assert_eq!(menu_button(Button::Start, true), Some(MenuAction::Pause));
+        // Y compra e apaga nos menus, e no jogo é só o golpe.
+        let north = |playing| menu_buttons(Button::North, playing).collect::<Vec<_>>();
+        assert_eq!(north(false), [MenuAction::Buy, MenuAction::Erase]);
+        assert!(north(true).is_empty());
+        assert_eq!(keys_menu(false, |key| key == KeyCode::C), [MenuAction::Buy]);
+        assert!(keys_menu(true, |key| key == KeyCode::C).is_empty());
         assert_eq!(
             menu_button(Button::Select, true),
             Some(MenuAction::Inventory)

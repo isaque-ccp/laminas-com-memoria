@@ -81,6 +81,8 @@ pub enum FxKind {
         skill: SkillId,
         dir: Vec2,
         effect: Option<ModId>,
+        /// Quanto a Área aumenta o alcance.
+        grow: f32,
     },
     Quake {
         radius: f32,
@@ -578,6 +580,14 @@ impl Session {
         }
     }
 
+    /// Quanto a Área aumenta o alcance do ataque em curso.
+    fn grow(&self) -> f32 {
+        match &self.world.player.action {
+            laminas_core::player::Action::Attack(a) => a.grow(),
+            _ => 1.0,
+        }
+    }
+
     pub fn react(&mut self, event: Event, texts: &Texts) {
         let player = self.world.player.pos;
         self.pulses.hear(&event, self.clock);
@@ -609,18 +619,19 @@ impl Session {
                 }
             }
             Event::Swung(Move::Skill(SkillId::Tremor)) => {
-                let radius = TREMOR_RADIUS;
+                let radius = TREMOR_RADIUS * self.grow();
                 self.show(FxKind::Quake { radius }, player);
                 self.shake = SHAKE;
             }
             Event::FuseArmed(mark) => self.show(FxKind::Dust, mark.pos),
             Event::FuseFired(mark) if mark.skill == SkillId::ChuvaDeFlechas => {
                 let color = crate::aura::tinted(hud::GOLD, mark.effect);
-                self.show(FxKind::Class(Flash::Rain(laminas_core::skill::CHUVA_RADIUS, color)), mark.pos);
+                let radius = laminas_core::skill::CHUVA_RADIUS * mark.grow;
+                self.show(FxKind::Class(Flash::Rain(radius, color)), mark.pos);
             }
             Event::FuseFired(mark) => {
-                let (skill, dir, effect) = (mark.skill, mark.dir, mark.effect);
-                self.show(FxKind::Blast { skill, dir, effect }, mark.pos);
+                let (skill, dir, effect, grow) = (mark.skill, mark.dir, mark.effect, mark.grow);
+                self.show(FxKind::Blast { skill, dir, effect, grow }, mark.pos);
             }
             Event::Quake { pos } => {
                 let radius = self.world.data.boss.tremor_radius;
@@ -740,8 +751,8 @@ impl Session {
                 if let laminas_core::player::Action::Attack(a) = &p.action
                     && a.cast.form() != Some(ModId::Pavio)
                 {
-                    let (dir, effect) = (p.facing.vec(), a.cast.effect());
-                    self.show(FxKind::Blast { skill, dir, effect }, player);
+                    let (dir, effect, grow) = (p.facing.vec(), a.cast.effect(), a.grow());
+                    self.show(FxKind::Blast { skill, dir, effect, grow }, player);
                 }
             }
             Event::Shoved { pos } => self.show(FxKind::Dust, pos),
@@ -966,7 +977,11 @@ impl Session {
                 let trades = gear.is_some_and(Gear::trades_life);
                 self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:false,new:false});
             }
-            Event::OrbGained { .. } => self.save_due = true,
+            Event::OrbGained { orb, .. } => {
+                self.save_due = true;
+                let count = self.world.player.orbs.count(orb);
+                self.toast(format!("{} (x{count})", self.world.data.orb(orb).name));
+            }
             Event::Scrapped { fragments, .. } => {
                 self.save_due = true;
                 self.toast(format!("Reciclada: +{fragments} fragmentos"));
@@ -1109,6 +1124,106 @@ mod tests {
         for _ in 0..175 { s.tick(&mut latch, &texts); }
         assert!(s.fx.iter().any(|f| matches!(f.kind, FxKind::Blast { skill: SkillId::PrisaoDeGelo, .. })));
         assert!(s.sounds.contains(&Sfx::Shatter));
+    }
+
+    /// Uma peça com Área, vestida. Devolve quanto a skill passa a alcançar.
+    fn widened(s: &mut Session) -> f32 {
+        use laminas_core::gear::{Affix, AffixKind};
+        let item = Item::Amulet(laminas_core::loot::CharmKind::Fang);
+        let mut gear = s.world.roll_gear(item, Rarity::Legendary);
+        gear.affixes = vec![Affix { kind: AffixKind::Area, tier: 5, value: 150 }];
+        gear.effect = None;
+        let id = gear.id;
+        s.world.collect_gear(gear, &mut Vec::new());
+        assert!(s.world.wear(id) || s.world.player.wears(id));
+        1.0 + s.world.player.stat(AffixKind::Area)
+    }
+
+    fn cast(s: &mut Session, texts: &Texts, skill: SkillId, pavio: bool, steps: u32) {
+        let p = &mut s.world.player;
+        p.loadout.taught.push(skill);
+        p.put_skill(0, Some(skill));
+        p.mana = p.max_mana;
+        if pavio {
+            p.loadout.mods.push(ModId::Pavio);
+            assert!(s.world.fit(0, ModId::Pavio));
+        }
+        let mut latch = Latch::default();
+        latch.read(Input { skills: [true, false, false], ..Input::default() });
+        for _ in 0..steps {
+            s.tick(&mut latch, texts);
+        }
+    }
+
+    #[test]
+    fn the_drawings_of_area_skills_grow_with_area() {
+        use laminas_core::skill::{CHUVA_RADIUS, TREMOR_RADIUS};
+        let (mut s, texts) = session();
+        let grow = widened(&mut s);
+        assert!(grow > 1.1);
+        cast(&mut s, &texts, SkillId::Tremor, false, 1);
+        let quake = |f: &Fx| match f.kind {
+            FxKind::Quake { radius } => Some(radius),
+            _ => None,
+        };
+        let mut seen = None;
+        for _ in 0..120 {
+            seen = seen.or_else(|| s.fx.iter().find_map(quake));
+            s.tick(&mut Latch::default(), &texts);
+        }
+        assert_eq!(seen, Some(TREMOR_RADIUS * grow));
+
+        for pavio in [false, true] {
+            let (mut s, texts) = session();
+            let grow = widened(&mut s);
+            cast(&mut s, &texts, SkillId::PrisaoDeGelo, pavio, 1);
+            let mut seen = None;
+            for _ in 0..220 {
+                if let Some(mark) = s.world.fuse_mark() {
+                    assert_eq!(mark.grow, grow, "a marca do Pavio");
+                }
+                seen = seen.or_else(|| {
+                    s.fx.iter().find_map(|f| match f.kind {
+                        FxKind::Blast { grow, .. } => Some(grow),
+                        _ => None,
+                    })
+                });
+                s.tick(&mut Latch::default(), &texts);
+            }
+            assert_eq!(seen, Some(grow), "pavio {pavio}");
+        }
+
+        let (mut s, texts) = session();
+        let grow = widened(&mut s);
+        let mut radii = Vec::new();
+        cast(&mut s, &texts, SkillId::ChuvaDeFlechas, true, 1);
+        for _ in 0..260 {
+            s.tick(&mut Latch::default(), &texts);
+            radii.extend(s.fx.iter().filter_map(|f| match f.kind {
+                FxKind::Class(Flash::Rain(radius, _)) => Some(radius),
+                _ => None,
+            }));
+        }
+        assert!(!radii.is_empty());
+        assert!(radii.iter().all(|&r| (r - CHUVA_RADIUS * grow).abs() < 0.01), "{radii:?}");
+    }
+
+    #[test]
+    fn an_orb_on_the_floor_comes_to_the_player_with_its_name_and_sound() {
+        use laminas_core::orb::OrbKind;
+        let (mut s, texts) = session();
+        s.world.enemies.clear();
+        let near = s.world.player.pos + vec2(0.0, 30.0);
+        s.world.let_fall(Prize::Craft(OrbKind::Curse), near);
+        let mut latch = Latch::default();
+        for _ in 0..120 {
+            s.tick(&mut latch, &texts);
+        }
+        assert_eq!(s.world.player.orbs.count(OrbKind::Curse), 1);
+        assert!(s.save_due);
+        let toasts: Vec<&str> = s.toasts.iter().map(|(t, _)| t.as_str()).collect();
+        assert!(toasts.contains(&"Orbe Maldito (x1)"), "{toasts:?}");
+        assert!(s.sounds.contains(&Sfx::DropMythic), "{:?}", s.sounds);
     }
 
     fn light() -> Input {

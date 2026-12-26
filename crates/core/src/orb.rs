@@ -249,6 +249,20 @@ impl World {
         fits(g, orb, choice, &self.data.loot)
     }
 
+    /// Se o orbe serviria à peça, tendo ou não um na bolsa. A tela diz o motivo antes da compra.
+    pub fn orb_would_fit(
+        &self,
+        orb: OrbKind,
+        target: GearId,
+        choice: Option<AffixKind>,
+    ) -> Result<(), OrbRefusal> {
+        let g = self.player.gear_by(target).ok_or(OrbRefusal::WrongPiece)?;
+        if g.cursed {
+            return Err(OrbRefusal::Cursed);
+        }
+        fits(g, orb, choice, &self.data.loot)
+    }
+
     pub fn use_orb(
         &mut self,
         orb: OrbKind,

@@ -5,10 +5,11 @@ use std::path::PathBuf;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{ClassId, EnemyKind};
 use laminas_core::flask::FlaskKind;
-use laminas_core::gear::{Slot, Spot};
+use laminas_core::gear::{Family, Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
 use laminas_core::modifier::ModId;
+use laminas_core::orb::OrbKind;
 use laminas_core::skill::SkillId;
 
 use crate::screens::MenuAction;
@@ -34,6 +35,10 @@ pub enum Cue {
     PieceAt(usize, Spot),
     /// Abre a aba Status.
     Status,
+    /// Põe orbes na bolsa, ou um no chão, ao lado do jogador.
+    Orb(OrbKind, u32, bool),
+    /// Abre a tela de criar, na peça de agora ou em uma nova deste grau e deste espaço.
+    Craft(Option<(usize, Spot)>),
     /// Veste a pior peça antiga e põe a pior nova no chão, na mochila ou no baú.
     Worst(Where),
     /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
@@ -125,6 +130,7 @@ pub enum Where {
     Floor,
     Kept,
     Chest,
+    Craft,
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -151,6 +157,38 @@ impl Capture {
             cues: parse(&text)?,
         }))
     }
+}
+
+fn spot_of(name: &str) -> Result<Spot, String> {
+    Ok(match name {
+        "arma" => Spot::Weapon,
+        "capacete" => Spot::Slot(Slot::Helm),
+        "luva" => Spot::Slot(Slot::Glove),
+        "cinto" => Spot::Slot(Slot::Belt),
+        "bota" => Spot::Slot(Slot::Boot),
+        "anel" => Spot::Slot(Slot::Ring),
+        "amuleto" => Spot::Slot(Slot::Amulet),
+        other => return Err(format!("não conheço o espaço \"{other}\"")),
+    })
+}
+
+fn orb_of(name: &str) -> Result<OrbKind, String> {
+    Ok(match name {
+        "acaso" => OrbKind::Chance,
+        "acrescimo" => OrbKind::Growth,
+        "medida" => OrbKind::Measure,
+        "vazio" => OrbKind::Void,
+        "eter" => OrbKind::Ether,
+        "tempera" => OrbKind::Temper,
+        "selo" => OrbKind::Seal,
+        "alma" => OrbKind::Soul,
+        "maldito" => OrbKind::Curse,
+        "andarilho" => OrbKind::Essence(Family::Wanderer),
+        "forja" => OrbKind::Essence(Family::Forge),
+        "sangue" => OrbKind::Essence(Family::Blood),
+        "veneno" => OrbKind::Essence(Family::Venom),
+        other => return Err(format!("não conheço o orbe \"{other}\"")),
+    })
 }
 
 pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
@@ -204,23 +242,36 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 };
                 Some(match words.next() {
                     None => Cue::Piece(grade),
-                    Some(spot) => Cue::PieceAt(grade, match spot {
-                        "arma" => Spot::Weapon,
-                        "capacete" => Spot::Slot(Slot::Helm),
-                        "luva" => Spot::Slot(Slot::Glove),
-                        "cinto" => Spot::Slot(Slot::Belt),
-                        "bota" => Spot::Slot(Slot::Boot),
-                        "anel" => Spot::Slot(Slot::Ring),
-                        "amuleto" => Spot::Slot(Slot::Amulet),
-                        other => return Err(fail(&format!("não conheço o espaço \"{other}\""))),
-                    }),
+                    Some(spot) => Cue::PieceAt(grade, spot_of(spot).map_err(|e| fail(&e))?),
                 })
             }
+            "orbe" => {
+                let kind = orb_of(word("o nome do orbe")?).map_err(|e| fail(&e))?;
+                let count = number(word("a quantidade")?)?.max(0) as u32;
+                let floor = match words.next() {
+                    None => false,
+                    Some("chao") => true,
+                    Some(other) => return Err(fail(&format!("não conheço \"{other}\""))),
+                };
+                Some(Cue::Orb(kind, count, floor))
+            }
+            "criar" => Some(Cue::Craft(match words.next() {
+                None => None,
+                Some(grade) => {
+                    let grade = match number(grade)? {
+                        n @ 1..=7 => n as usize - 1,
+                        _ => return Err(fail("os graus vão de 1 a 7")),
+                    };
+                    let spot = words.next().ok_or_else(|| fail("falta o espaço"))?;
+                    Some((grade, spot_of(spot).map_err(|e| fail(&e))?))
+                }
+            })),
             "status" => Some(Cue::Status),
             "pior" => Some(Cue::Worst(match words.next() {
                 None => Where::Floor,
                 Some("guardada") => Where::Kept,
                 Some("bau") => Where::Chest,
+                Some("criar") => Where::Craft,
                 Some(other) => return Err(fail(&format!("não conheço \"{other}\""))),
             })),
             "alvo" | "ataque" => Some(Cue::Foe {
@@ -386,6 +437,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "pausa" => MenuAction::Pause,
                 "mapa" => MenuAction::Map,
                 "apaga" => MenuAction::Erase,
+                "compra" => MenuAction::Buy,
                 "armas" => MenuAction::Gear,
                 "filtro"=>MenuAction::Filter,
                 "anterior"=>MenuAction::Previous,
@@ -555,6 +607,30 @@ mod tests {
         let expected = [Where::Floor, Where::Kept, Where::Chest].map(Cue::Worst);
         assert_eq!(cues, expected);
         assert!(parse("pior longe").is_err());
+    }
+
+    #[test]
+    fn a_script_can_give_orbs_and_open_the_craft_screen() {
+        let cues = parse("orbe acaso 3\norbe maldito 1 chao\norbe veneno 2\ncriar\ncriar 7 luva\npior criar\nmenu compra")
+            .unwrap();
+        let expected = [
+            Cue::Orb(OrbKind::Chance, 3, false),
+            Cue::Orb(OrbKind::Curse, 1, true),
+            Cue::Orb(OrbKind::Essence(Family::Venom), 2, false),
+            Cue::Craft(None),
+            Cue::Craft(Some((6, Spot::Slot(Slot::Glove)))),
+            Cue::Worst(Where::Craft),
+            Cue::Menu(MenuAction::Buy),
+        ];
+        assert_eq!(cues, expected);
+        assert!(parse("orbe ouro 1").unwrap_err().contains("orbe"));
+        assert!(parse("orbe acaso").unwrap_err().contains("falta a quantidade"));
+        assert!(parse("orbe acaso 1 longe").is_err());
+        assert!(parse("criar 3").unwrap_err().contains("falta o espaço"));
+        // Os treze orbes têm nome no roteiro.
+        let names = "acaso acrescimo medida vazio eter tempera selo alma maldito andarilho forja sangue veneno";
+        let all: Vec<OrbKind> = names.split(' ').map(|n| orb_of(n).unwrap()).collect();
+        assert_eq!(all, OrbKind::ALL);
     }
 
     #[test]

@@ -175,6 +175,11 @@ pub fn rarity_color(rarity: Rarity) -> Color {
 const SKILLS_X: f32 = 101.0;
 const AFTER_SKILLS: f32 = SKILLS_X + 61.0;
 
+/// A linha do nível e dos pontos para gastar, embaixo das barras.
+const STATUS_ROW: Rect = Rect { x: 0.0, y: 23.0, w: VIEW_W, h: 11.0 };
+/// Onde começa o primeiro aviso: abaixo dessa linha, para um não cobrir o outro.
+const TOAST_Y: f32 = 36.0;
+
 /// Nível em que cada espaço de skill abre.
 pub const SLOT_LEVELS: [u32; 3] = [1, 6, 14];
 const SKILL_KEYS: [&str; 3] = ["L", "U", "O"];
@@ -266,8 +271,9 @@ pub fn draw(session: &Session, font: &Font, sprites: &Sprites) {
             }
         });
         let data = &session.world.data;
-        let x = strip(font, sprites, text, room, 32.0 + i as f32 * 16.0, color.a);
-        crate::naming::draw(font, data, text, x, 31.0 + i as f32 * 16.0, color);
+        let y = TOAST_Y + i as f32 * 16.0;
+        let x = strip(font, sprites, text, room, y, color.a);
+        crate::naming::draw(font, data, text, x, y - 1.0, color);
     }
     // Os cartões ficam do mesmo lado da ficha e repetiriam o que ela diz.
     if sheet.is_none() {
@@ -366,7 +372,7 @@ fn vitals(session: &Session, font: &Font, sprites: &Sprites) {
     let mut x = BARS + 2.0;
     let mut write = |text: &str, color: Color| {
         let w = font.width(text) as f32;
-        shade(x - 2.0, 23.0, w + 5.0, 11.0);
+        shade(x - 2.0, STATUS_ROW.y, w + 5.0, STATUS_ROW.h);
         font.draw(text, x, 21.0, color);
         x += w + 7.0;
     };
@@ -699,4 +705,15 @@ fn boss(session: &Session, font: &Font) {
         draw_rectangle((x + w * mark).round(), 14.0, 1.0, 5.0, DARK);
     }
     bar(x, 21.0, w, 4.0, body.posture / def.posture, GOLD);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_notices_start_below_the_points_box() {
+        // O aviso de pontos fica na linha do nível, e a faixa dos avisos começa um pixel acima de si.
+        assert!(TOAST_Y - 1.0 >= STATUS_ROW.bottom() + 1.0);
+    }
 }

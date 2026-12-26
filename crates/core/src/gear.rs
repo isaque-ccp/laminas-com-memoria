@@ -434,7 +434,7 @@ impl Gear {
         Affix { kind, tier, value }
     }
 
-    pub(crate) fn range(&self, kind: AffixKind, tier: u8, loot: &LootDef) -> (u32, u32, u32) {
+    pub fn range(&self, kind: AffixKind, tier: u8, loot: &LootDef) -> (u32, u32, u32) {
         let tiers = &loot.affixes[kind as usize].tiers;
         let (low, high) = match tiers.get(tier as usize - 1) {
             Some(&range) => range,

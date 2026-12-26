@@ -10,6 +10,7 @@ mod chest;
 mod class_fx;
 mod classpick;
 mod controls;
+mod craft;
 mod emblem;
 mod dodges;
 mod farewell;
@@ -47,7 +48,7 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::flask::FlaskKind;
-use laminas_core::gear::{Family, Slot, Spot};
+use laminas_core::gear::{Family, GearId, Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::{Lands, Place, Realm};
 use laminas_core::loot::{Charm, CharmKind, Prize, Rarity, Reward, Treasure};
@@ -225,6 +226,24 @@ fn play_sounds(app: &mut App, audio: &Audio) {
     for sfx in sounds {
         audio.play(sfx, app.settings.volume);
     }
+}
+
+/// A peça de um grau e de um espaço, para os roteiros.
+fn item_of(grade: usize, spot: Spot) -> Item {
+    match spot {
+        Spot::Weapon => Item::Weapon(SwordId::ALL[grade]),
+        Spot::Slot(Slot::Amulet) => Item::Amulet(CharmKind::ALL[grade]),
+        Spot::Slot(slot) => Item::Wear(slot, Family::ALL[grade % Family::ALL.len()]),
+    }
+}
+
+/// Abre a tela de criar em uma peça.
+fn craft_on(app: &mut App, piece: Option<GearId>) {
+    let at = app.session.as_ref().and_then(|s| {
+        forge::pieces(&s.world.player).iter().position(|&id| Some(id) == piece)
+    });
+    app.go(Screen::Craft);
+    app.work_item = at.unwrap_or(0);
 }
 
 async fn play_script(
@@ -617,15 +636,39 @@ async fn play_script(
                 app.screen = Screen::Status;
                 (app.cursor, app.page) = (0, 0);
             }
+            Cue::Orb(orb, count, floor) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    if floor {
+                        // Cada orbe tem o seu lugar em uma fila, fora do alcance que o puxa.
+                        for n in 0..count {
+                            let across = (craft::frame_of(orb) as f32 - 6.0) * 18.0 + n as f32 * 5.0;
+                            let gap = laminas_core::math::vec2(across, 48.0 + n as f32 * 5.0);
+                            world.let_fall(Prize::Craft(orb), world.player.pos + gap);
+                        }
+                    } else {
+                        world.player.orbs.add(orb, count);
+                    }
+                }
+            }
+            Cue::Craft(new) => {
+                let piece = app.session.as_mut().and_then(|session| {
+                    let world = &mut session.world;
+                    let Some((grade, spot)) = new else {
+                        let p = &world.player;
+                        return p.gear_of(p.sword()?).map(|g| g.id);
+                    };
+                    let gear = world.roll_gear(item_of(grade, spot), Rarity::ALL[grade]);
+                    let id = gear.id;
+                    world.collect_gear(gear, &mut Vec::new());
+                    Some(id)
+                });
+                craft_on(app, piece);
+            }
             Cue::PieceAt(grade, spot) => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
-                    let item = match spot {
-                        Spot::Weapon => Item::Weapon(SwordId::ALL[grade]),
-                        Spot::Slot(Slot::Amulet) => Item::Amulet(CharmKind::ALL[grade]),
-                        Spot::Slot(slot) => Item::Wear(slot, Family::ALL[grade % Family::ALL.len()]),
-                    };
-                    let gear = world.roll_gear(item, Rarity::ALL[grade]);
+                    let gear = world.roll_gear(item_of(grade, spot), Rarity::ALL[grade]);
                     let gap = laminas_core::math::vec2(16.0, 8.0);
                     world.let_fall(Prize::Gear(gear), world.player.pos + gap);
                 }
@@ -644,6 +687,10 @@ async fn play_script(
                             world.let_fall(Prize::Gear(new), world.player.pos + gap);
                         }
                         Where::Kept => world.collect_gear(new, &mut Vec::new()),
+                        Where::Craft => {
+                            world.collect_gear(new, &mut Vec::new());
+                            craft_on(app, Some(id));
+                        }
                         Where::Chest => {
                             world.collect_gear(new, &mut Vec::new());
                             let reward = Reward {

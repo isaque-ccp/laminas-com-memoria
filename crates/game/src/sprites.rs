@@ -103,6 +103,8 @@ pub enum Sheet {
     Logo,
     /// Os frascos de vida e de mana, com o nível pelos usos.
     Flasks,
+    /// Os orbes da Forja, na ordem de `OrbKind::ALL`.
+    Orbs,
     /// Projéteis e efeitos das armas e skills novas.
     #[allow(dead_code)]
     Shots,
@@ -110,7 +112,7 @@ pub enum Sheet {
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 76] = [
+    const FILES: [(&str, u16, u16); 77] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -186,6 +188,7 @@ impl Sheet {
         ("portraits.png", 192, 112),
         ("logo.png", 480, 124),
         ("flasks.png", 32, 32),
+        ("orbs.png", 32, 32),
         ("shots.png", 64, 64),
     ];
 

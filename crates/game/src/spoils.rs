@@ -218,6 +218,19 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
         draw_rectangle(x,y,w,13.0,alpha(DARK,0.93));
         naming::centered(font,&s.world.data,&text,x+w/2.0,y,hud::rarity_color(r));
     }
+    // O orbe mais perto diz o nome, se nenhuma peça está dizendo o dela ali.
+    let player=s.world.player.pos;
+    let orbs=s.world.drops.iter().filter_map(|d| match d.prize {Prize::Craft(orb)=>Some((d,orb)),_=>None});
+    let close=orbs.filter(|(d,_)| d.age>30 && (d.pos-player).length()<90.0 && view.contains(vec2(d.pos.x,d.pos.y)))
+        .min_by(|a,b| (a.0.pos-player).length().total_cmp(&(b.0.pos-player).length()));
+    if let Some((d,orb))=close.filter(|_| nearest.is_none()) {
+        let text=s.world.data.orb(orb).name.as_str();
+        let w=font.width(text) as f32+9.0;
+        let x=(d.pos.x-w/2.0).clamp(view.x+1.0,view.x+view.w-w-1.0);
+        let y=(d.pos.y-34.0).max(view.y+1.0);
+        draw_rectangle(x,y,w,13.0,alpha(DARK,0.93));
+        naming::centered(font,&s.world.data,text,x+w/2.0,y,hud::rarity_color(crate::craft::orb_grade(orb)));
+    }
 }
 
 pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
@@ -294,6 +307,8 @@ pub struct Line {
     pub unit: &'static str,
     /// O efeito da peça comparada que esta não tem.
     pub lost: Option<String>,
+    /// Na Forja, depois de um orbe: o que a linha era antes.
+    pub was: Option<String>,
     pub tone: Tone,
     /// O status da linha, cujo nome pode encolher.
     pub kind: Option<AffixKind>,
@@ -315,6 +330,7 @@ fn line(tone: Tone, text: impl Into<String>) -> Line {
         tenths: false,
         unit: "",
         lost: None,
+        was: None,
         tone,
         kind: None,
         tier: None,
@@ -361,7 +377,7 @@ fn realm_color(realm: Realm) -> Color {
 }
 
 /// Um valor em décimos, com vírgula só quando precisa: 130 é "13" e 2 é "0,2".
-fn decimal(tenths: u32) -> String {
+pub(crate) fn decimal(tenths: u32) -> String {
     match tenths % 10 {
         0 => (tenths / 10).to_string(),
         rest => format!("{},{rest}", tenths / 10),
@@ -593,7 +609,7 @@ fn wear_lines(
 }
 
 /// As duas linhas da troca, com o que muda contra a comparada: ficar com mais vida é ganho.
-fn trade_lines(trade: Trade) -> [Line; 2] {
+pub(crate) fn trade_lines(trade: Trade) -> [Line; 2] {
     let signed = |v: f32| match v.round() as i32 {
         0 => "–".to_string(),
         n => format!("{n:+}"),
@@ -656,6 +672,9 @@ pub(crate) fn mark(line: &Line) -> String {
     if let Some(lost) = &line.lost {
         return format!("↓ {lost}");
     }
+    if let Some(was) = &line.was {
+        return was.clone();
+    }
     match line.delta {
         None => String::new(),
         Some(0) => "igual".into(),
@@ -704,7 +723,7 @@ fn columns(font: &Font, line: &Line) -> (u32, u32, u32, u32) {
 /// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
 pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
     let mut width = columns(font, line).3;
-    if line.delta.is_some() || line.lost.is_some() {
+    if line.delta.is_some() || line.lost.is_some() || line.was.is_some() {
         let gap = if width > 0 { gap(line) } else { 0 };
         width += gap + font.width(&mark(line));
     }
@@ -731,10 +750,11 @@ fn fit(font: &Font, mut from: Line, max: u32) -> Vec<Line> {
         }
         from.text = short_name(kind).to_string();
     }
-    if from.delta.is_some() || from.lost.is_some() {
+    if from.delta.is_some() || from.lost.is_some() || from.was.is_some() {
         let under = Line {
             delta: from.delta.take(),
             lost: from.lost.take(),
+            was: from.was.take(),
             tenths: from.tenths,
             unit: from.unit,
             side: from.side,
@@ -763,15 +783,20 @@ struct Block {
     lines: Vec<Line>,
 }
 
-/// Todas as linhas da ficha, já na largura de `area`, em blocos. O primeiro é o nome.
-fn blocks(card: &Card, data: &GameData, font: &Font, area: Rect) -> Vec<Block> {
-    let max = (area.w - 2.0 * SIDE) as u32;
+/// Todas as linhas da ficha, sem olhar a largura.
+fn whole(card: &Card, data: &GameData) -> Vec<Line> {
     let mut all = lines(card.gear, card.against, card.set, data, card.damage);
     if let Some(trade) = card.trade {
         // Antes do efeito, que é sempre o último e tem o texto embaixo.
         let at = all.iter().position(|l| l.tone == Tone::Effect).unwrap_or(all.len());
         all.splice(at..at, trade_lines(trade));
     }
+    all
+}
+
+/// As linhas já na largura de `area`, em blocos. O primeiro é o nome.
+fn blocks(all: Vec<Line>, font: &Font, area: Rect) -> Vec<Block> {
+    let max = (area.w - 2.0 * SIDE) as u32;
     let mut blocks: Vec<Block> = Vec::new();
     let mut heading: Option<Line> = None;
     let mut before = None;
@@ -807,10 +832,14 @@ fn footer_rows(card: &Card, font: &Font, area: Rect) -> usize {
     card.footer.iter().map(|f| font.wrap(f, max).len()).sum()
 }
 
+fn pages(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Vec<Line>>, f32) {
+    paginate(whole(card, data), card, font, area)
+}
+
 /// As páginas da ficha e o passo das linhas. Quase toda ficha cabe em uma, no passo de sempre ou mais
 /// junto; o resto vira a página, sem calar nada.
-fn pages(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Vec<Line>>, f32) {
-    let blocks = blocks(card, data, font, area);
+pub(crate) fn paginate(all: Vec<Line>, card: &Card, font: &Font, area: Rect) -> (Vec<Vec<Line>>, f32) {
+    let blocks = blocks(all, font, area);
     let footer = footer_rows(card, font, area);
     let whole: Vec<Line> = blocks.iter().flat_map(|b| b.lines.iter().cloned()).collect();
     for step in [STEP, TIGHT] {
@@ -849,7 +878,7 @@ fn pages(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Vec<Line
 }
 
 /// A altura da ficha: a da página mais cheia, para ela não pular na virada.
-fn tall(pages: &[Vec<Line>], step: f32, card: &Card, font: &Font, area: Rect) -> f32 {
+pub(crate) fn tall(pages: &[Vec<Line>], step: f32, card: &Card, font: &Font, area: Rect) -> f32 {
     let longest = pages.iter().map(Vec::len).max().unwrap_or(0);
     ((longest + footer_rows(card, font, area)) as f32 * step + PAD).ceil()
 }
@@ -886,6 +915,13 @@ fn padlock(x: f32, y: f32, color: Color) {
 /// Desenha a ficha de uma peça no alto de `area`. Devolve a altura usada.
 pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     let (rows, step, height) = page(card, data, font, area);
+    paint(&rows, step, height, false, card, data, font, area);
+    height
+}
+
+/// Desenha as linhas de uma página. `lit` acende as que um orbe acabou de mudar.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn paint(rows: &[Line], step: f32, height: f32, lit: bool, card: &Card, data: &GameData, font: &Font, area: Rect) {
     let max = (area.w - 2.0 * SIDE) as u32;
     let grade = hud::rarity_color(card.gear.rarity);
     let set_color = card.gear.item.realm().map_or(FADED, realm_color);
@@ -907,7 +943,8 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     };
     let mut badged = false;
     let mut y = area.y + 1.0;
-    for row in &rows {
+    for row in rows {
+        let changed = row.was.is_some();
         let color = match row.tone {
             Tone::Effect if row.text == "Sem efeito" => FADED,
             Tone::Name | Tone::Grade | Tone::Effect => grade,
@@ -921,12 +958,14 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
             Tone::Trade => WARD,
             Tone::More => GOLD,
         };
+        let color = if changed && lit { GOLD } else { color };
+        let value_color = if changed && lit { GOLD } else { PAPER };
         if !row.text.is_empty() {
             naming::draw(font, data, &row.text, x, y, color);
         }
         let (value, tier, seal, _) = columns(font, row);
         if !row.value.is_empty() {
-            font.draw(&row.value, x + value as f32, y, PAPER);
+            font.draw(&row.value, x + value as f32, y, value_color);
         }
         if let Some(n) = row.tier {
             font.draw(roman(n), x + tier as f32, y, FADED);
@@ -939,6 +978,7 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
             Some(d) if d > 0 => BREATH,
             Some(d) if d < 0 => LIFE,
             None if row.lost.is_some() => LIFE,
+            _ if row.was.is_some() => SKY,
             _ => FADED,
         };
         right(&mark(row), y, change);
@@ -963,7 +1003,6 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     if let Some(part) = card.progress {
         hud::bar(x, area.y + height - 5.0, w, 4.0, part, GOLD);
     }
-    height
 }
 
 /// A pior ficha, para os testes e para as fotos: seis status dos nomes mais largos, efeito extra, selo,

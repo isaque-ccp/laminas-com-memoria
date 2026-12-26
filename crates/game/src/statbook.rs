@@ -931,6 +931,59 @@ mod tests {
         w
     }
 
+    /// Soma as parcelas como a tela as escreve: os pontos, e a porcentagem que os multiplica.
+    fn added(list: &[(String, String)]) -> (f32, f32) {
+        let (mut points, mut percent) = (0.0, 0.0);
+        for (_, share) in list {
+            for part in share.split_whitespace() {
+                let number = part.trim_end_matches('%').replace(',', ".");
+                let number: f32 = number.parse().unwrap_or_else(|_| panic!("{share}"));
+                if part.ends_with('%') {
+                    percent += number / 100.0;
+                } else {
+                    points += number;
+                }
+            }
+        }
+        (points, percent)
+    }
+
+    #[test]
+    fn the_parts_of_the_mana_and_of_the_shield_add_up_to_the_total() {
+        for class in ClassId::ALL {
+            let data = crate::load_data(&crate::root()).unwrap();
+            let mut w = World::arena(data, class, class.starters()[0], 3);
+            put_on(&mut w, wear(Slot::Ring), Rarity::Celestial, &[(AffixKind::Mana, 180)]);
+            put_on(&mut w, wear(Slot::Belt), Rarity::Celestial, &[(AffixKind::Mana, 110)]);
+            put_on(&mut w, Item::Weapon(SwordId::VentoRaso), Rarity::Rare, &[(AffixKind::Mana, 140)]);
+            let (points, percent) = added(&told(&w, AffixKind::Mana));
+            assert_eq!(percent, 0.0);
+            assert_eq!(points, w.player.max_mana.round(), "{class:?}");
+            assert_eq!(shown_of(&w, AffixKind::Mana).text, format!("{points}"));
+
+            // Duas peças etéreas e o status de escudo em uma terceira.
+            for (slot, stats) in [
+                (Slot::Helm, vec![(AffixKind::Ward, 280)]),
+                (Slot::Glove, vec![(AffixKind::Life, 100)]),
+            ] {
+                let mut gear = w.roll_gear(wear(slot), Rarity::Legendary);
+                gear.affixes = stats
+                    .into_iter()
+                    .map(|(kind, value)| Affix { kind, tier: 5, value })
+                    .collect();
+                (gear.ethereal, gear.effect, gear.extra) = (true, None, None);
+                let id = gear.id;
+                w.collect_gear(gear, &mut Vec::new());
+                assert!(w.wear(id));
+            }
+            let (points, percent) = added(&told(&w, AffixKind::Ward));
+            assert!(percent > 0.0 && points > 0.0);
+            // Cada parcela aparece arredondada, por isso a folga de um ponto por peça.
+            let total = points * (1.0 + percent);
+            assert!((total - w.player.max_ward).abs() <= 2.0, "{total} {}", w.player.max_ward);
+        }
+    }
+
     #[test]
     fn the_worst_of_every_stat_fits_and_shows_every_source() {
         let font = for_tests();
