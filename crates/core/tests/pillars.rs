@@ -533,6 +533,7 @@ fn blood_magic_boosts_skills_zeroes_mana_and_pays_with_life_or_shield() {
     w.player.hp = w.player.max_hp;
     w.player.ward = w.player.max_ward;
     let pillar_node = reach_pillar(&mut w, BloodMagic, true);
+    w.player.ward = w.player.max_ward;
     assert_eq!(w.player.max_mana, 0.0);
     assert_eq!(w.player.mana, 0.0);
 
@@ -598,8 +599,8 @@ fn blood_magic_boosts_skills_zeroes_mana_and_pays_with_life_or_shield() {
         Some(Effect::EtherealBody),
         &[],
     );
-    body.player.ward = body.player.max_ward;
     reach_pillar(&mut body, BloodMagic, true);
+    body.player.ward = body.player.max_ward;
     assert_eq!(body.player.max_hp, 1.0);
     let cost = body.player.mana_cost(0, &body.data).unwrap();
     let ward_before = body.player.ward;
@@ -1134,14 +1135,16 @@ fn taking_and_returning_pillars_recomputes_maxima_at_once_without_healing() {
         Some(Effect::EtherealBody),
         &[],
     );
-    w.player.ward = w.player.max_ward * 0.5;
     w.player.mana = w.player.max_mana * 0.5;
-    let ward_before = w.player.ward;
-    let max_ward_before = w.player.max_ward;
     let max_mana_before = w.player.max_mana;
 
     // Lâmina Fantasma com Corpo Etéreo: vida continua 1 (nunca morre), escudo máximo cai 20%, não cura.
-    let pb = reach_pillar(&mut w, PhantomBlade, true);
+    // Chega até a casa anterior primeiro para isolar o pilar das casas do caminho.
+    let pb = reach_pillar(&mut w, PhantomBlade, false);
+    w.player.ward = w.player.max_ward * 0.5;
+    let ward_before = w.player.ward;
+    let max_ward_before = w.player.max_ward;
+    assert!(w.take_node(pb).is_ok());
     assert_eq!(w.player.hp, 1.0);
     assert_eq!(w.player.max_hp, 1.0);
     ratio(w.player.max_ward / max_ward_before, 0.80, 0.01, "Corpo Etéreo + Lâmina Fantasma");

@@ -15,7 +15,7 @@ use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::player::Action;
 use laminas_core::skill::SkillId;
-use laminas_core::tree::{ATTACK_FIRST, LIFE_FIRST};
+use laminas_core::tree::ATTACK_FIRST;
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
@@ -231,10 +231,23 @@ pub fn prepare(w: &mut World, level: u32, id: SwordId) {
     while w.player.level < level {
         w.player.gain_xp(20);
     }
-    for wanted in [ATTACK_FIRST, LIFE_FIRST].into_iter().cycle() {
-        if !w.grow_towards(&wanted) {
-            break;
-        }
+    use laminas_core::gear::AffixKind::*;
+    // O robô experimenta a árvore conforme a classe. O Cavaleiro ganha postura
+    // contra Akane e prefere proteção contra a serpente. O Berserker troca
+    // velocidade por recuperação de fôlego depois do primeiro castelo.
+    for i in 0..w.player.points {
+        let cycle: &[&[_]] = match w.player.class {
+            ClassId::Knight if level > 20 => &[&[Edge], &[Life], &[Guard]],
+            ClassId::Knight if i >= 9 => &[&[Edge], &[Weight]],
+            ClassId::Berserker if i < 9 => &[&[Edge], &[Life], &[Haste]],
+            ClassId::Berserker => &[&[Edge], &[Life], &[Rhythm]],
+            ClassId::Assassin => &[&[Edge], &[Life, Guard]],
+            ClassId::Archer if i < 19 => &[&[Edge, Weight], &[Life]],
+            ClassId::Mage if (9..19).contains(&i) => &[&[Edge], &[Edge], &[Skill]],
+            ClassId::Monk => &[&[Edge, Weight], &[Life, Guard]],
+            _ => &[&[Edge], &[Life]],
+        };
+        assert!(w.grow_towards(cycle[i as usize % cycle.len()]));
     }
     w.player.gain_sword_xp(id, 1000);
     assert!(w.player.put_skill(0, Some(SkillId::taught_by(id))));

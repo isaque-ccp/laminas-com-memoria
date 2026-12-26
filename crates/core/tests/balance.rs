@@ -196,6 +196,22 @@ fn repeating_one_combo_never_beats_playing_the_sword_well() {
     }
 }
 
+/// Máximos de Fio e Precisão na entrega do equipamento (antes de 90fce7a).
+/// A tabela dos orbes mudou tanto os valores quanto os espaços que os aceitam.
+fn old_top(_: &World, kind: AffixKind, item: Item) -> Option<Affix> {
+    use AffixKind::{Edge, Keen};
+    let percent = match (kind, item.slot()) {
+        (Edge, None) => 15,
+        (Keen, None) => 9,
+        (Edge, Some(Slot::Glove | Slot::Ring)) => 3,
+        (Keen, Some(Slot::Ring | Slot::Amulet)) => 2,
+        _ => return None,
+    };
+    Some(Affix { kind, tier: 5, value: percent * 10 })
+}
+
+type Maximum = fn(&World, AffixKind, Item) -> Option<Affix>;
+
 /// O maior valor que um status alcança nesta peça, ou `None` se ele não sai nela.
 fn top(w: &World, kind: AffixKind, item: Item) -> Option<Affix> {
     let def = &w.data.loot.affixes[kind as usize];
@@ -209,10 +225,10 @@ fn top(w: &World, kind: AffixKind, item: Item) -> Option<Affix> {
 }
 
 /// Guarda e veste uma celestial só com o que dá dano.
-fn don_best(w: &mut World, item: Item, effect: Option<Effect>) {
+fn don_best(w: &mut World, item: Item, effect: Option<Effect>, maximum: Maximum) {
     let mut gear = w.roll_gear(item, Rarity::Celestial);
     let kinds = [AffixKind::Edge, AffixKind::Keen].into_iter();
-    gear.affixes = kinds.filter_map(|kind| top(w, kind, item)).collect();
+    gear.affixes = kinds.filter_map(|kind| maximum(w, kind, item)).collect();
     gear.effect = effect;
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
@@ -255,15 +271,15 @@ fn the_best_gear_stays_under_the_ceiling() {
     let before = 1.25 * 1.48 * 1.09;
     let bare = mean_blow(&mut start(), |_| {});
 
-    let best = |kind, effect| {
+    let best = |kind, effect, maximum| {
         let mut w = start();
-        don_best(&mut w, Item::Weapon(sword), effect);
+        don_best(&mut w, Item::Weapon(sword), effect, maximum);
         for slot in Slot::ALL {
             if slot != Slot::Amulet {
-                don_best(&mut w, Item::Wear(slot, Family::Blood), None);
+                don_best(&mut w, Item::Wear(slot, Family::Blood), None, maximum);
             }
         }
-        don_best(&mut w, Item::Amulet(kind), None);
+        don_best(&mut w, Item::Amulet(kind), None, maximum);
         w.flags.bragar = true;
         assert!(w.choose_boon(Boon::AnvilArm));
         w
@@ -277,17 +293,28 @@ fn the_best_gear_stays_under_the_ceiling() {
         ),
         (
             Some(Effect::LastThread),
-            |w| w.player.hp = w.player.max_hp * 0.2,
+            |w| {
+                w.player.hp = w.player.max_hp * 0.2;
+                w.player.ward = 0.0;
+            },
             1.28,
         ),
     ];
     for (effect, ready, most) in steady {
-        let found = CharmKind::ALL
-            .map(|kind| mean_blow(&mut best(kind, effect), ready) / bare)
+        let measure = |maximum| CharmKind::ALL
+            .map(|kind| mean_blow(&mut best(kind, effect, maximum), ready) / bare)
             .into_iter()
             .fold(0.0, f32::max);
+        let found = measure(old_top);
         println!("{effect:?}: {} do teto da etapa 1", found / before);
         assert!(found > before, "o melhor equipamento não valeu: {found}");
         assert!(found <= before * most, "{effect:?}: {}", found / before);
+
+        // Sem árvore, as mesmas peças da versão 4c7a65d continuam dando exatamente
+        // o teto daquela entrega: +99% de dano, 28% de crítico e o efeito ativo.
+        let current = measure(top);
+        let expected = 1.25 * 1.99 * 1.28 * if effect.is_some() { 1.10 } else { 1.0 };
+        println!("{effect:?}: {current} vezes o dano sem peças");
+        assert!((current - expected).abs() < 0.001, "{effect:?}: {current} / {expected}");
     }
 }

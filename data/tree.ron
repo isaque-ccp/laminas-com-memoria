@@ -41,7 +41,7 @@
         (
             name: "Portão do Crítico",
             text: "Começo do Ronin. Para as outras classes,\né passagem e custa um ponto.",
-            ring: (Keen, Light),
+            ring: (Edge, Life),
             left: [
                 Small(Keen), Small(Keen),
                 Notable("Olho Afiado", [(Keen, 3), (Cruel, 8)]),
@@ -66,7 +66,7 @@
         (
             name: "Portão da Esquiva",
             text: "Começo do Assassino. Para as outras,\né passagem e custa um ponto.",
-            ring: (Breath, Poison),
+            ring: (Edge, Life),
             left: [
                 Small(Light), Small(Stride),
                 Notable("Pés de Vento", [(Light, 6), (Stride, 2)]),
@@ -91,7 +91,7 @@
         (
             name: "Portão do Veneno",
             text: "Nenhuma classe começa aqui, por enquanto.\nÉ passagem e custa um ponto.",
-            ring: (VenomRes, Burn),
+            ring: (Edge, Life),
             left: [
                 Small(Poison), Small(Linger),
                 Notable("Presas Úmidas", [(Poison, 8), (Linger, 8)]),
@@ -116,7 +116,7 @@
         (
             name: "Portão do Fogo",
             text: "Começo do Mago. Para as outras classes,\né passagem e custa um ponto.",
-            ring: (FireRes, Mana),
+            ring: (Edge, Life),
             left: [
                 Small(Burn), Small(Linger),
                 Notable("Faísca Viva", [(Burn, 8), (Linger, 8)]),
@@ -141,7 +141,7 @@
         (
             name: "Portão da Magia",
             text: "Começo do Monge. Para as outras classes,\né passagem e custa um ponto.",
-            ring: (Skill, Ward),
+            ring: (Edge, Life),
             left: [
                 Small(Mana), Small(ManaHit),
                 Notable("Fonte Funda", [(Mana, 10), (ManaHit, 6)]),
@@ -166,7 +166,7 @@
         (
             name: "Portão da Defesa",
             text: "Começo do Cavaleiro. Para as outras,\né passagem e custa um ponto.",
-            ring: (Life, Weight),
+            ring: (Edge, Life),
             left: [
                 Small(Ward), Small(Mend),
                 Notable("Manto Sereno", [(Ward, 10), (Mend, 5)]),
@@ -177,7 +177,7 @@
                 Small(Life), Small(Guard),
                 Notable("Constituição", [(Life, 9)]),
                 Small(Life), Small(Guard),
-                Notable("Casco de Ferro", [(Guard, 2), (Life, 3)]),
+                Notable("Casco de Ferro", [(Guard, 1), (Life, 6)]),
                 Pillar(Rampart),
             ],
             right: [
@@ -191,7 +191,7 @@
         (
             name: "Portão da Postura",
             text: "Começo do Berserker. Para as outras,\né passagem e custa um ponto.",
-            ring: (Edge, Bleed),
+            ring: (Edge, Life),
             left: [
                 Small(Weight), Small(Weight),
                 Notable("Marreta", [(Weight, 24)]),
@@ -216,7 +216,7 @@
         (
             name: "Portão do Sangue",
             text: "Começo do Arqueiro. Para as outras,\né passagem e custa um ponto.",
-            ring: (LifeHit, Cruel),
+            ring: (Edge, Life),
             left: [
                 Small(Bleed), Small(Linger),
                 Notable("Talho Fundo", [(Bleed, 8), (Linger, 8)]),
