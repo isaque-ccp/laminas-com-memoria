@@ -2,10 +2,11 @@
 
 use crate::data::{GameData, SwordDef};
 use crate::enemy::EnemyState;
+use crate::flask::FlaskKind;
 use crate::gear::AffixKind;
 use crate::math::{TICK_RATE, ticks};
 use crate::player::{Action, Player};
-use crate::world::World;
+use crate::world::{Event, World};
 
 /// O tempo do leve da Vento Raso. A força das skills é medida contra ele, para não mudar com ela.
 pub const REF_LIGHT_S: f32 = 0.30;
@@ -43,14 +44,14 @@ impl Player {
         matches!(&self.action, Action::Attack(a) if a.links() && a.cast.slot == slot)
     }
 
-    /// Se o espaço está aberto, tem uma skill e há mana para ela.
+    /// Se o espaço está aberto, tem uma skill e há recurso para ela.
     pub fn can_cast(&self, slot: usize, data: &GameData) -> bool {
-        slot < self.open_slots() && self.mana_cost(slot, data).is_some_and(|c| self.mana >= c)
+        slot < self.open_slots() && self.mana_cost(slot, data).is_some_and(|c| self.can_pay_skill(c))
     }
 
-    /// Uma skill sai: o Ki cheio paga no lugar da mana.
-    pub(crate) fn pay_skill(&mut self, cost: f32) {
-        if !self.rule_pay() {
+    /// Uma skill sai: o Ki cheio paga no lugar da mana, ou Magia de Sangue cobra vida.
+    pub(crate) fn pay_skill(&mut self, cost: f32, events: &mut Vec<Event>) {
+        if !self.rule_pay() && !self.pillar_pay_skill(cost, events) {
             self.mana -= cost;
         }
     }
@@ -65,14 +66,14 @@ impl Player {
         self.gain_mana(MANA_PER_LIGHT_S * light_s * (1.0 + bonus));
     }
 
-    /// Refaz a mana máxima depois de mudar uma peça ou a arma na mão. Nunca enche a mana.
+    /// Refaz a mana máxima depois de mudar uma peça, a árvore ou a arma na mão. Nunca enche a mana.
     pub(crate) fn remana(&mut self) {
-        let base = self.max_mana - self.mana_bonus;
-        // Arredondar impede que trocar de arma ou de peça acumule erro de conta.
-        let base = (base * 64.0).round() / 64.0;
         self.mana_bonus = self.stat(AffixKind::Mana);
-        self.max_mana = base + self.mana_bonus;
+        self.max_mana = self.pillar_max_mana(self.base_mana, self.mana_bonus);
         self.mana = self.mana.min(self.max_mana);
+        if self.max_mana <= 0.0 {
+            self.sips[FlaskKind::Mana.index()] = Default::default();
+        }
     }
 
     pub(crate) fn fill_mana(&mut self) {
@@ -80,6 +81,7 @@ impl Player {
     }
 
     fn gain_mana(&mut self, amount: f32) {
+        let amount = amount * self.pillar_mana_gain_mult();
         self.mana = (self.mana + amount).min(self.max_mana);
     }
 }

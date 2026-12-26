@@ -17,6 +17,7 @@ use crate::loot::Bonus;
 use crate::map::Map;
 use crate::modifier::ModId;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
+use crate::pillar::PillarState;
 use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
 use crate::relic::RelicState;
 use crate::rules::{Rule, Strike};
@@ -599,6 +600,9 @@ pub enum GuardResult {
 
 /// Aplica a defesa da espada a um golpe de `incoming` de dano.
 pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> GuardResult {
+    if !player.can_guard() {
+        return GuardResult::None;
+    }
     let Action::Guard { t } = player.action else {
         return GuardResult::None;
     };
@@ -647,6 +651,8 @@ pub struct Player {
     /// A mana das skills e a reserva da classe.
     pub mana: f32,
     pub max_mana: f32,
+    /// Mana base da classe, guardada para recompor o máximo depois de Magia de Sangue.
+    pub(crate) base_mana: f32,
     /// Mana máxima que as peças e a arma na mão somam agora.
     pub(crate) mana_bonus: f32,
     pub flasks: [Flask; 2],
@@ -680,6 +686,8 @@ pub struct Player {
     pub relic: RelicState,
     /// E o que a regra da classe guarda.
     pub rule: Rule,
+    /// E o que os pilares da árvore guardam.
+    pub pillars: PillarState,
     /// E o que os do anel e do amuleto guardam.
     pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
@@ -735,6 +743,7 @@ impl Player {
             // Quem cria o mundo põe a reserva da classe.
             mana: 0.0,
             max_mana: 0.0,
+            base_mana: 0.0,
             mana_bonus: 0.0,
             flasks: [Flask::full(); 2],
             sips: Default::default(),
@@ -757,6 +766,7 @@ impl Player {
             soul: Soul::default(),
             relic: RelicState::default(),
             rule: Rule::default(),
+            pillars: PillarState::default(),
             charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
             loadout: Loadout::default(),
@@ -849,6 +859,7 @@ impl Player {
         self.end_relic();
         self.charmed = CharmedState::default();
         self.rule = Rule::default();
+        self.pillars = PillarState::default();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -901,6 +912,7 @@ impl Player {
         self.rewarded = true;
         self.stamina = (self.stamina + self.dodge_cost()).min(self.max_stamina);
         self.focus = ticks(FOCUS_S);
+        self.pillar_perfect_dodge();
         true
     }
 
@@ -1084,9 +1096,9 @@ impl Player {
         }
     }
 
-    /// Com a Escama e a Leveza. Nunca devolve fôlego.
+    /// Com a Escama, a Leveza e os pilares. Nunca devolve fôlego.
     fn dodge_cost(&self) -> f32 {
-        DODGE_COST * (1.0 - self.stat(AffixKind::Light))
+        DODGE_COST * (1.0 - self.stat(AffixKind::Light)) * self.pillar_dodge_cost()
     }
 
     fn start_light(&mut self, stick: Vec2, sword: &SwordDef, combo: u8) {
@@ -1108,7 +1120,7 @@ impl Player {
             return;
         };
         let def = data.skill(id);
-        self.pay_skill(def.cost);
+        self.pay_skill(def.cost, events);
         let worn = self.outfit_for(sword.id);
         let cast = Cast {
             slot,
@@ -1253,9 +1265,9 @@ impl Player {
         self.begin(attack);
     }
 
-    /// Velocidade de andar em pixels por segundo, com a arma na mão e o status de passo.
+    /// Velocidade de andar em pixels por segundo, com a arma na mão, o passo e os pilares.
     pub(crate) fn walk_speed(&self, sword: Option<SwordId>) -> f32 {
-        WALK_SPEED * self.soul.stride(sword) * (1.0 + self.stat(AffixKind::Stride))
+        WALK_SPEED * self.soul.stride(sword) * (1.0 + self.stat(AffixKind::Stride)) * self.pillar_walk_speed()
     }
 
     fn advance_action(
@@ -1475,8 +1487,9 @@ impl Player {
         if attack.mv == Move::Transition {
             attack.swap_power = self.swap_power();
         }
-        if !attack.crit {
-            let chance = worn.bonus.sheet.get(AffixKind::Keen);
+        attack.crit = self.pillar_crit(&worn.bonus, attack.crit);
+        if !attack.crit && !worn.bonus.pillars().forbids_crit() {
+            let chance = worn.bonus.get(AffixKind::Keen);
             attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
         }
         if attack.cast.seed == 0 {
@@ -1587,7 +1600,7 @@ impl Player {
             return;
         }
         let before = self.hp;
-        let amount = amount * (1.0 + self.stat(AffixKind::Mend));
+        let amount = amount * self.heal_mult();
         self.hp = (self.hp + amount).min(self.max_hp);
         let amount = (self.hp - before).round() as i32;
         if amount > 0 {
@@ -1607,7 +1620,8 @@ impl Player {
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
-        let left = self.hp - self.soak(amount, events);
+        let to_life = self.soak(amount, events);
+        let left = self.hp - self.mind_soak(to_life);
         self.hp = if left <= 0.0 && self.second_chance(events) {
             1.0
         } else {
@@ -1619,6 +1633,7 @@ impl Player {
             self.action = Action::Dead;
             self.clear_sips();
             self.end_relic();
+            self.pillars = PillarState::default();
             events.push(Event::Died);
         }
     }

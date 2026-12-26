@@ -6,7 +6,7 @@ use laminas_core::gear::{AffixKind, GearId};
 use laminas_core::lands::Realm;
 use laminas_core::math::{TICK_RATE, ticks};
 use laminas_core::player::Player;
-use laminas_core::stats::{Source, cap};
+use laminas_core::stats::Source;
 use macroquad::prelude::*;
 
 use crate::app::App;
@@ -139,7 +139,7 @@ fn rate_text(rate: f32) -> String {
 /// Quanta vida um inimigo derrotado devolve.
 pub fn kill_heal(p: &Player) -> f32 {
     let share = p.stat(AffixKind::Thirst) * p.max_hp;
-    (p.bonus.thirst + share) * (1.0 + p.stat(AffixKind::Mend))
+    (p.bonus.thirst + share) * p.heal_mult()
 }
 
 pub fn shown(p: &Player, data: &GameData, kind: AffixKind) -> Shown {
@@ -168,7 +168,7 @@ pub fn shown(p: &Player, data: &GameData, kind: AffixKind) -> Shown {
         LifeHit => (format!("{}/s", percent_text(sum)), sum == 0.0),
         _ => (format!("+{}", percent_text(sum)), sum == 0.0),
     };
-    let over = cap(kind).map_or(0.0, |limit| p.stat_raw(kind) - limit);
+    let over = p.cap(kind).map_or(0.0, |limit| p.stat_raw(kind) - limit);
     let excess = (over > 0.0005).then(|| format!("+{} sobra", percent_text(over)));
     Shown { text, dim, excess }
 }
@@ -434,7 +434,7 @@ pub fn detail(
     let now = shown(p, data, kind);
     let head = pair(font, &def.name, &now.text, Tone::Title);
     let mut blocks = Vec::new();
-    if let Some(limit) = cap(kind) {
+    if let Some(limit) = p.cap(kind) {
         let limit = format!("máximo {}", percent_text(limit));
         let excess = now.excess.unwrap_or_default();
         blocks.push(pair(font, &limit, &excess, Tone::Note));

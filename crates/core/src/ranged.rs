@@ -206,6 +206,9 @@ impl Player {
 
     /// Se a defesa pode subir agora. A do arco é uma pancada, paga na hora.
     pub(crate) fn raise_guard(&mut self, sword: &SwordDef) -> bool {
+        if !self.can_guard() && sword.kind != SwordKind::Bow {
+            return false;
+        }
         match sword.kind {
             SwordKind::Bow => self.spend(SHOVE_COST),
             SwordKind::Staff => self.stamina >= BLOCK_COST,
@@ -213,10 +216,10 @@ impl Player {
         }
     }
 
-    /// Um passo com a barreira de pé. Sem fôlego, ela cai.
+    /// Um passo com a barreira de pé. Sem fôlego ou sem defesa, ela cai.
     pub(crate) fn hold_barrier(&mut self, sword: Option<&SwordDef>) {
         if sword.is_some_and(|s| s.kind == SwordKind::Staff)
-            && !self.spend(BARRIER_DRAIN / TICK_RATE)
+            && (!self.can_guard() || !self.spend(BARRIER_DRAIN / TICK_RATE))
         {
             self.action = Action::Free;
         }
@@ -558,7 +561,7 @@ impl World {
             return false;
         };
         brand(enemy, &blow);
-        if shaft.venomous && !enemy.bleeding() {
+        if shaft.venomous && !enemy.bleeding() && !blow.pillars.forbids_ailment(Theme::Venom) {
             enemy.poison(blow.pulse(BLEED_POWER * 0.8, Theme::Venom));
         }
         let hit = (enemy.id, amount);

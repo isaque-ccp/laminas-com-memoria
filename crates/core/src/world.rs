@@ -487,7 +487,8 @@ impl World {
 
     fn with(data: GameData, lands: Lands, mut player: Player, seed: u64) -> Self {
         player.dice = Rng::new(seed ^ PIECE_DICE);
-        player.max_mana = data.class(player.class).mana;
+        player.base_mana = data.class(player.class).mana;
+        player.max_mana = player.base_mana;
         player.fill_mana();
         let empty = Map::room(1, 1);
         let mut world = World {
@@ -912,6 +913,7 @@ impl World {
         self.bleed(&mut events);
         self.charms_react(&mut events);
         self.relics_react(&mut events);
+        self.pillars_react();
         self.reward(&mut events);
         self.watch_trial(&mut events);
         self.gather(&mut events);
@@ -1133,13 +1135,20 @@ impl World {
                             wound(enemy, all, Echo::Venom, events);
                         }
                     }
-                    _ => enemy.dose(1, blow.pulse(DOSE_POWER, Theme::Venom)),
+                    _ if !blow.pillars.forbids_ailment(Theme::Venom) => {
+                        enemy.dose(1, blow.pulse(DOSE_POWER, Theme::Venom), blow.pillars.max_doses());
+                    }
+                    _ => {}
                 }
             }
-            if roses > 0 {
+            if roses > 0 && !blow.pillars.forbids_ailment(Theme::Blood) {
                 enemy.cut_open(roses, blow.pulse(BLEED_POWER, Theme::Blood));
             }
-            if blow.ail.venom_set && blow.heavy && !enemy.bleeding() {
+            if blow.ail.venom_set
+                && blow.heavy
+                && !enemy.bleeding()
+                && !blow.pillars.forbids_ailment(Theme::Venom)
+            {
                 enemy.poison(blow.pulse(BLEED_POWER * 0.8, Theme::Venom));
             }
             if sword.id == SwordId::Agulha && (blow.light || blow.skill) {
@@ -1520,22 +1529,26 @@ impl World {
 
     fn bleed(&mut self, events: &mut Vec<Event>) {
         for enemy in &mut self.enemies {
+            if enemy.hp <= 0.0 {
+                continue;
+            }
+            let fever = self.player.fever_on(enemy);
             if let Some(pulse) = enemy.wear() {
                 let echo = if enemy.poisoned {
                     Echo::Venom
                 } else {
                     Echo::Blood
                 };
-                wound(enemy, pulse, echo, events);
+                wound(enemy, crate::pillar::fever_scale(fever, pulse), echo, events);
             }
             if let Some(pulse) = enemy.simmer() {
-                wound(enemy, pulse, Echo::Venom, events);
+                wound(enemy, crate::pillar::fever_scale(fever, pulse), Echo::Venom, events);
             }
             if let Some(pulse) = enemy.smoulder() {
-                wound(enemy, pulse, Echo::Ember, events);
+                wound(enemy, crate::pillar::fever_scale(fever, pulse), Echo::Ember, events);
             }
             for (pulse, echo) in enemy.marks.pulse() {
-                wound(enemy, pulse, echo, events);
+                wound(enemy, crate::pillar::fever_scale(fever, pulse), echo, events);
             }
         }
     }

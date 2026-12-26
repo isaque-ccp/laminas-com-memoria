@@ -466,9 +466,9 @@ impl World {
                                 enemy.state = EnemyState::Recover { left: enemy.rooted };
                             }
                         }
-                        if wave.kind == WaveKind::Serpent {
+                        if wave.kind == WaveKind::Serpent && !blow.pillars.forbids_ailment(Theme::Venom) {
                             let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
-                            enemy.dose(1, blow.pulse(power, Theme::Venom));
+                            enemy.dose(1, blow.pulse(power, Theme::Venom), blow.pillars.max_doses());
                         }
                         landed.push(((enemy.id, amount), wave.blow.sword));
                         if wave.kind == WaveKind::Gust

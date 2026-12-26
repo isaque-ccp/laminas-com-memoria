@@ -106,7 +106,7 @@ impl World {
         match blow.sword {
             SwordId::VentoRaso => self.player.soul.fill_wind(),
             SwordId::LuaPartida => self.player.soul.moon = FULL_MOON,
-            SwordId::EspinhoDaRainha => {
+            SwordId::EspinhoDaRainha if !blow.pillars.forbids_ailment(Theme::Blood) => {
                 target.cut_open(MAX_ROSES, blow.pulse(BLEED_POWER, Theme::Blood));
             }
             SwordId::Juramento => {
@@ -174,13 +174,13 @@ impl World {
                     }
                 }
             }
-            Some(Realm::Venom) => {
+            Some(Realm::Venom) if !blow.pillars.forbids_ailment(Theme::Venom) => {
                 let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / pace, Theme::Venom);
                 if let Some(target) = self.enemies.iter_mut().find(|e| e.id == id) {
-                    target.dose(MAX_DOSES, pulse);
+                    target.dose(MAX_DOSES, pulse, blow.pillars.max_doses());
                 }
             }
-            None => {}
+            Some(Realm::Venom) | None => {}
         }
     }
 }

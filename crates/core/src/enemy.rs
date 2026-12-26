@@ -189,6 +189,16 @@ pub(crate) struct Mark {
     pub power: f32,
 }
 
+/// A queimadura restante de um inimigo, para Coração em Chamas passar adiante.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct BurnState {
+    pub left: u32,
+    pub damage: i32,
+    pub sword: SwordId,
+    pub rest: u32,
+    pub chance: bool,
+}
+
 /// O sangramento das rosas.
 #[derive(Clone, Debug)]
 pub(crate) struct Bleed {
@@ -571,8 +581,8 @@ impl Enemy {
         pulse.map(|damage| (damage, sword))
     }
 
-    /// Junta doses de veneno, com o dano do pulso em cada uma.
-    pub(crate) fn dose(&mut self, count: u8, pulse: Pulse) {
+    /// Junta doses de veneno até `limit`, com o dano do pulso em cada uma.
+    pub(crate) fn dose(&mut self, count: u8, pulse: Pulse, limit: u8) {
         let damage = pulse.damage.max(1);
         if self.doses > 0 && pulse.yields_to(self.dose, self.dose_chance) {
             return;
@@ -582,7 +592,7 @@ impl Enemy {
         let phase = ahead.map_or(0, |left| left % DOSE_EVERY);
         let same = self.doses > 0 && damage == self.dose;
         self.dose_chance = pulse.chance || same && self.dose_chance;
-        self.doses = (self.doses + count).min(MAX_DOSES);
+        self.doses = (self.doses + count).min(limit);
         self.dose = damage;
         self.dosed_by = pulse.sword;
         let (whole, rest) = lasting(ticks(DOSE_S), pulse.linger, DOSE_EVERY);
@@ -608,6 +618,34 @@ impl Enemy {
         let (whole, rest) = lasting(ticks(BURN_S), pulse.linger, BURN_EVERY);
         (self.burning, self.burn_rest) = (whole + rest + phase, rest);
         self.burn = (damage, pulse.sword);
+    }
+
+    /// A queimadura ainda ativa, se houver.
+    pub(crate) fn burn_state(&self) -> Option<BurnState> {
+        (self.burning > 0 && self.burn.0 > 0).then_some(BurnState {
+            left: self.burning,
+            damage: self.burn.0,
+            sword: self.burn.1,
+            rest: self.burn_rest,
+            chance: self.burn_chance,
+        })
+    }
+
+    /// Recebe uma queimadura espalhada com o tempo e a força restantes, sem enfraquecer um fogo mais forte.
+    pub(crate) fn catch_burn(&mut self, burn: BurnState) {
+        if burn.left == 0 || burn.damage <= 0 {
+            return;
+        }
+        if self.burning > 0
+            && (self.burn.0 > burn.damage
+                || (self.burn.0 == burn.damage && self.burning >= burn.left))
+        {
+            return;
+        }
+        self.burning = burn.left;
+        self.burn = (burn.damage, burn.sword);
+        self.burn_rest = burn.rest.min(burn.left);
+        self.burn_chance = burn.chance;
     }
 
     /// Se um modificador de efeito ainda age neste inimigo.

@@ -211,6 +211,10 @@ impl Bonus {
         self.pillars & (1 << pillar as u32) != 0
     }
 
+    pub(crate) fn pillars(&self) -> crate::pillar::Pillars {
+        crate::pillar::Pillars(self.pillars)
+    }
+
     pub fn deed(&self, deed: Deed) -> bool {
         self.deeds & (1 << deed as u32) != 0
     }
@@ -275,6 +279,7 @@ impl Player {
         bonus.awaken(self, data);
         self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
+        self.pillars_follow();
         self.regrow(self.bonus.hp - before.hp);
         if self.alive() {
             self.hp = self.hp.min(self.max_hp);

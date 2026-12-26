@@ -6,6 +6,7 @@ use crate::data::{GameData, SwordId};
 use crate::gear::{AffixKind, GearId, Slot};
 use crate::lands::Realm;
 use crate::loot::{Bonus, PAIR_DAMAGE, PAIR_SHIELD, PAIR_STAMINA};
+use crate::pillar;
 use crate::player::{MAX_LIGHT, MAX_SHIELD, Player};
 
 /// Os 30 status somados, na medida do combate: 0,13 é 13%. Mana e fôlego são pontos.
@@ -48,6 +49,24 @@ pub fn cap(kind: AffixKind) -> Option<f32> {
         AffixKind::Light => Some(MAX_LIGHT),
         AffixKind::Stride => Some(0.25),
         _ => None,
+    }
+}
+
+impl Bonus {
+    /// O maior valor que vale deste status para quem tem estes pilares.
+    pub fn cap(&self, kind: AffixKind) -> Option<f32> {
+        pillar::cap_override(self, kind).or_else(|| cap(kind))
+    }
+
+    /// A soma bruta já com multiplicadores de pilar, sem parar no limite.
+    pub fn raw(&self, kind: AffixKind) -> f32 {
+        pillar::scale_stat(self, kind, self.sheet.raw(kind))
+    }
+
+    /// O valor que vale deste status neste `Bonus`, respeitando o limite do jogador.
+    pub fn get(&self, kind: AffixKind) -> f32 {
+        let raw = self.raw(kind);
+        self.cap(kind).map_or(raw, |limit| raw.min(limit))
     }
 }
 
@@ -98,8 +117,12 @@ impl Player {
         }
         let mut tree = Sheet::default();
         for &id in &self.tree {
-            for &(kind, amount) in &data.tree.node(id).stats {
+            let node = data.tree.node(id);
+            for &(kind, amount) in &node.stats {
                 tree.add(kind, amount);
+            }
+            if let Some(p) = node.pillar {
+                pillar::add_tree_stats(p, &mut tree);
             }
         }
         let mut ascent = Sheet::default();
@@ -129,19 +152,26 @@ impl Player {
         sheet
     }
 
+    /// O limite deste status para este jogador (pilares como Muralha e Pacto Rubro o mudam).
+    pub fn cap(&self, kind: AffixKind) -> Option<f32> {
+        self.bonus.cap(kind)
+    }
+
     /// Um status como está valendo: o vestido, a arma na mão e os bônus, já no limite.
     pub fn stat(&self, kind: AffixKind) -> f32 {
-        self.with_weapon(self.bonus.sheet, self.sword()).get(kind)
+        let raw = self.stat_raw(kind);
+        self.cap(kind).map_or(raw, |limit| raw.min(limit))
     }
 
     /// O mesmo, com outra arma na mão.
     pub fn stat_of(&self, sword: SwordId, kind: AffixKind) -> f32 {
-        self.with_weapon(self.bonus.sheet, Some(sword)).get(kind)
+        let raw = pillar::scale_stat(&self.bonus, kind, self.with_weapon(self.bonus.sheet, Some(sword)).raw(kind));
+        self.cap(kind).map_or(raw, |limit| raw.min(limit))
     }
 
     /// A soma sem o limite.
     pub fn stat_raw(&self, kind: AffixKind) -> f32 {
-        self.with_weapon(self.bonus.sheet, self.sword()).raw(kind)
+        pillar::scale_stat(&self.bonus, kind, self.with_weapon(self.bonus.sheet, self.sword()).raw(kind))
     }
 
     /// De onde vem um status, parcela por parcela, somando o mesmo que `stat_raw`.
@@ -159,6 +189,7 @@ impl Player {
                 keep(Source::Affix(gear.id), a.kind, a.amount());
             }
         }
+        pillar::scale_sources(self, kind, &mut found);
         found
     }
 

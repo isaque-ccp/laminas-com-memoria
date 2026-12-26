@@ -7,7 +7,6 @@ use laminas_core::gear::{AffixKind, Family, Gear, GearId, Slot};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::player::Player;
-use laminas_core::stats::cap;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
@@ -170,7 +169,7 @@ pub fn totals(p: &Player) -> Vec<Total> {
         capped: false,
     };
     // Os status já somam a arma na mão e param no limite.
-    let at_limit = |kind| cap(kind).is_some_and(|limit| p.stat_raw(kind) >= limit);
+    let at_limit = |kind| p.cap(kind).is_some_and(|limit| p.stat_raw(kind) >= limit);
     let off = percent(p.stat(AffixKind::Light));
     let mut all = vec![
         total("Vida", format!("{}", p.max_hp.round())),

@@ -170,7 +170,7 @@ pub(crate) struct Marks {
 
 /// O que um efeito ainda vai tirar de um inimigo.
 #[derive(Clone, Debug)]
-struct Wound {
+pub(crate) struct Wound {
     effect: ModId,
     sword: SwordId,
     left: f32,
@@ -247,6 +247,28 @@ impl Marks {
         self.wounds.iter().any(|w| w.effect == effect)
     }
 
+    /// A queimadura da Brasa ainda ativa, para Coração em Chamas espalhar com o tempo restante.
+    pub(crate) fn burn_wound(&self) -> Option<Wound> {
+        self.wounds
+            .iter()
+            .find(|w| w.effect == ModId::Brasa && w.pulses > 0.001 && w.left > 0.001)
+            .cloned()
+    }
+
+    /// Recebe uma queimadura da Brasa espalhada, sem enfraquecer uma já ativa mais forte.
+    pub(crate) fn catch_brasa(&mut self, incoming: Wound) {
+        let rate = |w: &Wound| w.left / w.pulses.max(1.0);
+        if let Some(wound) = self.wounds.iter_mut().find(|w| w.effect == ModId::Brasa) {
+            if rate(wound) < rate(&incoming)
+                || ((rate(wound) - rate(&incoming)).abs() < 0.01 && wound.pulses < incoming.pulses)
+            {
+                *wound = incoming;
+            }
+            return;
+        }
+        self.wounds.push(incoming);
+    }
+
     /// Tira de uma vez o veneno que faltava.
     pub fn burst_venom(&mut self) -> i32 {
         let at = self.wounds.iter().position(|w| w.effect == ModId::Peconha);
@@ -292,6 +314,7 @@ impl Blow {
     pub fn modified_hit(&self, enemy: &mut Enemy) -> Option<(i32, DamageInput)> {
         let mut hit = DamageInput {
             posture_broken: enemy.stunned(),
+            crit: self.damage.crit && !self.pillars.forbids_crit(),
             ..self.damage
         };
         let Some(cast) = &self.mods.fit else {
@@ -309,12 +332,15 @@ impl Blow {
                 ModId::Peconha => Theme::Venom,
                 _ => Theme::Blood,
             };
-            let power = 1.0 + self.ail.power_of(theme);
-            let steady = DamageInput { crit: false, ..hit };
-            let amount = damage(&steady) as f32 * rule.share * power;
-            enemy
-                .marks
-                .linger(effect, (amount, rule.pulses), self.ail.linger, self.sword);
+            if !self.pillars.forbids_ailment(theme) {
+                let burn = if theme == Theme::Fire { self.pillars.burn_mult() } else { 1.0 };
+                let power = (1.0 + self.ail.power_of(theme)) * burn;
+                let steady = DamageInput { crit: false, ..hit };
+                let amount = damage(&steady) as f32 * rule.share * power;
+                enemy
+                    .marks
+                    .linger(effect, (amount, rule.pulses), self.ail.linger, self.sword);
+            }
             hit.mv *= rule.direct;
         }
         Some((self.dealt(hit), raw))

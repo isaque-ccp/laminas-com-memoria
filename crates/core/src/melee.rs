@@ -342,7 +342,7 @@ impl World {
             return false;
         };
         brand(enemy, &blow);
-        if blow.ail.venom_set && !enemy.bleeding() {
+        if blow.ail.venom_set && !enemy.bleeding() && !blow.pillars.forbids_ailment(Theme::Venom) {
             enemy.poison(blow.pulse(crate::finish::BLEED_POWER * 0.8, Theme::Venom));
         }
         let hit = (enemy.id, amount);

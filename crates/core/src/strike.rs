@@ -10,6 +10,7 @@ use crate::field::Wave;
 use crate::gear::AffixKind;
 use crate::loot::Bonus;
 use crate::math::Vec2;
+use crate::pillar::Pillars;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
 use crate::rules::{Landing, Strike};
 use crate::lands::Realm;
@@ -73,6 +74,8 @@ pub(crate) struct Blow {
     pub tinge: f32,
     /// O que ele leva para os efeitos que deixar.
     pub ail: Ailing,
+    /// Os pilares que valiam no começo do golpe.
+    pub(crate) pillars: Pillars,
 }
 
 impl Blow {
@@ -81,9 +84,9 @@ impl Blow {
         self.dealt(self.damage)
     }
 
-    /// O dano direto, com o tipo da skill.
+    /// O dano direto, com o tipo da skill e os pilares de golpe direto.
     pub fn dealt(&self, mut hit: DamageInput) -> i32 {
-        hit.class_mult *= self.tinge;
+        hit.class_mult *= self.tinge * self.pillars.direct_mult(hit.crit);
         damage(&hit)
     }
 
@@ -123,7 +126,7 @@ impl Blow {
                 crit: false,
                 ..self.damage
             },
-            posture: PostureHit::Points(posture * (1.0 + self.ail.weight)),
+            posture: PostureHit::Points(posture * (1.0 + self.ail.weight) * self.pillars.posture_mult()),
             tinge: 1.0,
             heavy: false,
             light: false,
@@ -143,25 +146,27 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
     };
     let worn = attack.outfit.clone();
     let worn = worn.unwrap_or_else(|| player.outfit_for(sword.id));
-    let sheet = &worn.bonus.sheet;
+    let bonus = &worn.bonus;
+    let pillars = bonus.pillars();
     let skill = match attack.mv {
         Move::Skill(id) => Some(id),
         _ => None,
     };
-    let skilled = skill.map_or(0.0, |_| sheet.get(AffixKind::Skill));
+    let skilled = skill.map_or(0.0, |_| bonus.get(AffixKind::Skill));
     let ail = Ailing {
-        power: [AffixKind::Fire, AffixKind::Venom, AffixKind::Blood].map(|k| sheet.get(k)),
-        chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| sheet.get(k)),
-        linger: sheet.get(AffixKind::Linger),
-        weight: sheet.get(AffixKind::Weight),
-        feeds: (sheet.get(AffixKind::ManaHit), sheet.get(AffixKind::LifeHit)),
-        area: sheet.get(AffixKind::Area),
+        power: [AffixKind::Fire, AffixKind::Venom, AffixKind::Blood].map(|k| bonus.get(k)),
+        chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| bonus.get(k)),
+        linger: bonus.get(AffixKind::Linger),
+        weight: bonus.get(AffixKind::Weight),
+        feeds: (bonus.get(AffixKind::ManaHit), bonus.get(AffixKind::LifeHit)),
+        area: bonus.get(AffixKind::Area),
         light_s: sword.light_s,
         realm: worn.realm,
-        venom_set: worn.bonus.venom,
+        venom_set: bonus.venom,
         seed: attack.cast.seed,
     };
     let theme: Option<Theme> = skill.and_then(|id| id.theme());
+    let posture_mult = attack.cast.boost * pillars.posture_mult();
     Blow {
         sword: sword.id,
         damage: DamageInput {
@@ -171,21 +176,22 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             sword_level: player.memory(sword.id).level,
             class_mult: class_mult
                 * attack.cast.boost
-                * (1.0 + sheet.get(AffixKind::Edge))
+                * (1.0 + bonus.get(AffixKind::Edge))
                 * (worn.strength / worn.birth)
                 * attack.swap_power
                 * player.relic_power()
-                * (1.0 + skilled),
+                * (1.0 + skilled)
+                * pillars.power_mult(skill.is_some(), player),
             posture_broken: false,
-            crit: attack.crit,
-            cruel: sheet.get(AffixKind::Cruel),
+            crit: attack.crit && !pillars.forbids_crit(),
+            cruel: bonus.get(AffixKind::Cruel),
         },
         posture: match attack.posture(sword) {
             PostureHit::Points(points) => {
                 let weight = 1.0 + ail.weight;
-                PostureHit::Points(points * weight * attack.cast.boost)
+                PostureHit::Points(points * weight * posture_mult)
             }
-            PostureHit::Fraction(part) => PostureHit::Fraction(part * attack.cast.boost),
+            PostureHit::Fraction(part) => PostureHit::Fraction(part * posture_mult),
             other => other,
         },
         heavy: attack.heavy(),
@@ -201,6 +207,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         exposed: false,
         tinge: 1.0 + theme.map_or(0.0, |theme| ail.power_of(theme)),
         ail,
+        pillars,
     }
 }
 
@@ -222,6 +229,9 @@ pub(crate) fn land(
         dir,
     };
     player.rule_aim(&mut blow, hit);
+    if blow.pillars.forbids_crit() {
+        blow.damage.crit = false;
+    }
     let done = strike_at(enemy, def, (touch, &blow), events);
     if done.is_some() {
         let hit = Landing {
@@ -236,13 +246,16 @@ pub(crate) fn land(
 
 /// O que a arma de um reino põe em quem ela acerta: fogo, da Forja, e veneno, do Pântano.
 pub(crate) fn brand(enemy: &mut Enemy, blow: &Blow) {
+    if enemy.hp <= 0.0 {
+        return;
+    }
     let light_s = blow.ail.light_s;
     match blow.ail.realm {
         Some(Realm::Forge) => enemy.ignite(blow.pulse(BURN_POWER / light_s, Theme::Fire)),
         // A Presa cuida das doses dela à parte.
-        Some(Realm::Venom) if !blow.sword.exclusive() => {
+        Some(Realm::Venom) if !blow.sword.exclusive() && !blow.pillars.forbids_ailment(Theme::Venom) => {
             let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / light_s, Theme::Venom);
-            enemy.dose(1, pulse);
+            enemy.dose(1, pulse, blow.pillars.max_doses());
         }
         _ => {}
     }
@@ -269,6 +282,7 @@ pub(crate) fn strike(
         }
         return None;
     }
+    let crit = blow.damage.crit && !blow.pillars.forbids_crit();
     let (amount, raw) = blow.modified_hit(enemy)?;
     enemy.hp -= amount as f32;
     afflict(enemy, blow, raw);
@@ -284,7 +298,7 @@ pub(crate) fn strike(
         pos,
         amount,
         heavy: blow.heavy,
-        crit: blow.damage.crit,
+        crit,
     });
     if enemy.shake(def, blow.posture) {
         events.push(Event::PostureBroken { pos });
@@ -492,7 +506,7 @@ pub(crate) fn return_shot(player: &mut Player, shot: &Shot, data: &GameData) -> 
     let mut blow = blow.offshoot(RETURN_POWER, RETURN_POSTURE, 10.0, dir);
     // Devolver é um ataque, e não um estilhaço: pode ser crítico, e é um contra-ataque.
     blow.strike = Strike::Counter;
-    blow.damage.crit = thorn.crit;
+    blow.damage.crit = thorn.crit && !blow.pillars.forbids_crit();
     Some(Wave::returned(shot.pos, blow))
 }
 

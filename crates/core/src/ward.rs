@@ -24,6 +24,8 @@ pub(crate) struct Warding {
     traded: f32,
     /// Vida que o status de vida acrescenta agora.
     grown: f32,
+    /// Vida máxima retirada por pilares (Lâmina Fantasma).
+    cut: f32,
     /// Passos que faltam para começar a voltar.
     wait: u32,
     rising: bool,
@@ -95,7 +97,7 @@ impl Player {
             return (0.0, 0.0);
         };
         let old = self.worn(slot);
-        let base = self.life_whole() - self.warding.grown;
+        let base = self.life_whole() + self.warding.cut - self.warding.grown;
         let bare = base - old.map_or(0.0, |old| old.life(loot));
         // O status de vida multiplica o que sobra sem a peça de agora, e depois com a nova.
         let grow = 1.0 + self.bonus.sheet.get(AffixKind::Life);
@@ -108,8 +110,9 @@ impl Player {
         let awake = |g: &Gear| if g.ethereal { g.amount(AffixKind::Ward) } else { 0.0 };
         let ward_without = 1.0 + self.stat(AffixKind::Ward) - old.map_or(0.0, awake);
         let ward_with = ward_without + awake(gear);
-        let without = trade_of(bare * grow, others());
-        let whole = (bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life));
+        let scale = self.pillar_life_mult();
+        let without = trade_of((bare * grow * scale).max(1.0), others());
+        let whole = ((bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life)) * scale).max(1.0);
         let with = trade_of(whole, others().chain([gear]));
         (
             with.0 - without.0,
@@ -125,11 +128,14 @@ impl Player {
     /// Refaz a vida máxima depois de o nível, a árvore ou o que se veste mudarem; `more` é a vida
     /// que entrou. O status de vida multiplica a de classe, nível e peças. Nunca cura.
     pub(crate) fn regrow(&mut self, more: f32) {
-        let base = self.life_whole() - self.warding.grown + more;
+        let base = self.life_whole() + self.warding.cut - self.warding.grown + more;
         // As parcelas são inteiras; arredondar impede que vestir e tirar acumule erro de conta.
         let base = (base * 64.0).round() / 64.0;
         self.warding.grown = base * self.bonus.sheet.get(AffixKind::Life);
-        self.max_hp = base + self.warding.grown - self.warding.traded;
+        let full = base + self.warding.grown;
+        let whole = (full * self.pillar_life_mult()).max(1.0);
+        self.warding.cut = full - whole;
+        self.max_hp = whole - self.warding.traded;
         self.retrade();
     }
 

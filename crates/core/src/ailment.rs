@@ -96,10 +96,11 @@ impl Blow {
     /// Um pulso de efeito com a força `mv`: sem crítico, e com o status do tipo uma vez só. O Dano e o
     /// Dano de skill já estão no golpe.
     pub(crate) fn pulse(&self, mv: f32, theme: Theme) -> Pulse {
+        let burn = if theme == Theme::Fire { self.pillars.burn_mult() } else { 1.0 };
         let hit = DamageInput {
             mv,
             crit: false,
-            class_mult: self.damage.class_mult * (1.0 + self.ail.power_of(theme)),
+            class_mult: self.damage.class_mult * (1.0 + self.ail.power_of(theme)) * burn,
             ..self.damage
         };
         Pulse {
@@ -137,11 +138,11 @@ pub(crate) fn afflict(enemy: &mut Enemy, blow: &Blow, hit: DamageInput) {
     if burns {
         enemy.ignite(blow.chanced(BURN_POWER / ail.light_s, Theme::Fire));
     }
-    if poisons {
+    if poisons && !blow.pillars.forbids_ailment(Theme::Venom) {
         let pulse = blow.chanced(DOSE_POWER * DOSE_PACE / ail.light_s, Theme::Venom);
-        enemy.dose(1, pulse);
+        enemy.dose(1, pulse, blow.pillars.max_doses());
     }
-    if bleeds {
+    if bleeds && !blow.pillars.forbids_ailment(Theme::Blood) {
         let dealt = damage(&DamageInput { crit: false, ..hit }) as f32;
         let amount = dealt * (1.0 + ail.power_of(Theme::Blood));
         enemy.marks.bleed_by_chance(amount, blow.sword, ail.linger);
