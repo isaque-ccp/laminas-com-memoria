@@ -1093,10 +1093,18 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
         progress: held.map(|h| h as f32 / RECYCLE_HOLD as f32),
         page: s.sheet_page(drop.id),
     };
-    let height = layout(&card, &world.data, font, area).1;
+    let (pages, step) = paginate(brief(&card, &world.data), &card, font, area);
+    let height = tall(&pages, step, &card, font, area);
     let low = Rect::new(area.x, area.bottom() - height, area.w, height);
-    sheet(&card, &world.data, font, low);
+    paint(&pages[0], step, height, false, &card, &world.data, font, low);
     Some(low)
+}
+
+/// O que se vê de uma peça no chão: o nome e o grau. Os status só aparecem depois de guardada.
+fn brief(card: &Card, data: &GameData) -> Vec<Line> {
+    let mut all = whole(card, data);
+    all.retain(|l| matches!(l.tone, Tone::Name | Tone::Grade));
+    all
 }
 
 #[cfg(test)]
@@ -1135,6 +1143,29 @@ pub(crate) mod tests {
     fn texts_of(lines: &[Line]) -> String {
         let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
         texts.join("\n")
+    }
+
+    #[test]
+    fn a_piece_on_the_ground_hides_its_stats() {
+        let font = for_tests();
+        let (new, old) = worst(&mut world(), &font);
+        let card = Card {
+            gear: &new,
+            against: Some(&old),
+            set: None,
+            trade: None,
+            damage: 0.0,
+            new: true,
+            footer: &["E  pegar", "segure E  reciclar +1000"],
+            progress: None,
+            page: 0,
+        };
+        let shown = brief(&card, &data());
+        assert!(shown.iter().any(|l| l.tone == Tone::Name));
+        assert!(shown.iter().all(|l| l.value.is_empty() && l.tier.is_none() && l.kind.is_none()));
+        assert_eq!(paginate(shown, &card, &font, place(vec2(10.0, 90.0))).0.len(), 1);
+        // Na mochila, a mesma peça conta tudo.
+        assert!(whole(&card, &data()).iter().any(|l| l.kind.is_some()));
     }
 
     #[test]
