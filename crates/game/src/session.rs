@@ -892,6 +892,10 @@ impl Session {
                 self.toast(format!("Provação da espada: onda {} de {waves}", n + 1));
             }
             Event::TrialLost => self.toast("Você se afastou. A espada continua lá"),
+            Event::NotToday { pos } => {
+                self.save_due = true;
+                self.show(FxKind::Word("Hoje Não!"), pos);
+            }
             Event::Relic { effect, pos } => {
                 let kind = match effect {
                     Effect::GhostCut => splash(CUT_REACH, SKY),

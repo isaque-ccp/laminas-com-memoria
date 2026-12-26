@@ -81,14 +81,18 @@ impl Player {
 
     /// Quanto a classe multiplica o dano do próximo golpe.
     pub fn class_mult(&self, heavy: bool) -> f32 {
+        self.class_mult_with(heavy, &self.bonus)
+    }
+
+    pub(crate) fn class_mult_with(&self, heavy: bool, bonus: &crate::loot::Bonus) -> f32 {
         match self.class {
             ClassId::Ronin => 1.0 + 0.04 * f32::from(self.streak),
             ClassId::Knight if heavy => 1.0 + 0.35 * f32::from(self.impacts),
             ClassId::Knight => 1.0,
-            // Cresce até o máximo, com 20% de vida.
+            // Cresce até o máximo com 20% de vida, ou 50% com a Fúria Rubra.
             ClassId::Berserker => {
                 let gone = 1.0 - self.pool() / self.max_pool();
-                1.0 + 0.6 * (gone / 0.8).clamp(0.0, 1.0)
+                1.0 + 0.6 * (gone / bonus.fury_threshold()).clamp(0.0, 1.0)
             }
             // As regras das classes novas moram em `rules.rs`.
             ClassId::Assassin | ClassId::Archer | ClassId::Mage | ClassId::Monk => 1.0,

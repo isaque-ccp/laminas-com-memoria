@@ -3,7 +3,7 @@
 
 use crate::gear::{AffixKind, Effect, Gear, Slot};
 use crate::loot::LootDef;
-use crate::math::{TICK_RATE, ticks};
+use crate::math::TICK_RATE;
 use crate::player::Player;
 use crate::world::Event;
 
@@ -110,13 +110,16 @@ impl Player {
         let awake = |g: &Gear| if g.ethereal { g.amount(AffixKind::Ward) } else { 0.0 };
         let ward_without = 1.0 + self.stat(AffixKind::Ward) - old.map_or(0.0, awake);
         let ward_with = ward_without + awake(gear);
-        let scale = self.pillar_life_mult();
-        let without = trade_of((bare * grow * scale).max(1.0), others());
-        let whole = ((bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life)) * scale).max(1.0);
+        let scale = self.pillar_life_mult() * self.bonus.giant();
+        let bare_life = (bare * grow * scale).max(1.0);
+        let without = trade_of(bare_life, others());
+        let whole =
+            ((bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life)) * scale).max(1.0);
         let with = trade_of(whole, others().chain([gear]));
         (
             with.0 - without.0,
-            with.1 * ward_with - without.1 * ward_without,
+            with.1 * ward_with - without.1 * ward_without
+                + self.mantle(whole - with.0) - self.mantle(bare_life - without.0),
         )
     }
 
@@ -131,7 +134,7 @@ impl Player {
         let base = self.life_whole() + self.warding.cut - self.warding.grown + more;
         // As parcelas são inteiras; arredondar impede que vestir e tirar acumule erro de conta.
         let base = (base * 64.0).round() / 64.0;
-        self.warding.grown = base * self.bonus.sheet.get(AffixKind::Life);
+        self.warding.grown = base * self.bonus.giant_stat(self.bonus.sheet.get(AffixKind::Life));
         let full = base + self.warding.grown;
         let whole = (full * self.pillar_life_mult()).max(1.0);
         self.warding.cut = full - whole;
@@ -143,7 +146,7 @@ impl Player {
     pub(crate) fn retrade(&mut self) {
         let whole = self.life_whole();
         let (out, shield) = trade_of(whole, Slot::ALL.into_iter().filter_map(|s| self.worn(s)));
-        let shield = shield * (1.0 + self.stat(AffixKind::Ward));
+        let shield = shield * (1.0 + self.stat(AffixKind::Ward)) + self.mantle(whole - out);
         self.max_hp = whole - out;
         self.warding.traded = out;
         self.max_ward = shield;
@@ -199,7 +202,7 @@ impl Player {
     }
 
     fn ward_waits_again(&mut self) {
-        self.warding.wait = ticks(WARD_WAIT_S);
+        self.warding.wait = self.ward_delay();
         self.warding.rising = false;
     }
 

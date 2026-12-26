@@ -26,6 +26,8 @@ pub(crate) struct Outfit {
     /// Quanto o reino e o grau da peça multiplicam a arma.
     birth: f32,
     strength: f32,
+    deed_power: f32,
+    saved_class: Option<f32>,
     pub realm: Option<Realm>,
 }
 
@@ -37,6 +39,8 @@ impl Player {
             bonus,
             birth: self.birth_of(sword),
             strength: self.edge(sword),
+            deed_power: self.deed_power(),
+            saved_class: self.saved_class_power(),
             realm: self.realm_of(sword),
         })
     }
@@ -76,6 +80,7 @@ pub(crate) struct Blow {
     pub ail: Ailing,
     /// Os pilares que valiam no começo do golpe.
     pub(crate) pillars: Pillars,
+    pub deeds_a: crate::deeds_a::DeedHit,
 }
 
 impl Blow {
@@ -140,12 +145,12 @@ impl Blow {
 }
 
 pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, dir: Vec2) -> Blow {
-    let class_mult = match player.class {
-        ClassId::Knight => attack.impact_bonus,
-        _ => player.class_mult(false),
-    };
     let worn = attack.outfit.clone();
     let worn = worn.unwrap_or_else(|| player.outfit_for(sword.id));
+    let class_mult = match player.class {
+        ClassId::Knight => attack.impact_bonus,
+        _ => worn.saved_class.unwrap_or_else(|| player.class_mult_with(false, &worn.bonus)),
+    };
     let bonus = &worn.bonus;
     let pillars = bonus.pillars();
     let skill = match attack.mv {
@@ -157,7 +162,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         power: [AffixKind::Fire, AffixKind::Venom, AffixKind::Blood].map(|k| bonus.get(k)),
         chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| bonus.get(k)),
         linger: bonus.get(AffixKind::Linger),
-        weight: bonus.get(AffixKind::Weight),
+        weight: bonus.giant_stat(bonus.get(AffixKind::Weight)),
         feeds: (bonus.get(AffixKind::ManaHit), bonus.get(AffixKind::LifeHit)),
         area: bonus.get(AffixKind::Area),
         light_s: sword.light_s,
@@ -179,6 +184,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
                 * (1.0 + bonus.get(AffixKind::Edge))
                 * (worn.strength / worn.birth)
                 * attack.swap_power
+                * worn.deed_power * worn.bonus.counter_power(attack.mv)
                 * player.relic_power()
                 * (1.0 + skilled)
                 * pillars.power_mult(skill.is_some(), player),
@@ -191,7 +197,9 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
                 let weight = 1.0 + ail.weight;
                 PostureHit::Points(points * weight * posture_mult)
             }
-            PostureHit::Fraction(part) => PostureHit::Fraction(part * posture_mult),
+            PostureHit::Fraction(part) => {
+                PostureHit::Fraction(part * posture_mult * worn.bonus.giant())
+            }
             other => other,
         },
         heavy: attack.heavy(),
@@ -208,6 +216,7 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         tinge: 1.0 + theme.map_or(0.0, |theme| ail.power_of(theme)),
         ail,
         pillars,
+        deeds_a: worn.bonus.deed_hit(attack.mv),
     }
 }
 
@@ -229,11 +238,13 @@ pub(crate) fn land(
         dir,
     };
     player.rule_aim(&mut blow, hit);
+    blow.aim_deeds_a(enemy);
     if blow.pillars.forbids_crit() {
         blow.damage.crit = false;
     }
     let done = strike_at(enemy, def, (touch, &blow), events);
-    if done.is_some() {
+    if let Some(amount) = done {
+        player.landed_deeds_a(&blow, enemy, touch.at, amount);
         let hit = Landing {
             enemy,
             distance,
@@ -378,6 +389,7 @@ pub(crate) fn receive(
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, def.damage));
     match (guard, sword) {
         (GuardResult::Blocked { taken }, _) => {
+            player.on_block(enemy.id, data);
             blocked(player, (def.damage, taken), enemy.dir, resist, events);
         }
         (GuardResult::Parried, _) => {
@@ -439,10 +451,12 @@ fn blocked(
     }
     player.defended(events);
     player.chip(taken, dir, resist, events);
+    player.returning_light();
 }
 
 fn parried(player: &mut Player, events: &mut Vec<Event>) {
     events.push(Event::Parried);
+    player.on_parry();
     player.sparked = true;
     if player.sword() == Some(SwordId::EspinhoDaRainha) {
         player.soul.grow_rose();
@@ -474,6 +488,7 @@ pub(crate) fn take_shot(
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, shot.damage));
     match (guard, sword) {
         (GuardResult::Blocked { taken }, _) => {
+            player.on_block(shot.source, data);
             blocked(player, (shot.damage, taken), shot.dir, resist, events);
             return false;
         }

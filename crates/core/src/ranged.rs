@@ -12,7 +12,7 @@ use crate::lands::Realm;
 use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::{
-    Action, AttackState, BLOCK_COST, GLINT_FROM_S, GLINT_TO_S, Move, PLAYER_HALF, PLAYER_RADIUS,
+    Action, AttackState, GLINT_FROM_S, GLINT_TO_S, Move, PLAYER_HALF, PLAYER_RADIUS,
     Player, on_glint,
 };
 use crate::soul::{Gift, MAX_CANDLES, MAX_STRING};
@@ -211,7 +211,7 @@ impl Player {
         }
         match sword.kind {
             SwordKind::Bow => self.spend(SHOVE_COST),
-            SwordKind::Staff => self.stamina >= BLOCK_COST,
+            SwordKind::Staff => self.stamina >= self.block_cost(),
             _ => true,
         }
     }

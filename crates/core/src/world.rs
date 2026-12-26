@@ -21,7 +21,7 @@ use crate::map::{Map, Marker, TILE, Tile, tile_of};
 use crate::math::{Rng, Vec2, ticks, vec2};
 use crate::modifier::{Fuse, FuseMark, ModId};
 use crate::player::{Action, AttackState, Move, PLAYER_HALF, Phase, Player};
-use crate::progress::{MAX_IMPACTS, lesson};
+use crate::progress::lesson;
 use crate::seen::Seen;
 use crate::strike::{blow_of, brand, land, pierce, receive, strike, wound};
 use crate::skill::{LAMINA_RUBRA_COST, SkillId};
@@ -164,6 +164,7 @@ pub enum Event {
     PlayerHurt {
         amount: i32,
     },
+    NotToday { pos: Vec2 },
     Died,
     /// Acordou na última fogueira.
     Respawned,
@@ -899,10 +900,12 @@ impl World {
         self.tick_fuse(&mut events);
         self.tick_rain(&mut events);
         self.waves_fly(&mut events);
+        self.quakes(&mut events);
         self.wash_under_waves(&mut events);
         if !self.slowed() {
             self.enemies_act(&mut events);
             self.shots_fly(&mut events);
+            self.steel_thorns(&mut events);
             self.blood_flows(&mut events);
             self.venom_flows(&mut events);
         }
@@ -1171,7 +1174,7 @@ impl World {
         }
         let first_hit = !landed.is_empty() && attack.hit.is_empty();
         if first_hit && attack.mv == Move::Skill(SkillId::Desafio) {
-            self.player.impacts = (self.player.impacts + 1).min(MAX_IMPACTS);
+            self.player.gain_impact();
         }
         if sword.id == SwordId::UltimaGota && blow.light && first_hit {
             let life = self.player.soul.take_drop();
@@ -1282,9 +1285,7 @@ impl World {
             } else {
                 self.leave_loot(enemy.kind, enemy.pos, events);
             }
-            let share = self.player.stat(AffixKind::Thirst) * self.player.max_hp;
-            let thirst = self.player.bonus.thirst + share;
-            self.player.heal(thirst, events);
+            self.player.heal_on_kill(&enemy, events);
         }
         for id in found {
             self.find_sword(id, events);

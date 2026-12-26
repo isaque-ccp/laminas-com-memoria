@@ -53,6 +53,7 @@ impl Ailing {
 pub(crate) struct Feed {
     pub light_s: f32,
     pub mana: f32,
+    pub transition: bool,
     pub life: f32,
 }
 
@@ -90,7 +91,7 @@ impl Blow {
     /// O que o primeiro acerto deste ataque rende a quem bateu.
     pub(crate) fn feed(&self) -> Feed {
         let (mana, life) = self.ail.feeds;
-        Feed { light_s: self.ail.light_s, mana, life }
+        Feed { light_s: self.ail.light_s, mana, life, transition: self.deeds_a.transition }
     }
 
     /// Um pulso de efeito com a força `mv`: sem crítico, e com o status do tipo uma vez só. O Dano e o

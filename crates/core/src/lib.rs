@@ -14,6 +14,7 @@ pub mod campfire;
 pub mod charmed;
 pub mod combat;
 pub mod data;
+mod deeds_a;
 pub mod dens;
 mod doorstep;
 pub mod enemy;

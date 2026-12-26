@@ -1,6 +1,7 @@
 //! O ataque especial de cada inimigo, o tempo lento da esquiva perfeita e os cortes que voam até
 //! o jogador.
 
+use crate::enemy::EntityId;
 use crate::field::BLOCK_RADIUS;
 use crate::math::{Vec2, ticks};
 use crate::player::PLAYER_RADIUS;
@@ -47,6 +48,7 @@ pub struct Shot {
     pub dir: Vec2,
     pub kind: ShotKind,
     pub(crate) damage: f32,
+    pub(crate) source: EntityId,
     /// Pixels que ainda faltam voar.
     left: f32,
     /// Se já foi esquivado e não acerta mais.
@@ -54,8 +56,9 @@ pub struct Shot {
 }
 
 impl Shot {
-    pub(crate) fn new(pos: Vec2, dir: Vec2, damage: f32) -> Self {
+    pub(crate) fn new(source: EntityId, pos: Vec2, dir: Vec2, damage: f32) -> Self {
         Shot {
+            source,
             pos,
             dir,
             kind: ShotKind::Crescent,
@@ -65,8 +68,9 @@ impl Shot {
         }
     }
 
-    pub(crate) fn lance(pos: Vec2, dir: Vec2, damage: f32) -> Self {
+    pub(crate) fn lance(source: EntityId, pos: Vec2, dir: Vec2, damage: f32) -> Self {
         Shot {
+            source,
             pos,
             dir,
             kind: ShotKind::Lance,

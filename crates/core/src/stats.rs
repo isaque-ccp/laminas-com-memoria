@@ -82,7 +82,7 @@ pub enum Source {
     Boon(Boon),
     /// Todas as casas da árvore juntas.
     Tree,
-    /// As casas pequenas da ascendência juntas.
+    /// Os status das casas da ascendência juntos.
     Ascent,
 }
 
@@ -131,6 +131,7 @@ impl Player {
                 if taken > 0 {
                     // A pequena de um ramo vale duas pequenas da árvore.
                     ascent.add(branch.stat, 2.0 * data.tree.small(branch.stat));
+                    branch.deed.add_stats_a(taken, &mut ascent);
                 }
             }
         }
@@ -145,6 +146,7 @@ impl Player {
 
     /// Estes status vestidos mais os desta arma.
     pub(crate) fn with_weapon(&self, mut sheet: Sheet, sword: Option<SwordId>) -> Sheet {
+        self.two_memories(sword, |_, kind, amount| sheet.add(kind, amount));
         let weapon = sword.and_then(|id| self.gear_of(id));
         for a in weapon.into_iter().flat_map(|gear| &gear.affixes) {
             sheet.add(a.kind, a.amount());
@@ -183,6 +185,7 @@ impl Player {
             }
         };
         self.dressed(data, &mut keep);
+        self.two_memories(self.sword(), &mut keep);
         let weapon = self.sword().and_then(|id| self.gear_of(id));
         if let Some(gear) = weapon {
             for a in &gear.affixes {

@@ -280,6 +280,7 @@ impl Player {
         self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
         self.pillars_follow();
+        self.deeds_a_changed();
         self.regrow(self.bonus.hp - before.hp);
         if self.alive() {
             self.hp = self.hp.min(self.max_hp);

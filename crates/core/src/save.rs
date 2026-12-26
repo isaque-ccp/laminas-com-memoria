@@ -112,6 +112,8 @@ struct SaveFile {
     /// A Segunda Chance já foi usada desde o último descanso.
     #[serde(default)]
     second_chance_used: bool,
+    #[serde(default)]
+    not_today_used: bool,
     /// Falta nos jogos salvos de antes dos frascos, ou quando os dois estão cheios.
     #[serde(default = "full_flasks", skip_serializing_if = "flasks_full")]
     flasks: [Flask; 2],
@@ -187,6 +189,7 @@ pub fn to_text(world: &World) -> String {
             .collect(),
         // Quem fecha o jogo caído acorda ao abrir, e acordar a devolve.
         second_chance_used: p.charmed.spent && p.alive(),
+        not_today_used: p.deeds_a.spent && p.alive(),
         // Quem fecha o jogo caído acorda ao abrir, e acordar enche os frascos.
         flasks: if p.alive() { p.flasks } else { full_flasks() },
     };
@@ -291,6 +294,7 @@ fn open(
     // Abrir o jogo não é descansar. O treino é: cada luta começa do zero.
     if strict {
         world.player.charmed.spent = file.second_chance_used;
+        world.player.deeds_a.spent = file.not_today_used;
         world.player.flasks = file.flasks;
     }
     world.seen.look(bed);

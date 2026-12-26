@@ -18,7 +18,7 @@ use crate::map::Map;
 use crate::modifier::ModId;
 use crate::math::{Dir8, Rng, TICK_RATE, Vec2, ticks, vec2};
 use crate::pillar::PillarState;
-use crate::progress::{MAX_IMPACTS, MAX_STREAK, SwordProgress};
+use crate::progress::SwordProgress;
 use crate::relic::RelicState;
 use crate::rules::{Rule, Strike};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
@@ -608,7 +608,7 @@ pub fn resolve_guard(player: &mut Player, sword: &SwordDef, incoming: f32) -> Gu
     };
     let in_time = t <= ticks(sword.guard_s);
     match sword.kind {
-        kind if kind.holds_guard() && (player.spend(BLOCK_COST) || player.last_breath()) => {
+        kind if kind.holds_guard() && (player.spend(player.block_cost()) || player.last_breath()) => {
             GuardResult::Blocked {
                 taken: incoming * (1.0 - sword.block),
             }
@@ -688,6 +688,7 @@ pub struct Player {
     pub rule: Rule,
     /// E o que os pilares da árvore guardam.
     pub pillars: PillarState,
+    pub(crate) deeds_a: crate::deeds_a::DeedsA,
     /// E o que os do anel e do amuleto guardam.
     pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
@@ -717,7 +718,7 @@ pub struct Player {
     pub walking: bool,
     stamina_wait: u32,
     /// Passos de proteção que faltam depois de levar dano.
-    safe: u32,
+    pub(crate) safe: u32,
     push: Push,
     heavy_was_down: bool,
     guard_was_down: bool,
@@ -767,6 +768,7 @@ impl Player {
             relic: RelicState::default(),
             rule: Rule::default(),
             pillars: PillarState::default(),
+            deeds_a: Default::default(),
             charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
             loadout: Loadout::default(),
@@ -853,6 +855,8 @@ impl Player {
         self.fill_mana();
         self.refill_flasks();
         self.streak = 0;
+        self.impacts = 0;
+        self.deeds_a = Default::default();
         self.focus = 0;
         self.clean_venom();
         self.soul = Soul::default();
@@ -869,7 +873,6 @@ impl Player {
         self.facing = Dir8::Down;
         self.action = Action::Free;
         self.push = Push::default();
-        self.impacts = 0;
         self.safe = 0;
     }
 
@@ -916,9 +919,9 @@ impl Player {
         true
     }
 
-    /// O pesado da Quebra-Muro não para quando o jogador leva um golpe.
+    /// Se o pesado resiste a um golpe recebido.
     pub fn unstoppable(&self) -> bool {
-        self.sword() == Some(SwordId::QuebraMuro)
+        self.unshakable() || self.sword() == Some(SwordId::QuebraMuro)
             && match &self.action {
                 Action::Charge { .. } => true,
                 Action::Attack(a) => a.heavy() && a.phase() != Phase::Recovery,
@@ -961,6 +964,7 @@ impl Player {
         self.wear_relic();
         self.wear_charms();
         self.rule_step();
+        self.tick_deeds_a();
         self.transition_wait = self.transition_wait.saturating_sub(1);
         let pushed = self.push.advance();
         self.pos = map.slide(self.pos, PLAYER_HALF, pushed);
@@ -998,6 +1002,7 @@ impl Player {
             return;
         }
         self.active = other;
+        self.swap_deeds_a();
         self.soul.thrown = false;
         self.end_relic();
         self.refresh_pools();
@@ -1423,11 +1428,12 @@ impl Player {
         self.since_hit = 0;
         self.focus = 0;
         if self.class == ClassId::Ronin {
-            self.streak = (self.streak + 1).min(MAX_STREAK);
+            self.streak = (self.streak + 1).min(self.streak_limit());
         }
         if let Some(feed) = feed {
             self.mana_from_blow(feed.light_s, feed.mana);
-            self.heal(self.max_hp * feed.life * feed.light_s, events);
+            self.passing_cut(feed.transition);
+            self.heal(self.max_hp * self.open_wound(feed.life) * feed.light_s, events);
         }
     }
 
@@ -1439,6 +1445,7 @@ impl Player {
         struck: Option<EntityId>,
     ) -> AttackState {
         self.face(dir);
+        self.riposte();
         let mut attack = AttackState::new(Move::Counter, sword, Vec2::ZERO);
         attack.t = attack.marks().0;
         attack.hit.extend(struck);
@@ -1524,7 +1531,7 @@ impl Player {
     /// Conta uma defesa bem-sucedida.
     pub(crate) fn defended(&mut self, events: &mut Vec<Event>) {
         if self.class == ClassId::Knight {
-            self.impacts = (self.impacts + 1).min(MAX_IMPACTS);
+            self.gain_impact();
         }
         self.brace();
         self.steel_breath(events);
@@ -1616,18 +1623,18 @@ impl Player {
             Some(kind) => after_guard * (1.0 - self.stat(kind)),
             None => after_guard,
         };
-        self.thick_hide(after_res, events)
+        self.thick_hide(self.stone_guard(after_res), events)
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
         let to_life = self.soak(amount, events);
         let left = self.hp - self.mind_soak(to_life);
-        self.hp = if left <= 0.0 && self.second_chance(events) {
+        self.hp = if left <= 0.0 && (self.not_today(events) || self.second_chance(events)) {
             1.0
         } else {
             left.max(0.0)
         };
-        self.streak = 0;
+        self.lose_streak();
         self.soul.lose_wind();
         if self.hp == 0.0 {
             self.action = Action::Dead;

@@ -156,12 +156,12 @@ impl Boss {
         match self.move_ {
             BossMove::Lances => {
                 let power = def.damage * akane.lance_power;
-                stage.shots.push(Shot::lance(pos, body.dir, power));
+                stage.shots.push(Shot::lance(body.id, pos, body.dir, power));
                 // Na segunda fase, a última lança abre em leque. Na terceira, todas.
                 if self.phase == 3 || (self.phase == 2 && self.part == 2) {
                     for turn in [-akane.lance_fan, akane.lance_fan] {
                         let dir = body.dir.turned(turn);
-                        stage.shots.push(Shot::lance(pos, dir, power));
+                        stage.shots.push(Shot::lance(body.id, pos, dir, power));
                     }
                 }
                 stage.events.push(Event::Lance { pos });
@@ -173,7 +173,7 @@ impl Boss {
                 for n in 0..akane.moon_lances {
                     let dir = start.turned(gap * n as f32);
                     let power = def.damage * akane.moon_power;
-                    stage.shots.push(Shot::lance(pos, dir, power));
+                    stage.shots.push(Shot::lance(body.id, pos, dir, power));
                 }
                 stage.events.push(Event::Lance { pos });
             }

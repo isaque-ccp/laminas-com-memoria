@@ -137,6 +137,9 @@ pub struct Enemy {
     pub(crate) push: Push,
     /// As espadas que já o acertaram, para dividirem a experiência.
     pub(crate) hit_by: Vec<SwordId>,
+    /// Só um golpe direto gasta o Primeiro Corte. Pulsos também entram em hit_by.
+    pub(crate) was_struck: bool,
+    pub(crate) fell_to_deed: bool,
     /// Se o ataque atual já foi recebido ou defendido.
     pub(crate) landed: bool,
     /// Passos que faltam para a postura voltar.
@@ -242,6 +245,8 @@ impl Enemy {
             air: 0,
             push: Push::default(),
             hit_by: Vec::new(),
+            was_struck: false,
+            fell_to_deed: false,
             landed: false,
             posture_wait: 0,
             broke: false,
@@ -371,11 +376,11 @@ impl Enemy {
     /// O que sai voando no começo deste golpe.
     pub(crate) fn volley(&self, def: &EnemyDef) -> Vec<Shot> {
         match (self.kind, self.special) {
-            (EnemyKind::Duelist, true) => vec![Shot::new(self.pos, self.dir, def.damage)],
+            (EnemyKind::Duelist, true) => vec![Shot::new(self.id, self.pos, self.dir, def.damage)],
             (EnemyKind::Acolyte, _) | (EnemyKind::HighAcolyte, false) => {
                 let wide = self.special || self.kind == EnemyKind::HighAcolyte;
                 let fan: &[f32] = if wide { &[-FAN, 0.0, FAN] } else { &[0.0] };
-                let lance = |turn: &f32| Shot::lance(self.pos, self.dir.turned(*turn), def.damage);
+                let lance = |turn: &f32| Shot::lance(self.id, self.pos, self.dir.turned(*turn), def.damage);
                 fan.iter().map(lance).collect()
             }
             _ => Vec::new(),
@@ -829,6 +834,7 @@ impl Enemy {
                     self.hp = def.hp;
                     self.posture = def.posture;
                     self.hit_by.clear();
+                    self.was_struck = false;
                     self.stitches = 0;
                     self.bleed = None;
                     self.marks = Default::default();

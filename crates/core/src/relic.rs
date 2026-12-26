@@ -139,7 +139,7 @@ impl Player {
     }
 
     /// O dano de um golpe leve da arma na mão, sem crítico e sem o fio da esquiva.
-    fn light_hit(&self, data: &GameData) -> Option<i32> {
+    pub(crate) fn light_hit(&self, data: &GameData) -> Option<i32> {
         let sword = data.sword(self.sword()?);
         let attack = AttackState::light(sword);
         Some(blow_of(&attack, self, sword, Vec2::ZERO).amount())

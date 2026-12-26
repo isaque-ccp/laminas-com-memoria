@@ -80,7 +80,7 @@ impl Player {
         self.mana = self.max_mana;
     }
 
-    fn gain_mana(&mut self, amount: f32) {
+    pub(crate) fn gain_mana(&mut self, amount: f32) {
         let amount = amount * self.pillar_mana_gain_mult();
         self.mana = (self.mana + amount).min(self.max_mana);
     }
