@@ -186,6 +186,7 @@ enum Owner {
     /// A vida que as peças etéreas levam.
     Trade,
     Mend,
+    Rule(&'static str),
 }
 
 struct Part {
@@ -264,11 +265,23 @@ pub fn parts(p: &Player, data: &GameData, texts: &Texts, kind: AffixKind) -> Vec
     match kind {
         Life => {
             let flat = p.point_sources(data, |b| b.hp);
-            let whole = p.life_whole() / (1.0 + p.bonus.sheet.get(Life));
+            let whole = p.life_whole() / ((1.0 + p.bonus.sheet.get(Life)) * p.life_mult());
             let own: f32 = flat.iter().map(|f| f.1).sum();
             all.base("Classe e nível", format!("{}", (whole - own).round()));
             points(&mut all, flat);
             percents(&mut all);
+            if p.deed(laminas_core::ascent::Deed::Giant) {
+                all.part(Owner::Rule("Gigante"), || "Gigante".into()).text =
+                    Some("+10%".into());
+            }
+            if p.deed(laminas_core::ascent::Deed::BoneAndWill) {
+                all.part(Owner::Rule("Osso e Vontade"), || "Osso e Vontade".into()).text =
+                    Some("+10%".into());
+            }
+            if p.pillar(laminas_core::tree::Pillar::PhantomBlade) {
+                all.part(Owner::Rule("Lâmina Fantasma"), || "Lâmina Fantasma".into()).text =
+                    Some("-20%".into());
+            }
             let lost = (p.life_whole() - p.max_hp).round();
             if lost > 0.0 {
                 all.part(Owner::Trade, || "Troca etérea".into()).points -= lost;
@@ -280,8 +293,12 @@ pub fn parts(p: &Player, data: &GameData, texts: &Texts, kind: AffixKind) -> Vec
             points(&mut all, sources.clone());
         }
         Mana => {
-            all.base("Classe", format!("{}", data.class(p.class).mana.round()));
-            points(&mut all, sources.clone());
+            if p.pillar(laminas_core::tree::Pillar::BloodMagic) {
+                all.base("Magia de Sangue", "Usa vida".into());
+            } else {
+                all.base("Classe", format!("{}", data.class(p.class).mana.round()));
+                points(&mut all, sources.clone());
+            }
         }
         Ward => {
             // Cada peça que troca vida por escudo; o Corpo Etéreo fica com o que as outras deixam.
@@ -302,6 +319,9 @@ pub fn parts(p: &Player, data: &GameData, texts: &Texts, kind: AffixKind) -> Vec
                     let name = gear_name(gear, data);
                     all.part(Owner::Piece(gear.id), || name).points += shield;
                 }
+            }
+            if p.deed(laminas_core::ascent::Deed::Mantle) {
+                all.part(Owner::Rule("Manto"), || "Manto".into()).points += p.max_hp * 0.1;
             }
             percents(&mut all);
         }

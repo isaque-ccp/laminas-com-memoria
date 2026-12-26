@@ -145,15 +145,20 @@ pub fn bars(player: &Player, pulses: &Pulses, clock: u32, no_mana: bool) {
     let stamina = player.stamina / player.max_stamina;
     bar(BARS, 11.5, breath, 5.0, stamina, BREATH);
 
-    let wide = length(player.max_mana);
-    let mana = player.mana / player.max_mana.max(1.0);
-    bar(BARS, 17.0, wide, 5.0, mana, MANA);
-    if player.sipping(FlaskKind::Mana).is_some() && mana < 1.0 {
-        shimmer(BARS + 1.0, 18.0, (wide - 2.0) * mana, 3.0, clock);
-    }
-    // Uma skill que não saiu por falta de mana acende o contorno dela.
-    if no_mana && (clock / 4).is_multiple_of(2) {
-        draw_rectangle_lines(BARS, 17.0, wide, 5.0, 2.0, ORANGE);
+    if player.max_mana > 0.0 {
+        let wide = length(player.max_mana);
+        let mana = player.mana / player.max_mana.max(1.0);
+        bar(BARS, 17.0, wide, 5.0, mana, MANA);
+        if player.sipping(FlaskKind::Mana).is_some() && mana < 1.0 {
+            shimmer(BARS + 1.0, 18.0, (wide - 2.0) * mana, 3.0, clock);
+        }
+        // Uma skill que não saiu por falta de mana acende o contorno dela.
+        if no_mana && (clock / 4).is_multiple_of(2) {
+            draw_rectangle_lines(BARS, 17.0, wide, 5.0, 2.0, ORANGE);
+        }
+    } else if no_mana && (clock / 4).is_multiple_of(2) {
+        // Com Magia de Sangue, quem pisca é a barra de vida e escudo.
+        draw_rectangle_lines(BARS, y, life + ward + 2.0, h, 2.0, ORANGE);
     }
 }
 

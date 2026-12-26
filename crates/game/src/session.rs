@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::enemy::{EntityId, MAX_DOSES};
+use laminas_core::enemy::EntityId;
+use laminas_core::tree::Pillar;
 use laminas_core::finish::WALL_RADIUS;
 use laminas_core::flask::FlaskKind;
 use laminas_core::gear::{Effect, Gear, GearId};
@@ -41,6 +42,7 @@ const TOAST: u32 = 170;
 pub const SKILL_HINT_LIFE: u32 = 80;
 /// O aviso de quando falta mana, que também acende a barra dela.
 pub const NO_MANA: &str = "Sem mana";
+pub const NO_LIFE: &str = "Sem vida";
 /// Respiro entre o fim da queda de um chefe e a tela seguinte.
 const VICTORY_WAIT: u32 = 100;
 
@@ -422,11 +424,12 @@ impl Session {
         let place = self.world.place;
         let input = latch.take();
         let before = &self.world.player;
-        // A mana de antes do passo, para saber se foi ela que segurou a skill.
+        // O recurso de antes do passo, para saber se foi ele que segurou a skill.
         let pressed = input.skills.iter().position(|&p| p);
         let short = pressed.is_some_and(|slot| {
-            let cost = before.mana_cost(slot, &self.world.data);
-            cost.is_some_and(|cost| before.mana < cost)
+            slot < before.open_slots()
+                && before.loadout.slots[slot].is_some()
+                && !before.can_cast(slot, &self.world.data)
         });
         let ready_to_try = self.world.player.alive() && self.world.player.sword().is_some();
         // A onda já desapareceu quando chega o evento da explosão.
@@ -446,7 +449,12 @@ impl Session {
                 } else if player.loadout.slots[slot].is_none() {
                     self.skill_hint = Some((slot, "Espaço vazio".into(), 0));
                 } else if short {
-                    self.skill_hint = Some((slot, NO_MANA.into(), 0));
+                    let msg = if player.pillar(Pillar::BloodMagic) {
+                        NO_LIFE
+                    } else {
+                        NO_MANA
+                    };
+                    self.skill_hint = Some((slot, msg.into(), 0));
                 }
             }
         }
@@ -1064,7 +1072,7 @@ impl Session {
             Event::VenomBurst { pos, doses } => {
                 let radius = 12.0 + f32::from(doses) * 4.0;
                 self.show(splash(radius, VENOM), pos);
-                if doses == MAX_DOSES {
+                if doses >= self.world.player.max_doses() {
                     self.shake = SHAKE;
                 }
             }

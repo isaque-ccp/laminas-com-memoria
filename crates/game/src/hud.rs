@@ -3,7 +3,8 @@ use laminas_core::skill::SkillId;
 use laminas_core::boss::BossMove;
 use laminas_core::data::EnemyKind;
 use laminas_core::data::{ClassId, SwordId};
-use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_DOSES, MAX_STITCHES};
+use laminas_core::enemy::{BURN_S, Enemy, EnemyState, MAX_STITCHES};
+use laminas_core::tree::Pillar;
 use laminas_core::gear::{Effect, Family, Gear, Slot};
 use laminas_core::ground::Focus;
 use laminas_core::lands::Realm;
@@ -361,7 +362,7 @@ fn vitals(session: &Session, font: &Font, sprites: &Sprites) {
     sprites.piece(Sheet::Player, source, Rect::new(6.0, 6.0, 22.0, 22.0), tint);
 
     let no_mana = session.skill_hint.as_ref().is_some_and(|(_, text, age)| {
-        text == crate::session::NO_MANA && *age < 24
+        (text == crate::session::NO_MANA || text == crate::session::NO_LIFE) && *age < 24
     });
     gauges::bars(player, &session.pulses, clock, no_mana);
     // A experiência fica embaixo do retrato, para as três barras terem a coluna.
@@ -491,11 +492,18 @@ fn swords(session: &Session, font: &Font, sprites: &Sprites) {
                 FADED
             };
             let cost = player.mana_cost(i, &session.world.data).unwrap_or_default();
-            // Zero é o Ki cheio pagando: o nome dele diz mais que o número.
+            // Zero é o Ki cheio ou Quarta Palavra pagando; Magia de Sangue mostra o custo em vida.
             let (cost, cost_color) = if cost == 0.0 {
                 (if player.rule_ready() { "Ki" } else { "0" }.to_string(), GOLD)
             } else {
-                (format!("{}", cost.round()), if ready { COST } else { ORANGE })
+                let color = if !ready {
+                    ORANGE
+                } else if player.pillar(Pillar::BloodMagic) {
+                    LIFE
+                } else {
+                    COST
+                };
+                (format!("{}", cost.round()), color)
             };
             key_box(0.82, key_color, Some((&cost, cost_color)));
         } else {
@@ -596,7 +604,7 @@ fn soul(world: &World, clock: u32, sprites: &Sprites) {
             let near = |p| laminas_core::math::Vec2::length(p - player.pos) < 160.0;
             let foes = world.enemies.iter().filter(|e| near(e.pos));
             let most = foes.map(|e| e.doses).max().unwrap_or(0);
-            row(most, MAX_DOSES, aura::FANG);
+            row(most, player.max_doses(), aura::FANG);
         }
         SwordId::LuaPartida => {
             shade(3.0, y - 7.0, 17.0, 14.0);

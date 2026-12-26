@@ -291,7 +291,7 @@ impl Canvas {
         self.warning_rings(session);
         for enemy in &session.world.enemies {
             if !enemy.submerged {
-                aura::on_enemy(enemy, &self.sprites, clock);
+                aura::on_enemy(enemy, &self.sprites, clock, world.player.max_doses());
                 if enemy.kind == EnemyKind::Akane && enemy.guarding {
                     aura::veil(enemy.pos, clock);
                 }

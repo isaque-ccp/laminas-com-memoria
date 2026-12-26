@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use laminas_core::blood::Burst;
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::enemy::{Enemy, EnemyState, MAX_DOSES};
+use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::field::Rampart;
 use laminas_core::lands::Realm;
 use laminas_core::math::{Vec2 as Pos, ticks};
@@ -905,7 +905,7 @@ pub fn sickness(player: &Player, clock: u32) {
 }
 
 /// Agulhas, veneno, sangue e raízes em um inimigo.
-pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32) {
+pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32, max_doses: u8) {
     let (x, y) = (enemy.pos.x, enemy.pos.y - 6.0);
     for k in 0..enemy.stitches {
         let a = f32::from(k) * 1.05 - 2.4;
@@ -920,10 +920,11 @@ pub fn on_enemy(enemy: &Enemy, sprites: &Sprites, clock: u32) {
     }
     // A Peçonha aparece como duas doses, mesmo sem uma arma do Veneno.
     let venom = if enemy.suffers(ModId::Peconha) { 2 } else { 0 };
+    let cap = max_doses.max(1);
     for k in 0..enemy.doses.max(venom) {
         // As doses rodeiam o alvo e pulsam quando estão completas.
-        let a = clock as f32 / 30.0 + f32::from(k) * TAU / f32::from(MAX_DOSES);
-        let full = enemy.doses == MAX_DOSES;
+        let a = clock as f32 / 30.0 + f32::from(k) * TAU / f32::from(cap);
+        let full = enemy.doses >= cap;
         let size = if full {
             0.72 + (clock as f32 / 6.0).sin() * 0.08
         } else {
