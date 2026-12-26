@@ -1135,7 +1135,7 @@ impl World {
                 let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, dir).amount();
                 enemy.cut_open(roses, pulse, sword.id);
             }
-            if attack.outfit.is_some_and(|b| b.venom) && blow.heavy && !enemy.bleeding() {
+            if attack.outfit.as_ref().is_some_and(|b| b.venom) && blow.heavy && !enemy.bleeding() {
                 let pulse = blow.offshoot(BLEED_POWER * 0.8, 0.0, 0.0, dir).amount();
                 enemy.poison(pulse, sword.id);
             }

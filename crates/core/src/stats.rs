@@ -1,0 +1,126 @@
+//! A soma dos status. O que se veste, os pares de conjunto, os bônus dos chefes e a arma na mão
+//! entram na mesma `Sheet`, que a luta e as telas leem.
+
+use crate::boon::Boon;
+use crate::data::{GameData, SwordId};
+use crate::gear::{AffixKind, GearId, Slot};
+use crate::lands::Realm;
+use crate::loot::{PAIR_DAMAGE, PAIR_SHIELD, PAIR_STAMINA};
+use crate::player::{MAX_LIGHT, MAX_SHIELD, Player};
+
+/// Os 30 status somados, na medida do combate: 0,13 é 13%. Mana e fôlego são pontos.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sheet([f32; 30]);
+
+impl Sheet {
+    /// A soma como está, sem o limite.
+    pub fn raw(&self, kind: AffixKind) -> f32 {
+        self.0[kind as usize]
+    }
+
+    /// A soma que vale, já no limite.
+    pub fn get(&self, kind: AffixKind) -> f32 {
+        cap(kind).map_or(self.raw(kind), |limit| self.raw(kind).min(limit))
+    }
+
+    pub fn add(&mut self, kind: AffixKind, amount: f32) {
+        self.0[kind as usize] += amount;
+    }
+}
+
+/// O maior valor que vale de um status, para os que têm limite.
+pub fn cap(kind: AffixKind) -> Option<f32> {
+    match kind {
+        AffixKind::Guard => Some(MAX_SHIELD),
+        AffixKind::FireRes | AffixKind::BloodRes | AffixKind::VenomRes => Some(0.75),
+        AffixKind::Keen | AffixKind::Area => Some(0.6),
+        AffixKind::Haste => Some(0.5),
+        AffixKind::LifeHit => Some(0.04),
+        AffixKind::Light => Some(MAX_LIGHT),
+        AffixKind::Stride => Some(0.25),
+        _ => None,
+    }
+}
+
+/// De onde vem uma parcela de um status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// Um status sorteado na peça.
+    Affix(GearId),
+    /// O poder fixo da peça.
+    Power(GearId),
+    /// Duas peças do mesmo reino.
+    Pair(Realm),
+    Boon(Boon),
+}
+
+impl Player {
+    /// Cada parcela do que se veste, dos pares e dos bônus dos chefes. A arma fica de fora, porque
+    /// muda com a mão.
+    pub(crate) fn dressed(&self, data: &GameData, mut add: impl FnMut(Source, AffixKind, f32)) {
+        for gear in Slot::ALL.into_iter().filter_map(|s| self.worn(s)) {
+            if let Some(kind) = gear.power_stat() {
+                add(Source::Power(gear.id), kind, gear.power(&data.loot));
+            }
+            for a in &gear.affixes {
+                add(Source::Affix(gear.id), a.kind, a.amount());
+            }
+        }
+        for (realm, kind, amount) in [
+            (Realm::Forge, AffixKind::Guard, PAIR_SHIELD),
+            (Realm::Blood, AffixKind::Edge, PAIR_DAMAGE),
+            (Realm::Venom, AffixKind::Breath, PAIR_STAMINA),
+        ] {
+            if self.set(realm) >= 2 {
+                add(Source::Pair(realm), kind, amount);
+            }
+        }
+        for &boon in &self.boons {
+            if let Some((kind, amount)) = boon.stat() {
+                add(Source::Boon(boon), kind, amount);
+            }
+        }
+    }
+
+    /// Estes status vestidos mais os desta arma.
+    pub(crate) fn with_weapon(&self, mut sheet: Sheet, sword: Option<SwordId>) -> Sheet {
+        let weapon = sword.and_then(|id| self.gear_of(id));
+        for a in weapon.into_iter().flat_map(|gear| &gear.affixes) {
+            sheet.add(a.kind, a.amount());
+        }
+        sheet
+    }
+
+    /// Um status como está valendo: o vestido, a arma na mão e os bônus, já no limite.
+    pub fn stat(&self, kind: AffixKind) -> f32 {
+        self.with_weapon(self.bonus.sheet, self.sword()).get(kind)
+    }
+
+    /// O mesmo, com outra arma na mão.
+    pub fn stat_of(&self, sword: SwordId, kind: AffixKind) -> f32 {
+        self.with_weapon(self.bonus.sheet, Some(sword)).get(kind)
+    }
+
+    /// A soma sem o limite.
+    pub fn stat_raw(&self, kind: AffixKind) -> f32 {
+        self.with_weapon(self.bonus.sheet, self.sword()).raw(kind)
+    }
+
+    /// De onde vem um status, parcela por parcela, somando o mesmo que `stat_raw`.
+    pub fn sources(&self, kind: AffixKind, data: &GameData) -> Vec<(Source, f32)> {
+        let mut found = Vec::new();
+        let mut keep = |source, stat, amount| {
+            if stat == kind && amount != 0.0 {
+                found.push((source, amount));
+            }
+        };
+        self.dressed(data, &mut keep);
+        let weapon = self.sword().and_then(|id| self.gear_of(id));
+        if let Some(gear) = weapon {
+            for a in &gear.affixes {
+                keep(Source::Affix(gear.id), a.kind, a.amount());
+            }
+        }
+        found
+    }
+}

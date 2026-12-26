@@ -2,6 +2,7 @@
 mod common;
 
 use common::*;
+use laminas_core::gear::AffixKind;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::gear::{Family, Slot};
 use laminas_core::lands::Place;
@@ -46,7 +47,7 @@ impl Counts {
 
 fn harvest(kind: EnemyKind, luck: f32) -> Counts {
     let mut w = arena(SwordId::VentoRaso);
-    w.player.bonus.luck = luck;
+    w.player.bonus.sheet.add(AffixKind::Luck, luck);
     let mut counts = Counts::default();
     for _ in 0..N {
         defeat(&mut w, kind);

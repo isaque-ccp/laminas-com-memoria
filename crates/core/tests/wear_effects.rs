@@ -3,6 +3,7 @@ mod common;
 
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
+use laminas_core::input::Input;
 use laminas_core::gear::{Affix, AffixKind, Effect, Family, Gear, GearId, Slot};
 use laminas_core::loot::{CharmKind, Prize, Rarity};
 use laminas_core::map::Marker;
@@ -46,10 +47,18 @@ fn knight(sword: SwordId) -> World {
 
 /// Um golpe leve inteiro, devolvendo tudo para o lugar.
 fn swing(w: &mut World) -> Vec<Event> {
+    swing_by(w, tap)
+}
+
+fn crit_swing(w: &mut World) -> Vec<Event> {
+    swing_by(w, crit_tap)
+}
+
+fn swing_by(w: &mut World, light: fn(&mut World, Input, u32) -> Vec<Event>) -> Vec<Event> {
     w.player.pos = w.map.center();
     w.player.facing = Dir8::Right;
     let places: Vec<_> = w.enemies.iter().map(|e| e.pos).collect();
-    let events = tap(w, LIGHT, 40);
+    let events = light(w, LIGHT, 40);
     w.player.pos = w.map.center();
     for (enemy, place) in w.enemies.iter_mut().zip(places) {
         enemy.pos = place;
@@ -86,9 +95,18 @@ fn about(found: f32, expected: f32) {
 fn red_drop(sword: SwordId) -> World {
     let mut w = knight(sword);
     don(&mut w, RING, Some(Effect::RedDrop));
-    w.player.bonus.keen = 10.0;
     w.player.hp = w.player.max_hp / 2.0;
     w
+}
+
+/// Começa o ataque e o torna crítico: com o teto de 60%, não há mais chance certa.
+fn crit_tap(w: &mut World, input: Input, rest: u32) -> Vec<Event> {
+    let mut events = w.step(&input);
+    if let Action::Attack(attack) = &mut w.player.action {
+        attack.crit = true;
+    }
+    events.extend(run(w, NONE, rest));
+    events
 }
 
 #[test]
@@ -97,21 +115,21 @@ fn red_drop_heals_on_a_crit_once_every_three_seconds() {
     let half = w.player.hp;
     let part = w.player.max_hp * 0.02;
     // No vazio não há cura.
-    swing(&mut w);
+    crit_swing(&mut w);
     assert_eq!(w.player.hp, half);
     dummy(&mut w, vec2(14.0, 0.0));
     dummy(&mut w, vec2(14.0, 4.0));
-    let events = swing(&mut w);
+    let events = crit_swing(&mut w);
     assert_eq!((hits(&events).len(), told(&events, Effect::RedDrop)), (2, 1));
     about(w.player.hp, half + part);
-    assert_eq!(told(&swing(&mut w), Effect::RedDrop), 0);
+    assert_eq!(told(&crit_swing(&mut w), Effect::RedDrop), 0);
     run(&mut w, NONE, 180);
-    assert_eq!(told(&swing(&mut w), Effect::RedDrop), 1);
+    assert_eq!(told(&crit_swing(&mut w), Effect::RedDrop), 1);
     about(w.player.hp, half + part * 2.0);
 
     // Sem crítico não há cura.
     let mut w = red_drop(SwordId::VentoRaso);
-    w.player.bonus.keen = 0.0;
+    w.player.bonus.sheet = Default::default();
     dummy(&mut w, vec2(14.0, 0.0));
     assert_eq!(told(&swing(&mut w), Effect::RedDrop), 0);
 }
@@ -123,7 +141,7 @@ fn red_drop_answers_a_wave_in_flight() {
     mana_for(&mut w, 1);
     dummy(&mut w, vec2(60.0, 0.0));
     let half = w.player.hp;
-    let events = tap(&mut w, SKILL, 90);
+    let events = crit_tap(&mut w, SKILL, 90);
     assert!(hits(&events).len() > 1, "o crescente vai e volta");
     assert_eq!(told(&events, Effect::RedDrop), 1);
     about(w.player.hp, half + w.player.max_hp * 0.02);
@@ -252,7 +270,7 @@ fn thick_hide_softens_the_blow_after_a_blow() {
     assert!(w.wear(id));
     about(blow(&mut w), 24.0);
     // O limite é do que vale sempre; a Casca tira do que sobra.
-    w.player.bonus.shield = 0.9;
+    w.player.bonus.sheet.add(AffixKind::Guard, 0.9);
     w.player.hp = w.player.max_hp;
     about(blow(&mut w), 24.0 * 0.5 * 0.7);
 }
@@ -379,7 +397,6 @@ fn three_effects_work_together_and_none_sets_off_another() {
     arm(&mut w, 0, SwordId::VentoRaso, Some(Effect::GhostCut));
     don(&mut w, RING, Some(Effect::RedDrop));
     don(&mut w, AMULET, Some(Effect::LiveStep));
-    w.player.bonus.keen = 10.0;
     w.player.hp = w.player.max_hp / 2.0;
     let half = w.player.hp;
     dummy(&mut w, vec2(0.0, 30.0));
@@ -399,7 +416,7 @@ fn three_effects_work_together_and_none_sets_off_another() {
     run(&mut w, NONE, 60);
     w.player.pos = w.map.center();
     dummy(&mut w, vec2(14.0, 0.0));
-    let events = swing(&mut w);
+    let events = crit_swing(&mut w);
     assert_eq!(told(&events, Effect::RedDrop), 1);
     assert_eq!(told(&events, Effect::LiveStep), 0);
 }
@@ -425,7 +442,7 @@ fn the_blood_set_drops_an_orb_when_a_boss_breaks() {
         if four {
             feast(&mut w);
         }
-        w.player.bonus.weight = 100_000.0;
+        w.player.bonus.sheet.add(AffixKind::Weight, 100_000.0);
         dummy_of(&mut w, kind, vec2(16.0, 0.0));
         swing(&mut w);
         assert!(w.enemies[0].stunned());
@@ -443,7 +460,7 @@ fn the_blood_set_drops_an_orb_when_a_boss_breaks() {
 #[test]
 fn keen_adds_up_from_ring_and_amulet() {
     let mut w = knight(SwordId::VentoRaso);
-    for (item, value) in [(RING, 2), (AMULET, 1)] {
+    for (item, value) in [(RING, 20), (AMULET, 10)] {
         let mut gear = w.roll_gear(item, Rarity::Celestial);
         gear.affixes = vec![Affix {
             kind: AffixKind::Keen,
@@ -455,14 +472,14 @@ fn keen_adds_up_from_ring_and_amulet() {
         assert!(w.wear(id));
     }
     let power = w.player.worn(Slot::Ring).unwrap().power(&w.data.loot);
-    about(w.player.bonus.keen, power + 0.03);
+    about(w.player.stat(AffixKind::Keen), power + 0.03);
 }
 
 #[test]
 fn damage_taken_and_dodge_cost_stop_at_their_limits() {
     let mut w = knight(SwordId::VentoRaso);
     let mut gear = Gear::plain(900, Item::Weapon(SwordId::VentoRaso), Rarity::Common);
-    gear.affixes = [(AffixKind::Guard, 30), (AffixKind::Light, 30)]
+    gear.affixes = [(AffixKind::Guard, 300), (AffixKind::Light, 300)]
         .map(|(kind, value)| Affix {
             kind,
             tier: 1,
@@ -471,7 +488,8 @@ fn damage_taken_and_dodge_cost_stop_at_their_limits() {
         .to_vec();
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, 900));
-    (w.player.bonus.shield, w.player.bonus.light) = (0.4, 0.5);
+    w.player.bonus.sheet.add(AffixKind::Guard, 0.4);
+    w.player.bonus.sheet.add(AffixKind::Light, 0.5);
     w.player.facing = Dir8::Left;
     about(blow(&mut w), 12.0);
 

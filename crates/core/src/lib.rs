@@ -39,6 +39,7 @@ pub mod rules;
 pub mod save;
 pub mod seen;
 pub mod soul;
+pub mod stats;
 mod shadow;
 mod strike;
 pub mod skill;

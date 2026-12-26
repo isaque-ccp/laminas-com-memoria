@@ -3,14 +3,15 @@ mod common;
 use common::*;
 use laminas_core::blades::Blade;
 use laminas_core::data::{ClassId, SwordId};
-use laminas_core::gear::{AffixKind, Effect};
+use laminas_core::gear::{Affix, AffixKind, Effect, Gear, Side, Spot};
 use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
-use laminas_core::math::vec2;
+use laminas_core::math::{Rng, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::progress::Stat;
 use laminas_core::save::{SAVE_VERSION, SaveError, from_text, to_text, version_of};
 use laminas_core::skill::SkillId;
+use laminas_core::workshop::Item;
 use laminas_core::world::World;
 
 /// Uma partida já bem avançada.
@@ -142,7 +143,7 @@ fn gear_survives_closing_the_game() {
     let mut before = armoury();
     let mut after = load(&to_text(&before)).unwrap();
     assert_eq!(version_of(&to_text(&before)), Some(SAVE_VERSION));
-    assert_eq!(SAVE_VERSION, 6);
+    assert_eq!(SAVE_VERSION, 7);
     assert_eq!(after.player.gear(), before.player.gear());
     let id = SwordId::VentoRaso;
     assert_eq!(after.player.gear_of(id), before.player.gear_of(id));
@@ -184,12 +185,12 @@ fn impossible_pieces_are_refused() {
     assert!(load(&text).is_ok());
     let w = armoury();
     let pieces = w.player.gear();
-    // A segunda peça é a mítica, com quatro status; a última, a incomum.
+    // A segunda peça é a mítica, com cinco ou seis status; a última, a incomum, com dois.
     let mythic = &pieces[1];
     assert_eq!(mythic.rarity, Rarity::Mythic);
     let kind = |i: usize| format!("kind: {:?},", mythic.affixes[i].kind);
     let effect = format!("effect: Some({:?}),", mythic.effect.unwrap());
-    assert!(AffixKind::SWORD.len() > mythic.affixes.len() && Effect::of(mythic.item).len() == 6);
+    assert!(mythic.affixes.len() >= 5 && Effect::of(mythic.item).len() == 6);
     // Só dentro da mítica, porque outra peça pode ter o mesmo status.
     let (before, inside) = text.split_at(text.find("rarity: Mythic").unwrap());
     let again = format!("{before}{}", inside.replacen(&kind(1), &kind(0), 1));
@@ -218,8 +219,8 @@ fn impossible_pieces_are_refused() {
             line(&text, "affixes: [", "value:", "value: 0,"),
         ),
         (
-            "valor acima de 100",
-            line(&text, "affixes: [", "value:", "value: 101,"),
+            "valor acima do limite",
+            line(&text, "affixes: [", "value:", "value: 1001,"),
         ),
         (
             "efeito abaixo da mítica",
@@ -258,92 +259,19 @@ fn impossible_pieces_are_refused() {
     assert!(load(&fewer).is_ok());
 }
 
-const PINNED: &str = include_str!("saves/v5_pinned.ron");
-const TWO: &str = include_str!("saves/v5_two.ron");
-const LEVEL_TWO: &str = include_str!("saves/v5_level2.ron");
-const UNARMED: &str = include_str!("saves/v5_unarmed.ron");
-
-#[test]
-fn a_version_5_save_keeps_its_technique_on_the_same_button() {
-    use SkillId::*;
-    let w = load(PINNED).unwrap();
-    assert_eq!(
-        w.player.loadout.slots,
-        [Some(Tremor), Some(MilPontos), None]
-    );
-    assert!(w.player.knows(PassoCortante));
-    assert!(w.player.mastered(SwordId::QuebraMuro));
-    assert_eq!((w.steps, w.deaths), (98765, 4));
-    assert_eq!(w.player.gear().len(), 3);
-    assert!(matches!(
-        load(&PINNED.replace("Some(Tremor)", "Some(MilPontos)")),
-        Err(SaveError::Unreadable(_))
-    ));
-}
-
-#[test]
-fn both_equipped_weapons_teach_their_skill() {
-    use SkillId::*;
-    let w = load(TWO).unwrap();
-    assert_eq!(
-        w.player.loadout.slots,
-        [Some(PassoCortante), Some(MilPontos), None]
-    );
-    for id in w.player.equipped.into_iter().flatten() {
-        assert!(!w.player.mastered(id));
-        assert!(w.player.knows(SkillId::taught_by(id)));
-    }
-    assert!(w.player.knows(Roda) && w.player.knows(Risco));
-    assert!(!w.owes_build());
-    assert_eq!(w.owed_mods(), 1);
-    let second_only = TWO.replace("Some(VentoRaso)", "None");
-    let w = load(&second_only).unwrap();
-    assert_eq!(w.player.loadout.slots, [Some(MilPontos), None, None]);
-}
-
-#[test]
-fn the_second_waits_when_the_slot_is_closed() {
-    use SkillId::*;
-    let mut w = load(LEVEL_TWO).unwrap();
-    assert_eq!(w.player.loadout.slots, [Some(PassoCortante), None, None]);
-    assert!(w.player.knows(MilPontos));
-    assert!(w.owes_build());
-    assert!(w.start_build(Risco, ModId::Leque));
-    let mut w = load(&to_text(&w)).unwrap();
-    assert_eq!(w.player.loadout.slots[0], Some(PassoCortante));
-    assert!(!w.owes_build());
-    w.player.gain_xp(2000);
-    assert!(w.player.put_skill(1, Some(MilPontos)));
-}
-
-#[test]
-fn old_characters_are_owed_a_build_and_boss_modifiers() {
-    let mut w = load(UNARMED).unwrap();
-    assert_eq!(w.player.loadout.slots, [None; 3]);
-    assert!(w.owes_build());
-    assert!(w.start_build(SkillId::Roda, ModId::Pavio));
-    assert_eq!(w.owed_mods(), 0);
-    let mut w = load(PINNED).unwrap();
-    assert_eq!(w.flags.embers, [false; 3]);
-    assert_eq!(w.owed_mods(), 3);
-    assert!(w.choose_mod(ModId::Brasa));
-    let w = load(&to_text(&w)).unwrap();
-    assert_eq!(w.owed_mods(), 2);
-    assert_eq!(w.player.loadout.slots[0], Some(SkillId::Tremor));
-}
-
 #[test]
 fn the_loadout_survives_closing_the_game() {
-    let mut w = load(PINNED).unwrap();
-    w.flags.embers[1] = true;
-    assert!(w.player.put_skill(0, Some(SkillId::Risco)));
-    for (slot, id) in [(0, ModId::Leque), (0, ModId::Brasa), (1, ModId::Peconha)] {
+    let mut w = game(ClassId::Ronin, 1);
+    assert!(w.start_build(SkillId::Risco, ModId::Leque));
+    w.player.gain_xp(2050);
+    (w.flags.bragar, w.flags.akane, w.flags.embers[1]) = (true, true, true);
+    assert!(w.player.put_skill(1, Some(SkillId::Roda)));
+    for (slot, id) in [(0, ModId::Brasa), (1, ModId::Peconha)] {
         assert!(w.choose_mod(id));
         assert!(w.fit(slot, id));
     }
     let text = to_text(&w);
-    assert_eq!(version_of(&text), Some(6));
-    assert!(!text.contains("pinned:"));
+    assert_eq!(version_of(&text), Some(SAVE_VERSION));
     let again = load(&text).unwrap();
     assert_eq!(again.player.loadout, w.player.loadout);
     assert_eq!(again.owed_mods(), 1);
@@ -396,29 +324,113 @@ fn impossible_loadouts_are_refused() {
     refuse(|b| b.taught.push(Roda));
     refuse(|b| b.taught.push(Desafio));
     refuse(|b| b.taught.push(Tremor));
+}
 
-    let mut pending = load(LEVEL_TWO).unwrap();
-    pending.player.loadout.mods.push(Brasa);
-    assert!(matches!(
-        load(&to_text(&pending)),
-        Err(SaveError::Unreadable(_))
-    ));
+/// Os jogos de antes desta versão: os dois formatos que o jogo já gravou.
+fn older() -> [String; 2] {
+    let six = to_text(&armoury()).replacen("version: 7", "version: 6", 1);
+    [include_str!("saves/v5_pinned.ron").to_string(), six]
 }
 
 #[test]
-fn migration_preserves_every_other_saved_field() {
-    for old in [UNARMED, LEVEL_TWO, TWO, PINNED] {
-        let new = to_text(&load(old).unwrap());
-        // As fogueiras acesas são um campo novo, e a da vila já vem acesa.
-        let new = new.replace("    fires: Some([\n        0,\n    ]),\n", "");
-        let unchanged = |text: &str, field: &str| {
-            let (before, rest) = text.split_once(field).unwrap();
-            let (_, after) = rest.split_once("chests:").unwrap();
-            format!("{before}{after}")
-        };
+fn saves_of_older_versions_are_refused() {
+    for (text, version) in older().iter().zip([5, 6]) {
+        assert_eq!(version_of(text), Some(version));
+        let why = load(text).err().unwrap();
+        assert_eq!(why, SaveError::Version(version));
         assert_eq!(
-            unchanged(&old.replace("version: 5", "version: 6"), "pinned:"),
-            unchanged(&new, "loadout:")
+            why.to_string(),
+            format!("é da versão {version}, e este jogo lê a versão 7")
         );
     }
+}
+
+/// Uma mítica em uso com selo, maldição, efeito a mais e um status no tier VI.
+fn cursed() -> (World, u32) {
+    let mut w = game(ClassId::Knight, 3);
+    let id = SwordId::VentoRaso;
+    let mut gear = w.roll_gear(Item::Weapon(id), Rarity::Mythic);
+    let top = gear.draw(gear.affixes[0].kind, 6, &w.data.loot, &mut Rng::new(1));
+    gear.affixes[0] = top;
+    gear.sealed = Some(gear.affixes[1].kind);
+    gear.cursed = true;
+    gear.effect = Some(Effect::Ruin);
+    gear.extra = Some(Effect::Echo);
+    let number = gear.id;
+    w.collect_gear(gear, &mut Vec::new());
+    assert!(w.player.equip_gear(0, number));
+    (w, number)
+}
+
+#[test]
+fn seal_curse_extra_effect_and_the_sixth_tier_survive_closing_the_game() {
+    let (w, id) = cursed();
+    let before = w.player.gear_by(id).unwrap();
+    assert_eq!(before.affixes[0].tier, 6);
+    let again = load(&to_text(&w)).unwrap();
+    assert_eq!(again.player.gear_by(id), Some(before));
+    let kind = before.affixes[0].kind;
+    assert_eq!(again.player.stat(kind), w.player.stat(kind));
+}
+
+#[test]
+fn impossible_curses_and_sides_are_refused() {
+    let (w, id) = cursed();
+    let good = w.player.gear_by(id).unwrap().clone();
+    let refused = |change: &dyn Fn(&mut Gear)| {
+        let (mut w, _) = cursed();
+        let mut gear = good.clone();
+        change(&mut gear);
+        gear.id = w.roll_gear(gear.item, Rarity::Common).id;
+        w.collect_gear(gear.clone(), &mut Vec::new());
+        match load(&to_text(&w)) {
+            Ok(_) => false,
+            Err(SaveError::Unreadable(_)) => true,
+            Err(other) => panic!("{other}"),
+        }
+    };
+    assert!(!refused(&|_| {}));
+    let unused = AffixKind::ALL
+        .into_iter()
+        .find(|&k| good.value(k) == 0)
+        .unwrap();
+    assert!(refused(&|g| g.sealed = Some(unused)), "selo sem status");
+    assert!(refused(&|g| g.cursed = false), "VI e efeito sem maldição");
+    assert!(refused(&|g| g.extra = Some(Effect::Ruin)), "efeito repetido");
+    assert!(refused(&|g| g.extra = Some(Effect::LiveStep)), "de outra peça");
+    assert!(refused(&|g| g.affixes[0].tier = 7), "tier sete");
+    // Um status que não nasce em arma.
+    let stray = Affix {
+        kind: AffixKind::Stride,
+        tier: 1,
+        value: 10,
+    };
+    let spots = &w.data.loot.affixes[AffixKind::Stride as usize].spots;
+    assert!(!spots.contains(&Spot::Weapon));
+    assert!(
+        refused(&|g| {
+            g.affixes.retain(|a| a.kind.side() == Side::Force);
+            g.sealed = None;
+            g.affixes.truncate(2);
+            g.affixes.push(stray);
+        }),
+        "status de outra peça"
+    );
+    // Quatro de um lado em uma peça de seis espaços.
+    let force = [AffixKind::Edge, AffixKind::Fire, AffixKind::Venom, AffixKind::Blood];
+    let four = |count: usize| {
+        move |g: &mut Gear| {
+            g.sealed = None;
+            g.affixes = force[..count]
+                .iter()
+                .map(|&kind| Affix {
+                    kind,
+                    tier: 1,
+                    value: 40,
+                })
+                .collect();
+        }
+    };
+    assert!(!refused(&four(3)));
+    assert!(refused(&four(4)), "status demais de um lado");
 }

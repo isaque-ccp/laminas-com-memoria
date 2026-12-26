@@ -695,21 +695,6 @@ fn ethereal_pieces_survive_closing_the_game() {
 }
 
 #[test]
-fn old_saves_open_without_any_ethereal_piece() {
-    for old in [
-        include_str!("saves/v5_level2.ron"),
-        include_str!("saves/v5_pinned.ron"),
-        include_str!("saves/v5_two.ron"),
-        include_str!("saves/v5_unarmed.ron"),
-    ] {
-        let w = load(old).unwrap();
-        assert!(w.player.gear().iter().all(|g| !g.ethereal));
-        assert_eq!((w.player.ward, w.player.max_ward), (0.0, 0.0));
-        assert!(!to_text(&w).contains("ethereal"));
-    }
-}
-
-#[test]
 fn what_the_shield_pays_only_comes_back_after_the_wait() {
     let mut w = arena_with(ClassId::Berserker, SwordId::VentoRaso);
     body(&mut w);

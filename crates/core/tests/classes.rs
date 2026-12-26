@@ -522,23 +522,6 @@ fn the_new_skills_take_the_forms_of_the_design() {
 }
 
 #[test]
-fn an_old_save_opens_the_same() {
-    for text in [
-        include_str!("saves/v5_pinned.ron"),
-        include_str!("saves/v5_two.ron"),
-        include_str!("saves/v5_level2.ron"),
-        include_str!("saves/v5_unarmed.ron"),
-    ] {
-        let w = from_text(text, data(), all_lands()).unwrap();
-        assert!(w.player.gear().iter().all(|g| g.origin.is_none()));
-        for id in SwordId::ALL {
-            assert_eq!(w.player.realm_of(id), id.realm(), "{id:?}");
-        }
-        assert!(!to_text(&w).contains("origin"), "peça antiga não ganha campo");
-    }
-}
-
-#[test]
 fn the_realm_of_a_piece_survives_the_save() {
     let mut w = start(ClassId::Monk, 1);
     let used = give(&mut w, SwordId::CaminhoLongo, Rarity::Rare, Some(Realm::Blood));

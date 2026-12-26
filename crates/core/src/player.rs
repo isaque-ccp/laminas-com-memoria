@@ -193,7 +193,8 @@ pub struct AttackState {
     /// Para onde o jogador apontava ao começar, para os disparos.
     pub(crate) aim: Vec2,
     /// Trocar de roupa durante a preparação não muda o golpe já iniciado.
-    pub(crate) outfit: Option<Bonus>,
+    /// Na caixa, para a soma dos status não engordar toda `Action`.
+    pub(crate) outfit: Option<Box<Bonus>>,
     /// O número deste ataque, para o Bastião valer em um só.
     pub(crate) stamp: Option<u32>,
     /// Quanto a Troca Afiada multiplica este golpe, decidido quando ele começa.
@@ -714,21 +715,6 @@ impl Player {
         self.equipped[self.active]
     }
 
-    /// O que o status da arma na mão dá: fração nos percentuais e pontos na Sede.
-    pub fn affix(&self, kind: AffixKind) -> f32 {
-        self.sword().map_or(0.0, |sword| self.affix_of(sword, kind))
-    }
-
-    /// O mesmo, da peça que vale desta arma.
-    pub(crate) fn affix_of(&self, sword: SwordId, kind: AffixKind) -> f32 {
-        let value = self.gear_of(sword).map_or(0, |gear| gear.value(kind)) as f32;
-        if kind == AffixKind::Thirst {
-            value
-        } else {
-            value / 100.0
-        }
-    }
-
     /// Põe uma espada em um espaço, cancelando o que estiver fazendo. Se ela já está no outro
     /// espaço, as duas trocam de lugar. Devolve `false` se o jogador não a tem.
     pub fn equip(&mut self, slot: usize, id: SwordId) -> bool {
@@ -1014,8 +1000,7 @@ impl Player {
 
     /// Com a Escama e a Leveza. Nunca devolve fôlego.
     fn dodge_cost(&self) -> f32 {
-        let off = self.bonus.light + self.affix(AffixKind::Light);
-        DODGE_COST * (1.0 - off.min(MAX_LIGHT))
+        DODGE_COST * (1.0 - self.stat(AffixKind::Light))
     }
 
     fn start_light(&mut self, stick: Vec2, sword: &SwordDef, combo: u8) {
@@ -1387,12 +1372,12 @@ impl Player {
     /// não são ataques. Sem chance, ou já crítico, não sorteia, para não deslocar os sorteios das
     /// peças.
     fn keen(&mut self, mut attack: AttackState) -> AttackState {
-        attack.outfit = Some(self.bonus);
+        attack.outfit = Some(Box::new(self.bonus));
         if attack.mv == Move::Transition {
             attack.swap_power = self.swap_power();
         }
         if !attack.crit {
-            let chance = self.bonus.keen + self.affix_of(attack.sword, AffixKind::Keen);
+            let chance = self.stat_of(attack.sword, AffixKind::Keen);
             attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
         }
         attack
@@ -1466,7 +1451,7 @@ impl Player {
             return;
         }
         let before = self.hp;
-        let amount = amount * (1.0 + self.bonus.mend);
+        let amount = amount * (1.0 + self.stat(AffixKind::Mend));
         self.hp = (self.hp + amount).min(self.max_hp);
         let amount = (self.hp - before).round() as i32;
         if amount > 0 {
@@ -1477,8 +1462,7 @@ impl Player {
     /// O que sobra de um golpe depois da Costela antiga, da Guarda e da Casca Grossa. O limite é do
     /// que vale sempre; a Casca tira do que sobra.
     fn softened(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
-        let held = self.bonus.shield + self.affix(AffixKind::Guard);
-        self.thick_hide(amount * (1.0 - held.min(MAX_SHIELD)), events)
+        self.thick_hide(amount * (1.0 - self.stat(AffixKind::Guard)), events)
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
@@ -1520,7 +1504,7 @@ impl Player {
         if self.stamina_wait > 0 {
             self.stamina_wait -= 1;
         } else {
-            let rate = STAMINA_PER_S * (1.0 + self.bonus.rhythm + self.affix(AffixKind::Rhythm));
+            let rate = STAMINA_PER_S * (1.0 + self.stat(AffixKind::Rhythm));
             self.stamina = (self.stamina + rate / TICK_RATE).min(self.max_stamina);
         }
     }

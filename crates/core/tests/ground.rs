@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use laminas_core::gear::AffixKind;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::ground::{Focus, RECYCLE_HOLD};
 use laminas_core::input::Input;
@@ -331,7 +332,7 @@ fn one_time_guards_leave_kept_pieces() {
 fn common_enemies_and_dens_are_not_saved() {
     let mut w = inside(Place::Ruins, ClassId::Ronin, 1);
     // Sorte de sobra, para todo inimigo deixar as três peças.
-    w.player.bonus.luck = 1000.0;
+    w.player.bonus.sheet.add(AffixKind::Luck, 1000.0);
     let skeleton = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Skeleton && e.den.is_none());
     skeleton.unwrap().hp = 0.0;
     w.step(&NONE);

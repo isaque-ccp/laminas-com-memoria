@@ -20,17 +20,6 @@ const ODDS: [[usize; 5]; 7] = [
     [0, 0, 15, 50, 35],
 ];
 
-/// As faixas do desenho, por tipo (na ordem de `AffixKind::ALL`) e tier.
-const RANGES: [[(u32, u32); 5]; 7] = [
-    [(2, 3), (4, 5), (6, 8), (9, 11), (12, 15)],
-    [(1, 1), (2, 2), (3, 4), (5, 6), (7, 9)],
-    [(4, 6), (7, 10), (11, 15), (16, 21), (22, 28)],
-    [(3, 5), (6, 9), (10, 14), (15, 20), (21, 28)],
-    [(1, 1), (2, 2), (3, 4), (5, 6), (7, 8)],
-    [(1, 1), (2, 2), (3, 3), (4, 5), (6, 7)],
-    [(2, 3), (4, 5), (6, 8), (9, 11), (12, 15)],
-];
-
 fn item() -> Item {
     Item::Weapon(SwordId::VentoRaso)
 }
@@ -49,7 +38,7 @@ fn the_edge_adds_to_worn_damage_in_the_comparison() {
     let mut plain = Gear::plain(1, Item::Weapon(SwordId::Juramento), Rarity::Celestial);
     plain.affixes.clear();
     let mut sharp = Gear::plain(2, Item::Weapon(SwordId::Juramento), Rarity::Mythic);
-    sharp.affixes = vec![Affix { kind: AffixKind::Edge, tier: 2, value: 5 }];
+    sharp.affixes = vec![Affix { kind: AffixKind::Edge, tier: 2, value: 50 }];
     assert!(compare(&sharp, Some(&plain), &data, 0.0).pace > 0);
     // Com 45% de dano vestido, 5% de Fio rendem menos que o grau perdido.
     assert!(compare(&sharp, Some(&plain), &data, 0.45).pace < 0);
@@ -57,6 +46,7 @@ fn the_edge_adds_to_worn_damage_in_the_comparison() {
 
 #[test]
 fn no_grade_passes_its_top_tier() {
+    let loot = data().loot;
     for rarity in Rarity::ALL {
         for gear in rolled(rarity, 1) {
             for a in &gear.affixes {
@@ -64,8 +54,10 @@ fn no_grade_passes_its_top_tier() {
                     (1..=rarity.top_tier()).contains(&a.tier),
                     "{rarity:?} {a:?}"
                 );
-                let (lo, hi) = RANGES[a.kind as usize][a.tier as usize - 1];
-                assert!((lo..=hi).contains(&a.value), "{rarity:?} {a:?}");
+                // Na arma, o dobro da tabela, em décimos.
+                let (lo, hi) = loot.affixes[a.kind as usize].tiers[a.tier as usize - 1];
+                let range = (lo * 20.0).round() as u32..=(hi * 20.0).round() as u32;
+                assert!(range.contains(&a.value), "{rarity:?} {a:?}");
             }
         }
     }
@@ -75,7 +67,8 @@ fn no_grade_passes_its_top_tier() {
 fn affixes_never_repeat_and_match_the_grade() {
     for rarity in Rarity::ALL {
         for gear in rolled(rarity, 2) {
-            assert_eq!(gear.affixes.len(), rarity.affixes(), "{rarity:?}");
+            let empty = rarity.spaces() - gear.affixes.len();
+            assert!(empty <= usize::from(rarity >= Rarity::Rare), "{rarity:?}");
             for (i, a) in gear.affixes.iter().enumerate() {
                 assert!(gear.affixes[i + 1..].iter().all(|b| b.kind != a.kind));
             }
@@ -124,8 +117,10 @@ fn odds_follow_the_table() {
         }
         let mut expected = ODDS[rarity as usize].map(|chance| chance as f64);
         if rarity == Rarity::Celestial {
-            // Sem V em nenhum dos quatro (0,65⁴), um deles vira V. O ganho do V sai do III e do IV.
-            let moved = 0.65f64.powi(4) / 4.0 * 100.0;
+            // Sem V em nenhum dos cinco ou seis (0,65⁵ e 0,65⁶, meio a meio), um deles vira V. O
+            // ganho do V sai do III e do IV.
+            let none = (0.65f64.powi(5) + 0.65f64.powi(6)) / 2.0;
+            let moved = none / 5.5 * 100.0;
             expected[2] -= moved * 15.0 / 65.0;
             expected[3] -= moved * 50.0 / 65.0;
             expected[4] += moved;
@@ -151,7 +146,8 @@ fn raising_keeps_what_the_piece_had() {
             let before: Vec<Affix> = gear.affixes.clone();
             assert!(gear.raise(&data.loot, &mut rng));
             assert_eq!(gear.rarity, rarity);
-            assert_eq!(gear.affixes.len(), rarity.affixes());
+            // O espaço novo fica vazio: quem o enche é o Orbe do Acréscimo.
+            assert_eq!(gear.affixes.len(), before.len());
             for old in &before {
                 let now = gear.affixes.iter().find(|a| a.kind == old.kind);
                 let now = now.expect("o status antigo continua");
@@ -233,7 +229,7 @@ fn pace_combines_strength_speed_grade_and_edge() {
     gear.affixes.push(Affix {
         kind: AffixKind::Edge,
         tier: 5,
-        value: 15,
+        value: 150,
     });
     assert!((gear.pace(&data, 0.0) - base * 1.25 * 1.15).abs() < 1e-3);
     let amulet = Gear::plain(
@@ -254,14 +250,14 @@ fn comparison_rows_list_only_what_either_piece_has() {
         value,
     };
     let mut new = Gear::plain(1, item(), Rarity::Uncommon);
-    new.affixes = vec![affix(AffixKind::Rhythm, 4), affix(AffixKind::Edge, 3)];
+    new.affixes = vec![affix(AffixKind::Rhythm, 40), affix(AffixKind::Edge, 30)];
     let mut old = Gear::plain(2, item(), Rarity::Uncommon);
-    old.affixes = vec![affix(AffixKind::Edge, 2), affix(AffixKind::Light, 5)];
+    old.affixes = vec![affix(AffixKind::Edge, 20), affix(AffixKind::Light, 50)];
     let found = compare(&new, Some(&old), &data, 0.0);
     let rows = vec![
-        (AffixKind::Edge, 3, 2),
-        (AffixKind::Rhythm, 4, 0),
-        (AffixKind::Light, 0, 5),
+        (AffixKind::Edge, 30, 20),
+        (AffixKind::Rhythm, 40, 0),
+        (AffixKind::Light, 0, 50),
     ];
     assert_eq!(found.rows, rows);
     // 1,03 contra 1,02 de Fio, na mesma arma e no mesmo grau.

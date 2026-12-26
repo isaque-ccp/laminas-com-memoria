@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::gear::AffixKind;
 use crate::enemy::Enemy;
 use crate::player::{Action, Player};
 use crate::world::Event;
@@ -162,7 +163,7 @@ impl Player {
         flask.uses = flask.uses.saturating_sub(1);
         // O total é fechado no fim do gole para trocar peças durante o efeito não mudar a cura.
         let amount = match kind {
-            FlaskKind::Life => self.max_hp * LIFE_FLASK_SHARE * (1.0 + self.bonus.mend),
+            FlaskKind::Life => self.max_hp * LIFE_FLASK_SHARE * (1.0 + self.stat(AffixKind::Mend)),
             FlaskKind::Mana => self.max_mana * MANA_FLASK_SHARE,
         };
         self.sips[kind.index()].start(amount);

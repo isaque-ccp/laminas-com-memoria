@@ -4,7 +4,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::enemy::Enemy;
-use crate::gear::{AffixKind, Effect, MAX_AFFIX_VALUE, Slot};
+use crate::gear::{
+    AffixKind, CURSE_REACH, Effect, MAX_AFFIX_VALUE, Side, Slot, Spot, WEAPON_WORTH,
+};
 use crate::lands::Realm;
 use crate::loot::{CharmKind, LootDef, Rarity};
 use crate::modifier::{ModDef, ModId};
@@ -553,8 +555,7 @@ impl GameData {
         let mut loot: LootDef = ron::from_str(loot).map_err(|e| format!("{file}: {e}"))?;
         loot.charms = in_order(file, loot.charms, &CharmKind::ALL, |c| c.kind)?;
         loot.drops = in_order(file, loot.drops, &EnemyKind::ALL, |d| d.kind)?;
-        loot.affixes = in_order(file, loot.affixes, &AffixKind::SWORD, |a| a.kind)?;
-        loot.wear.affixes = in_order(file, loot.wear.affixes, &AffixKind::ALL, |a| a.kind)?;
+        loot.affixes = in_order(file, loot.affixes, &AffixKind::ALL, |a| a.kind)?;
         loot.effects = in_order(file, loot.effects, &Effect::ALL, |e| e.kind)?;
         check_rolls(file, &loot)?;
         let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
@@ -608,45 +609,53 @@ impl GameData {
 
 /// Recusa tabelas de status com que o sorteio falharia ou passaria do teto de um grau.
 fn check_rolls(file: &str, loot: &LootDef) -> Result<(), String> {
-    if loot
-        .wear
-        .names
-        .iter()
-        .flatten()
-        .any(|n| n.trim().is_empty())
+    let blank = |text: &String| text.trim().is_empty();
+    if loot.wear.names.iter().flatten().any(blank)
         || loot
             .effects
             .iter()
-            .any(|e| e.name.trim().is_empty() || e.text.trim().is_empty())
-        || loot.wear.affixes.iter().any(|a| a.name.trim().is_empty())
-        || loot.affixes.iter().any(|a| a.name.trim().is_empty())
-        || loot.charms.iter().any(|c| c.name.trim().is_empty())
+            .any(|e| blank(&e.name) || blank(&e.text))
+        || loot
+            .affixes
+            .iter()
+            .any(|a| blank(&a.name) || blank(&a.text))
+        || loot.charms.iter().any(|c| blank(&c.name))
     {
         return Err(format!("{file}: nome ou descrição vazia"));
     }
-    for slot in Slot::ALL {
-        if loot
-            .wear
-            .affixes
-            .iter()
-            .filter(|a| a.slots.contains(&slot))
-            .count()
-            < 4
-        {
-            return Err(format!("{file}: {slot:?} tem menos de quatro status"));
+    // Uma celestial enche metade dos espaços de cada lado; o escudo máximo não conta, porque só a
+    // peça etérea o tira.
+    let half = Rarity::Celestial.spaces().div_ceil(2);
+    let spots = Slot::ALL.into_iter().map(Spot::Slot);
+    for spot in spots.chain([Spot::Weapon]) {
+        for side in [Side::Force, Side::Way] {
+            let fits = loot
+                .affixes
+                .iter()
+                .filter(|a| a.kind != AffixKind::Ward && a.kind.side() == side)
+                .filter(|a| a.spots.contains(&spot));
+            if fits.count() < half {
+                return Err(format!(
+                    "{file}: {spot:?} tem menos de {half} status de {side:?}"
+                ));
+            }
         }
     }
-    let sword = loot.affixes.iter().map(|a| (a.kind, &a.tiers));
-    let wear = loot.wear.affixes.iter().map(|a| (a.kind, &a.tiers));
-    for (kind, tiers) in sword.chain(wear) {
-        if tiers.iter().any(|&(low, high)| low == 0 || low > high) {
-            return Err(format!("{file}: {:?} tem faixa vazia ou invertida", kind));
+    // O maior valor que uma faixa alcança: o tier VI em uma arma, em décimos.
+    let reach = 10.0 * WEAPON_WORTH * CURSE_REACH;
+    for def in &loot.affixes {
+        let kind = def.kind;
+        // Também recusa o que não é número.
+        let sound = |&(low, high): &(f32, f32)| low >= 0.1 && low <= high;
+        if !def.tiers.iter().all(sound) {
+            return Err(format!("{file}: {kind:?} tem faixa vazia ou invertida"));
         }
-        if tiers.iter().any(|&(_, high)| high > MAX_AFFIX_VALUE) {
-            return Err(format!(
-                "{file}: {:?} tem faixa acima de {MAX_AFFIX_VALUE}",
-                kind
-            ));
+        if def
+            .tiers
+            .iter()
+            .any(|&(_, high)| high * reach > MAX_AFFIX_VALUE as f32)
+        {
+            return Err(format!("{file}: {kind:?} tem faixa acima do limite"));
         }
     }
     for (rarity, odds) in Rarity::ALL.into_iter().zip(&loot.odds) {

@@ -247,8 +247,9 @@ fn upgrading_a_piece_charges_once() {
     assert!(w.upgrade(target));
     assert_eq!(w.player.workshop.fragments, 0);
     let new = w.player.gear_by(id).unwrap();
-    assert_eq!((new.rarity, new.affixes.len()), (Rarity::Uncommon, 2));
-    assert_eq!(new.affixes[0], old.affixes[0]);
+    // Melhorar abre o espaço, mas não o enche.
+    assert_eq!((new.rarity, new.affixes.len()), (Rarity::Uncommon, 1));
+    assert_eq!(new.affixes, old.affixes);
     assert_eq!(w.player.edge(SWORD), EDGE[1]);
 
     w.player.workshop.fragments = 100_000;
@@ -304,10 +305,8 @@ fn fortune_caps_at_forty_percent_and_coin_is_optional() {
     );
     assert_eq!(w.fortune(), 100);
     let coin = w.player.worn(Slot::Amulet).unwrap();
-    assert_eq!(
-        w.player.bonus.luck,
-        0.4 + coin.value(laminas_core::gear::AffixKind::Luck) as f32 / 100.
-    );
+    let luck = laminas_core::gear::AffixKind::Luck;
+    assert_eq!(w.player.stat(luck), 0.4 + coin.amount(luck));
     let id = coin.id;
     w.collect(
         Charm {

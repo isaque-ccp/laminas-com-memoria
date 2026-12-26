@@ -1,4 +1,4 @@
-//! A peça de equipamento: status sorteados e limitados pela raridade.
+//! A peça de equipamento: os espaços, os status sorteados neles e os efeitos.
 
 use std::sync::LazyLock;
 
@@ -62,59 +62,133 @@ impl Family {
     }
 }
 
+/// O lado do status. Cada peça tem, no máximo, metade dos espaços de cada um.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Side {
+    /// Quanto se fere e quanto se aguenta.
+    Force,
+    /// Como se luta.
+    Way,
+}
+
+/// Os 30 status, na ordem do desenho: os de Força e depois os de Jeito.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AffixKind {
-    /// Fio: mais dano.
+    // Força
     Edge,
-    /// Precisão: chance de crítico.
-    Keen,
-    /// Peso: mais dano na postura.
+    Fire,
+    Venom,
+    Blood,
+    Skill,
     Weight,
-    /// Ritmo: o fôlego volta mais rápido.
-    Rhythm,
-    /// Guarda: menos dano recebido.
-    Guard,
-    /// Sede: vida por inimigo derrotado.
-    Thirst,
-    /// Leveza: a esquiva gasta menos fôlego.
-    Light,
     Life,
+    Ward,
+    Mana,
     Breath,
+    Guard,
+    // Jeito
+    Keen,
+    Cruel,
+    Haste,
+    Burn,
+    Poison,
+    Bleed,
+    Linger,
+    Area,
+    ManaHit,
+    LifeHit,
+    Thirst,
     Mend,
+    FireRes,
+    BloodRes,
+    VenomRes,
+    Rhythm,
+    Light,
+    Stride,
     Luck,
 }
 
 impl AffixKind {
-    pub const SWORD: [AffixKind; 7] = [
-        AffixKind::Edge,
-        AffixKind::Keen,
-        AffixKind::Weight,
-        AffixKind::Rhythm,
-        AffixKind::Guard,
-        AffixKind::Thirst,
-        AffixKind::Light,
-    ];
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 30] = [
         Self::Edge,
-        Self::Keen,
+        Self::Fire,
+        Self::Venom,
+        Self::Blood,
+        Self::Skill,
         Self::Weight,
-        Self::Rhythm,
-        Self::Guard,
-        Self::Thirst,
-        Self::Light,
         Self::Life,
+        Self::Ward,
+        Self::Mana,
         Self::Breath,
+        Self::Guard,
+        Self::Keen,
+        Self::Cruel,
+        Self::Haste,
+        Self::Burn,
+        Self::Poison,
+        Self::Bleed,
+        Self::Linger,
+        Self::Area,
+        Self::ManaHit,
+        Self::LifeHit,
+        Self::Thirst,
         Self::Mend,
+        Self::FireRes,
+        Self::BloodRes,
+        Self::VenomRes,
+        Self::Rhythm,
+        Self::Light,
+        Self::Stride,
         Self::Luck,
     ];
+
+    pub fn side(self) -> Side {
+        if (self as usize) < Self::Keen as usize {
+            Side::Force
+        } else {
+            Side::Way
+        }
+    }
+
+    /// Mana e fôlego são pontos; o resto é porcentagem.
+    pub fn flat(self) -> bool {
+        matches!(self, Self::Mana | Self::Breath)
+    }
+
+    /// Um valor em décimos na medida do combate: 130 é 0,13 em porcentagem e 13 em pontos.
+    pub(crate) fn amount(self, value: u32) -> f32 {
+        value as f32 / if self.flat() { 10.0 } else { 1000.0 }
+    }
 }
+
+/// Para onde os status de uma peça puxam: Andarilho, Forja, Sangue e Veneno.
+fn pulls(realm: Option<Realm>) -> &'static [AffixKind] {
+    use AffixKind::*;
+    match realm {
+        None => &[Haste, Breath, Luck, Stride],
+        Some(Realm::Forge) => &[Fire, Burn, Weight, Guard, FireRes],
+        Some(Realm::Blood) => &[Blood, Bleed, Keen, Cruel, LifeHit, BloodRes],
+        Some(Realm::Venom) => &[Venom, Poison, Linger, Mana, VenomRes],
+    }
+}
+
+/// Quanto um status do reino pesa no sorteio, contra 1 dos outros.
+const PULL: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Affix {
     pub kind: AffixKind,
-    /// De 1 a 5.
+    /// De 1 a 5; o VI só vem da maldição.
     pub tier: u8,
+    /// Em décimos: 13% é 130 e 7 de mana é 70.
     pub value: u32,
+}
+
+impl Affix {
+    /// O valor na medida do combate: 0,13 para 13% e 7 para 7 de mana.
+    pub fn amount(&self) -> f32 {
+        self.kind.amount(self.value)
+    }
 }
 
 /// O efeito especial das míticas e celestiais.
@@ -163,12 +237,28 @@ impl Effect {
     }
 }
 
-/// As faixas de um status, do tier I ao V.
+/// Onde um status pode nascer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+pub enum Spot {
+    Weapon,
+    Slot(Slot),
+}
+
+impl Spot {
+    pub fn of(item: Item) -> Self {
+        item.slot().map_or(Self::Weapon, Self::Slot)
+    }
+}
+
+/// Um status: o nome, o que faz, onde nasce e as faixas do tier I ao V em armadura, anel e amuleto,
+/// em porcentagem ou pontos.
 #[derive(Clone, Debug, Deserialize)]
 pub struct AffixDef {
     pub kind: AffixKind,
     pub name: String,
-    pub tiers: [(u32, u32); 5],
+    pub text: String,
+    pub tiers: [(f32, f32); 5],
+    pub spots: Vec<Spot>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -180,9 +270,15 @@ pub struct EffectDef {
 
 pub type GearId = u32;
 
-/// O maior valor que um status pode ter. As faixas de `loot.ron` e o jogo salvo seguem o mesmo
-/// limite, para o jogo nunca gravar o que depois recusa.
-pub const MAX_AFFIX_VALUE: u32 = 100;
+/// O maior valor que um status pode ter, em décimos. As faixas de `loot.ron` e o jogo salvo seguem o
+/// mesmo limite, para o jogo nunca gravar o que depois recusa.
+pub const MAX_AFFIX_VALUE: u32 = 1000;
+
+/// Quanto o tier VI passa do maior valor do tier V.
+pub const CURSE_REACH: f32 = 1.3;
+
+/// Quanto os status de uma arma valem a mais que os das outras peças.
+pub const WEAPON_WORTH: f32 = 2.0;
 
 /// Os multiplicadores de `origins.ron`, na ordem de `Realm::ALL`.
 static ORIGINS: LazyLock<[f32; 3]> = LazyLock::new(|| {
@@ -205,6 +301,15 @@ pub struct Gear {
     /// Troca parte da vida máxima por escudo.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ethereal: bool,
+    /// O status que o próximo orbe não muda.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<AffixKind>,
+    /// Amaldiçoada: nada mais muda nela.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cursed: bool,
+    /// O segundo efeito, que só a maldição dá.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub extra: Option<Effect>,
 }
 
 impl Rarity {
@@ -213,9 +318,9 @@ impl Rarity {
         [1, 2, 3, 3, 4, 5, 5][self as usize]
     }
 
-    /// Quantos status uma peça deste grau tem.
-    pub fn affixes(self) -> usize {
-        [1, 2, 2, 3, 3, 4, 4][self as usize]
+    /// Quantos espaços de status uma peça deste grau tem.
+    pub fn spaces(self) -> usize {
+        [1, 2, 3, 4, 5, 6, 6][self as usize]
     }
 }
 
@@ -231,15 +336,34 @@ impl Gear {
             favorite: false,
             origin: None,
             ethereal: false,
+            sealed: None,
+            cursed: false,
+            extra: None,
         }
     }
 
     pub fn roll(id: GearId, item: Item, rarity: Rarity, loot: &LootDef, rng: &mut Rng) -> Self {
+        Gear::roll_born(id, item, rarity, None, loot, rng)
+    }
+
+    /// O mesmo, para uma arma do viajante que nasce em um reino: os status já puxam para ele.
+    pub(crate) fn roll_born(
+        id: GearId,
+        item: Item,
+        rarity: Rarity,
+        origin: Option<Realm>,
+        loot: &LootDef,
+        rng: &mut Rng,
+    ) -> Self {
         let mut gear = Gear::plain(id, item, rarity);
-        gear.complete(loot, rng);
-        // Sorteada só ao nascer, para melhorar a manter como veio. O sorteio é à parte, para não
-        // deslocar o das peças seguintes.
+        gear.origin = origin;
+        // Sorteada só ao nascer, para melhorar a manter como veio, e antes dos status, porque o
+        // escudo máximo só entra em peça etérea. O sorteio é à parte, para não deslocar o resto.
         gear.ethereal = gear.may_be_ethereal() && rng.aside().below(3) == 0;
+        // Da rara para cima, metade nasce com um espaço vazio.
+        let empty = rarity >= Rarity::Rare && rng.below(2) == 0;
+        gear.fill(rarity.spaces() - usize::from(empty), loot, rng);
+        gear.finish(loot, rng);
         gear
     }
 
@@ -248,13 +372,13 @@ impl Gear {
         matches!(self.item, Item::Wear(slot, _) if !matches!(slot, Slot::Ring | Slot::Amulet))
     }
 
-    /// Sobe um grau, mantendo o que já tinha. Devolve `false` na celestial.
+    /// Sobe um grau, mantendo o que já tinha. O espaço novo fica vazio. Devolve `false` na celestial.
     pub fn raise(&mut self, loot: &LootDef, rng: &mut Rng) -> bool {
         let Some(next) = self.rarity.next() else {
             return false;
         };
         self.rarity = next;
-        self.complete(loot, rng);
+        self.finish(loot, rng);
         true
     }
 
@@ -267,36 +391,108 @@ impl Gear {
         }
     }
 
-    /// Dá à peça o que o grau dela pede e ela ainda não tem.
-    fn complete(&mut self, loot: &LootDef, rng: &mut Rng) {
-        while self.affixes.len() < self.rarity.affixes() {
-            let free: Vec<_> = AffixKind::ALL
-                .into_iter()
-                .filter(|&kind| match self.item.slot() {
-                    None => AffixKind::SWORD.contains(&kind),
-                    Some(slot) => loot.wear.affixes[kind as usize].slots.contains(&slot),
-                })
-                .filter(|&kind| self.affixes.iter().all(|a| a.kind != kind))
-                .collect();
-            let kind = free[rng.below(free.len())];
+    /// O reino da peça: o da família ou do amuleto e, nas armas, o da espada. A do viajante é do
+    /// reino em que nasceu.
+    pub fn realm(&self) -> Option<Realm> {
+        self.origin.or(self.item.realm())
+    }
+
+    /// Os efeitos que a peça liga: o dela e o que a maldição acrescentou.
+    pub fn effects(&self) -> impl Iterator<Item = Effect> + use<> {
+        self.effect.into_iter().chain(self.extra)
+    }
+
+    /// Quantos espaços vazios este lado ainda aceita. Cada lado vai até metade, arredondada para cima.
+    pub fn room(&self, side: Side) -> usize {
+        let spaces = self.rarity.spaces();
+        let taken = self.affixes.iter().filter(|a| a.kind.side() == side);
+        let free = spaces.saturating_sub(self.affixes.len());
+        free.min(spaces.div_ceil(2).saturating_sub(taken.count()))
+    }
+
+    /// Os status que cabem agora em um espaço vazio, cada um com o seu peso no sorteio.
+    pub fn pool(&self, loot: &LootDef) -> Vec<(AffixKind, u32)> {
+        let spot = Spot::of(self.item);
+        let pulls = pulls(self.realm());
+        AffixKind::ALL
+            .into_iter()
+            .filter(|&kind| loot.affixes[kind as usize].spots.contains(&spot))
+            .filter(|&kind| kind != AffixKind::Ward || self.ethereal)
+            .filter(|&kind| self.affixes.iter().all(|a| a.kind != kind))
+            .filter(|&kind| self.room(kind.side()) > 0)
+            .map(|kind| (kind, if pulls.contains(&kind) { PULL } else { 1 }))
+            .collect()
+    }
+
+    /// Sorteia o valor de um status neste tier. Na arma, vale o dobro.
+    pub fn draw(&self, kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
+        let tiers = &loot.affixes[kind as usize].tiers;
+        let (low, high) = match tiers.get(tier as usize - 1) {
+            Some(&range) => range,
+            None => (tiers[4].1 * CURSE_REACH, tiers[4].1 * CURSE_REACH),
+        };
+        let worth = if self.item.slot().is_none() {
+            WEAPON_WORTH
+        } else {
+            1.0
+        };
+        let tenths = |v: f32| (v * worth * 10.0).round() as u32;
+        let (low, high) = (tenths(low), tenths(high));
+        // De um em um, menos nas faixas com décimos, como a da vida por acerto.
+        let step = if low % 10 == 0 && high % 10 == 0 {
+            10
+        } else {
+            1
+        };
+        let value = low + step * rng.below(((high - low) / step + 1) as usize) as u32;
+        Affix { kind, tier, value }
+    }
+
+    /// Sorteia status nos espaços vazios até a peça ter `count`.
+    fn fill(&mut self, count: usize, loot: &LootDef, rng: &mut Rng) {
+        while self.affixes.len() < count {
+            let pool = self.pool(loot);
+            let total: u32 = pool.iter().map(|p| p.1).sum();
+            if total == 0 {
+                break;
+            }
+            let mut roll = rng.below(total as usize) as u32;
+            let found = pool.into_iter().find(|&(_, weight)| {
+                let here = roll < weight;
+                roll = roll.saturating_sub(weight);
+                here
+            });
+            let Some((kind, _)) = found else {
+                break;
+            };
             let tier = draw_tier(&loot.odds[self.rarity as usize], rng);
-            self.affixes
-                .push(draw_value(self.item, kind, tier, loot, rng));
+            let affix = self.draw(kind, tier, loot, rng);
+            self.affixes.push(affix);
         }
+    }
+
+    /// O que o grau dá além dos espaços: o efeito das míticas e o tier V da celestial.
+    fn finish(&mut self, loot: &LootDef, rng: &mut Rng) {
         let effects = Effect::of(self.item);
         if self.rarity >= Rarity::Mythic && self.effect.is_none() && !effects.is_empty() {
             self.effect = Some(effects[rng.below(effects.len())]);
         }
-        if self.rarity == Rarity::Celestial && self.affixes.iter().all(|a| a.tier < 5) {
+        let short = self.affixes.iter().all(|a| a.tier < 5);
+        if self.rarity == Rarity::Celestial && short && !self.affixes.is_empty() {
             let at = rng.below(self.affixes.len());
-            self.affixes[at] = draw_value(self.item, self.affixes[at].kind, 5, loot, rng);
+            self.affixes[at] = self.draw(self.affixes[at].kind, 5, loot, rng);
         }
     }
 
-    /// O valor deste status na peça, ou 0 se ela não o tem.
+    /// O valor deste status na peça, em décimos, ou 0 se ela não o tem.
     pub fn value(&self, kind: AffixKind) -> u32 {
         let found = self.affixes.iter().find(|a| a.kind == kind);
         found.map_or(0, |a| a.value)
+    }
+
+    /// O mesmo, na medida do combate.
+    pub fn amount(&self, kind: AffixKind) -> f32 {
+        kind.amount(self.value(kind))
     }
 
     pub fn sword(&self) -> Option<SwordId> {
@@ -322,7 +518,7 @@ impl Gear {
     pub fn pace(&self, data: &GameData, worn: f32) -> f32 {
         self.sword().map_or(0.0, |id| {
             let sword = data.sword(id);
-            let edge = 1.0 + worn + self.value(AffixKind::Edge) as f32 / 100.0;
+            let edge = 1.0 + worn + self.amount(AffixKind::Edge);
             sword.base / sword.light_s * self.strength() * edge
         })
     }
@@ -342,22 +538,12 @@ fn draw_tier(odds: &[u32; 5], rng: &mut Rng) -> u8 {
     tier
 }
 
-fn draw_value(item: Item, kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
-    let tiers = match item.slot() {
-        None => &loot.affixes[kind as usize].tiers,
-        Some(_) => &loot.wear.affixes[kind as usize].tiers,
-    };
-    let (low, high) = tiers[tier as usize - 1];
-    let value = low + rng.below((high - low + 1) as usize) as u32;
-    Affix { kind, tier, value }
-}
-
 /// O que muda ao trocar a peça atual pela nova.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Comparison {
     /// Diferença de dano por segundo, em %. 0 se não há com o que comparar.
     pub pace: i32,
-    /// Cada status de uma das duas peças: tipo, valor na nova e na atual.
+    /// Cada status de uma das duas peças: tipo, valor na nova e na atual, em décimos.
     pub rows: Vec<(AffixKind, u32, u32)>,
 }
 

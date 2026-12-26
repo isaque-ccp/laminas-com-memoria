@@ -26,6 +26,10 @@ pub struct MenuCtx {
     pub has_save: bool,
     /// Se o save sob o cursor tem um jogo.
     pub filled: bool,
+    /// Se o save sob o cursor é de outra versão.
+    pub locked: bool,
+    /// Se nenhum save pode receber um jogo novo sem que um seja apagado.
+    pub no_room: bool,
     pub cursor: usize,
 }
 
@@ -177,12 +181,15 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Title, Confirm) => match title_items(ctx.has_save)[ctx.cursor] {
             CONTINUE => Screen::Playing,
             SAVES => Screen::Saves,
+            // Os três são de outra versão: o jogador escolhe qual afastar.
+            NEW_GAME if ctx.no_room => Screen::Saves,
             NEW_GAME => Screen::ClassSelect,
             _ => Screen::Quit,
         },
         (Screen::Saves, Confirm) if ctx.filled => Screen::Playing,
+        (Screen::Saves, Confirm) if ctx.locked => Screen::Saves,
         (Screen::Saves, Confirm) => Screen::ClassSelect,
-        (Screen::Saves, Erase) if ctx.filled => Screen::ConfirmErase,
+        (Screen::Saves, Erase) if ctx.filled || ctx.locked => Screen::ConfirmErase,
         (Screen::ConfirmErase, Confirm | Back) => Screen::Saves,
         (Screen::ClassSelect, Back) if ctx.has_save => Screen::Saves,
         (Screen::Saves | Screen::ClassSelect, Back) => Screen::Title,
@@ -228,6 +235,7 @@ mod tests {
             has_save,
             filled: has_save,
             cursor,
+            ..Default::default()
         }
     }
 
@@ -279,6 +287,19 @@ mod tests {
         assert_eq!(go(MenuAction::Back, &empty), Screen::Title);
         let back = next(&Screen::ClassSelect, MenuAction::Back, &empty);
         assert_eq!(back, Screen::Saves);
+        // O save de outra versão não abre nem recebe um jogo novo, mas dá para afastá-lo.
+        let locked = MenuCtx {
+            locked: true,
+            ..empty
+        };
+        assert_eq!(go(MenuAction::Confirm, &locked), Screen::Saves);
+        assert_eq!(go(MenuAction::Erase, &locked), Screen::ConfirmErase);
+        let full_of_old = MenuCtx {
+            no_room: true,
+            ..at(0, false)
+        };
+        let new = next(&Screen::Title, MenuAction::Confirm, &full_of_old);
+        assert_eq!(new, Screen::Saves);
     }
 
     #[test]

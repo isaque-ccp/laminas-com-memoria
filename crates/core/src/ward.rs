@@ -1,7 +1,7 @@
 //! O escudo de energia: a parte da vida máxima que as peças etéreas trocam por um escudo que volta
 //! sozinho. Ele apanha primeiro e nenhuma cura o enche.
 
-use crate::gear::{Effect, Gear, Slot};
+use crate::gear::{AffixKind, Effect, Gear, Slot};
 use crate::loot::LootDef;
 use crate::math::{TICK_RATE, ticks};
 use crate::player::Player;
@@ -22,6 +22,8 @@ pub const WARD_REFILL: f32 = 0.15;
 pub(crate) struct Warding {
     /// Vida máxima que está trocada agora.
     traded: f32,
+    /// Vida que o status de vida acrescenta agora.
+    grown: f32,
     /// Passos que faltam para começar a voltar.
     wait: u32,
     rising: bool,
@@ -30,13 +32,13 @@ pub(crate) struct Warding {
 impl Gear {
     /// Se vestir esta peça tira vida máxima em troca de escudo.
     pub fn trades_life(&self) -> bool {
-        self.ethereal || self.effect == Some(Effect::EtherealBody)
+        self.ethereal || self.effects().any(|e| e == Effect::EtherealBody)
     }
 
     /// A vida que sai e o escudo que entra, de uma vida máxima `whole` antes das trocas. No Corpo
     /// Etéreo, `whole` é o que as outras peças deixaram.
     pub fn ward_trade(&self, whole: f32) -> Option<(f32, f32)> {
-        if self.effect == Some(Effect::EtherealBody) {
+        if self.effects().any(|e| e == Effect::EtherealBody) {
             return Some(((whole - 1.0).max(0.0), whole * BODY_YIELD));
         }
         self.ethereal.then(|| {
@@ -51,7 +53,7 @@ fn trade_of<'a>(whole: f32, worn: impl Iterator<Item = &'a Gear>) -> (f32, f32) 
     let (mut out, mut shield) = (0.0, 0.0);
     let mut body = None;
     for gear in worn {
-        if gear.effect == Some(Effect::EtherealBody) {
+        if gear.effects().any(|e| e == Effect::EtherealBody) {
             body = Some(gear);
         } else if let Some((life, ward)) = gear.ward_trade(whole) {
             out += life;
@@ -92,19 +94,36 @@ impl Player {
         let Some(slot) = gear.item.slot() else {
             return (0.0, 0.0);
         };
-        let bare = self.life_whole() - self.worn(slot).map_or(0.0, |old| old.life(loot));
+        let old = self.worn(slot);
+        let base = self.life_whole() - self.warding.grown;
+        let bare = base - old.map_or(0.0, |old| old.life(loot));
+        // O status de vida multiplica o que sobra sem a peça de agora, e depois com a nova.
+        let grow = 1.0 + self.bonus.sheet.get(AffixKind::Life);
+        let grow = grow - old.map_or(0.0, |old| old.amount(AffixKind::Life));
         let others = || {
             let slots = Slot::ALL.into_iter().filter(move |s| *s != slot);
             slots.filter_map(|s| self.worn(s))
         };
-        let without = trade_of(bare, others());
-        let with = trade_of(bare + gear.life(loot), others().chain([gear]));
+        let without = trade_of(bare * grow, others());
+        let whole = (bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life));
+        let with = trade_of(whole, others().chain([gear]));
         (with.0 - without.0, with.1 - without.1)
     }
 
     pub(crate) fn ethereal_body(&self) -> bool {
         let amulet = self.worn(Slot::Amulet);
-        amulet.is_some_and(|g| g.effect == Some(Effect::EtherealBody))
+        amulet.is_some_and(|g| g.effects().any(|e| e == Effect::EtherealBody))
+    }
+
+    /// Refaz a vida máxima depois de o nível, o Vigor ou o que se veste mudarem; `more` é a vida
+    /// que entrou. O status de vida multiplica a de classe, nível, Vigor e peças. Nunca cura.
+    pub(crate) fn regrow(&mut self, more: f32) {
+        let base = self.life_whole() - self.warding.grown + more;
+        // As parcelas são inteiras; arredondar impede que vestir e tirar acumule erro de conta.
+        let base = (base * 64.0).round() / 64.0;
+        self.warding.grown = base * self.bonus.sheet.get(AffixKind::Life);
+        self.max_hp = base + self.warding.grown - self.warding.traded;
+        self.retrade();
     }
 
     /// Refaz a troca depois de a vida máxima ou as peças mudarem. Nunca enche o escudo.

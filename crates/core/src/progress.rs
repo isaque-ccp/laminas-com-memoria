@@ -75,8 +75,7 @@ impl Player {
         let gained = climb(&mut self.level, &mut self.xp, xp, xp_for_next);
         if gained > 0 {
             self.points += gained;
-            self.max_hp += HP_PER_LEVEL * gained as f32;
-            self.retrade();
+            self.regrow(HP_PER_LEVEL * gained as f32);
             self.hp = self.max_hp;
             self.fill_mana();
             self.fill_ward();
@@ -86,7 +85,7 @@ impl Player {
 
     /// Refaz vida e fôlego a partir do nível e dos pontos, ao abrir um jogo salvo.
     pub(crate) fn apply_growth(&mut self) {
-        self.max_hp += HP_PER_LEVEL * (self.level - 1) as f32 + HP_PER_VIGOR * self.vigor as f32;
+        self.regrow(HP_PER_LEVEL * (self.level - 1) as f32 + HP_PER_VIGOR * self.vigor as f32);
         self.max_stamina += STAMINA_PER_POINT * self.endurance as f32;
     }
 
@@ -101,8 +100,7 @@ impl Player {
             Stat::Vigor => {
                 self.vigor += 1;
                 let (life, ward) = (self.max_hp, self.max_ward);
-                self.max_hp += HP_PER_VIGOR;
-                self.retrade();
+                self.regrow(HP_PER_VIGOR);
                 // Só enche o que o ponto acrescentou.
                 if self.alive() {
                     self.hp += self.max_hp - life;

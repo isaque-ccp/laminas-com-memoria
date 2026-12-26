@@ -287,7 +287,7 @@ impl Backpack {
 mod tests {
     use laminas_core::blades::Blade;
     use laminas_core::data::{ClassId, SwordId};
-    use laminas_core::gear::{Affix, AffixKind, Effect, Gear, MAX_AFFIX_VALUE};
+    use laminas_core::gear::{Effect, Gear};
     use laminas_core::loot::{Charm, CharmKind};
     use laminas_core::math::vec2;
     use laminas_core::world::World;
@@ -516,7 +516,9 @@ mod tests {
         let glove = world.roll_gear(Item::Wear(Slot::Glove, Family::Blood), Rarity::Epic);
         let ring = world.roll_gear(Item::Wear(Slot::Ring, Family::Venom), Rarity::Epic);
         let amulet = world.roll_gear(Item::Amulet(CharmKind::Fang), Rarity::Rare);
-        for g in [helm.clone(), glove.clone(), ring.clone(), amulet.clone()] {
+        for mut g in [helm.clone(), glove.clone(), ring.clone(), amulet.clone()] {
+            // A etérea não se veste sozinha, e aqui o que conta é o menu.
+            g.ethereal = false;
             world.collect_gear(g, &mut Vec::new());
         }
         let p = &world.player;
@@ -581,15 +583,15 @@ mod tests {
         let max=(SHEET.w-8.0) as u32;
         let footer=["Única cópia  /  vale 1000 frag."];
         assert!(font.width(footer[0])<=max);
-        let affix=|kind|Affix{kind,tier:5,value:MAX_AFFIX_VALUE};
+        let (own,theirs)=crate::spoils::tests::widest(&data,laminas_core::gear::Spot::Weapon);
         let name_of=|id:SwordId|font.width(&data.sword(id).name);
         let longest=SwordId::ALL.into_iter().max_by_key(|&id|name_of(id)).unwrap();
         for &effect in Effect::of(Item::Weapon(longest)) {
             let mut gear=Gear::plain(1,Item::Weapon(longest),Rarity::Celestial);
-            gear.affixes=AffixKind::SWORD[..4].iter().map(|&k|affix(k)).collect();
+            gear.affixes=own.clone();
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
-            other.affixes=AffixKind::SWORD[3..].iter().map(|&k|affix(k)).collect();
+            other.affixes=theirs.clone();
             let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,damage: 0.0, new:false,footer:&footer,progress:None};
             let (rows,height)=layout(&card,&data,&font,SHEET);
             assert!(height<=SHEET.h,"{effect:?}: {height}");

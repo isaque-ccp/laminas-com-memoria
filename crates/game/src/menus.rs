@@ -225,6 +225,12 @@ fn saves(app: &App, font: &Font, sprites: &Sprites) {
         draw_rectangle(x + 3.0, 18.0, 92.0, 51.0, DARK);
         let title = format!("Save {}", i + 1);
         font.centered(&title, middle, 70.0, if chosen { GOLD } else { PAPER });
+        if app.locked[i].is_some() {
+            font.big("!", middle, 32.0, 2.0, LIFE);
+            font.centered("Outra versão", middle, 92.0, FADED);
+            font.centered("Não abre", middle, 105.0, FADED);
+            return;
+        }
         let Some(save) = &app.saves[i] else {
             font.big("+", middle, 32.0, 2.0, if chosen { GOLD } else { FADED });
             font.centered("Vazio", middle, 92.0, FADED);
@@ -259,7 +265,9 @@ fn saves(app: &App, font: &Font, sprites: &Sprites) {
     });
     hint(
         font,
-        if app.saves[app.cursor].is_some() {
+        if app.locked[app.cursor].is_some() {
+            "X apagar   Esc voltar"
+        } else if app.saves[app.cursor].is_some() {
             "Enter jogar   X apagar   Esc voltar"
         } else {
             "Enter começar   Esc voltar"
@@ -518,7 +526,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
             against: None,
             set: None,
             trade: None,
-            damage: player.bonus.damage,
+            damage: player.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),
             new: false,
             footer: &lines,
             progress: None,
@@ -870,7 +878,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
         let trade=Trade::of(p,&app.data.loot,gear,against.as_ref());
-        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.damage,new:false,footer:&lines,progress:None};
+        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),new:false,footer:&lines,progress:None};
         sheet(&card,&app.data,font,SHEET);
     }else{
         panel(sprites,175.0,17.0,142.0,127.0);
@@ -969,7 +977,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
                 against: None,
                 set: crate::spoils::set_count(p, gear),
                 trade: Trade::of(p, &app.data.loot, gear, None),
-                damage: p.bonus.damage,
+                damage: p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),
                 new: false,
                 footer: &lines,
                 progress: None,
@@ -1234,7 +1242,7 @@ mod tests {
 
     #[test]
     fn every_label_of_the_weapons_screen_fits() {
-        use laminas_core::gear::{Affix, AffixKind, Effect, Gear, MAX_AFFIX_VALUE};
+        use laminas_core::gear::{Effect, Gear, Spot};
         let font = crate::font::for_tests();
         let data = crate::load_data(&crate::root()).unwrap();
         for (second, status) in [(false, false), (true, true)] {
@@ -1247,12 +1255,7 @@ mod tests {
         for id in SwordId::ALL {
             for &effect in Effect::of(Item::Weapon(id)) {
                 let mut gear = Gear::plain(1, Item::Weapon(id), Rarity::Celestial);
-                let affix = |&kind| Affix {
-                    kind,
-                    tier: 5,
-                    value: MAX_AFFIX_VALUE,
-                };
-                gear.affixes = AffixKind::SWORD[..4].iter().map(affix).collect();
+                gear.affixes = crate::spoils::tests::widest(&data, Spot::Weapon).0;
                 gear.effect = Some(effect);
                 let lines = [note.as_str()];
                 let card = Card {

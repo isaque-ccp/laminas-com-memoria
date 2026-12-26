@@ -5,7 +5,7 @@ use laminas_core::blades::Blade;
 #[cfg(test)]
 use laminas_core::loot::Charm;
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::gear::Gear;
+use laminas_core::gear::{AffixKind, Gear};
 use laminas_core::loot::{CharmKind, Rarity, Reward, Treasure};
 use laminas_core::player::Player;
 use laminas_core::workshop::Item;
@@ -308,7 +308,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             against: old.as_ref(),
             set: spoils::set_count(&world.player, &gear),
             trade: Trade::of(&world.player, &world.data.loot, &gear, old.as_ref()),
-            damage: world.player.bonus.damage,
+            damage: world.player.bonus.sheet.get(AffixKind::Edge),
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,
             footer: &[&footer],

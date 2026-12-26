@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::data::EnemyKind;
+use crate::gear::AffixKind;
 use crate::loot::Bonus;
 use crate::world::World;
 
@@ -45,19 +46,33 @@ impl Boon {
         }
     }
 
-    /// Todos são pequenos de propósito: valem menos que um amuleto raro.
+    /// Todos são pequenos de propósito: valem menos que um amuleto raro. Aqui fica o que não é
+    /// status.
     pub(crate) fn add_to(self, bonus: &mut Bonus) {
         match self {
-            Boon::IronSkin => bonus.shield += 0.05,
-            Boon::AnvilArm => bonus.damage += 0.04,
-            Boon::BellowsBreath => bonus.stamina += 10.0,
             Boon::ThickBlood => bonus.hp += 15.0,
             Boon::QuietThirst => bonus.thirst += 2.0,
             Boon::RedVeil => bonus.veil += 4.0,
-            Boon::NewSkin => bonus.light += 0.08,
-            Boon::PatientFang => bonus.weight += 0.12,
-            Boon::GoldenScale => bonus.luck += 0.25,
+            Boon::IronSkin
+            | Boon::AnvilArm
+            | Boon::BellowsBreath
+            | Boon::NewSkin
+            | Boon::PatientFang
+            | Boon::GoldenScale => {}
         }
+    }
+
+    /// O status que o bônus soma, para os que são status.
+    pub(crate) fn stat(self) -> Option<(AffixKind, f32)> {
+        Some(match self {
+            Boon::IronSkin => (AffixKind::Guard, 0.05),
+            Boon::AnvilArm => (AffixKind::Edge, 0.04),
+            Boon::BellowsBreath => (AffixKind::Breath, 10.0),
+            Boon::NewSkin => (AffixKind::Light, 0.08),
+            Boon::PatientFang => (AffixKind::Weight, 0.12),
+            Boon::GoldenScale => (AffixKind::Luck, 0.25),
+            Boon::ThickBlood | Boon::QuietThirst | Boon::RedVeil => return None,
+        })
     }
 }
 

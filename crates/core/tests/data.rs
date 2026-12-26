@@ -143,10 +143,11 @@ fn loot_tables_that_break_the_ceiling_are_refused() {
     assert!(parse(&inverted).is_err(), "faixa invertida");
     let empty = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(0, 0), (4, 5), (6, 8)");
     assert!(parse(&empty).is_err(), "faixa vazia");
-    let huge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 101), (4, 5), (6, 8)");
+    // O teto é em décimos e conta o tier VI em uma arma: o dobro e mais 30%.
+    let huge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 39), (4, 5), (6, 8)");
     assert_ne!(huge, LOOT);
     assert!(parse(&huge).is_err(), "faixa acima do que o save aceita");
-    let edge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 100), (4, 5), (6, 8)");
+    let edge = LOOT.replace("(2, 3), (4, 5), (6, 8)", "(2, 38), (4, 5), (6, 8)");
     assert!(parse(&edge).is_ok());
     let twice = LOOT.replace("kind: Echo,", "kind: GhostCut,");
     assert_ne!(twice, LOOT);
@@ -165,23 +166,24 @@ fn broken_wear_tables_are_refused() {
     assert!(parse(LOOT).is_ok());
     for (from, to) in [
         ("Chapéu de Palha", "  "),
-        ("(11, 14)", "(15, 14)"),
-        ("(11, 14)", "(0, 14)"),
-        ("(11, 14)", "(11, 101)"),
+        ("(23, 30)", "(31, 30)"),
+        ("(23, 30)", "(0, 30)"),
+        ("(23, 30)", "(23, 101)"),
         ("(8, 12, 17, 23, 30, 38, 46)", "(8, 12, 17, 23, 30, 38)"),
         ("Gota Rubra", ""),
         ("name: \"Sorte\"", "name: \"  \""),
+        ("Você anda mais rápido", ""),
+        ("kind: Luck, name", "kind: Edge, name"),
     ] {
         let broken = LOOT.replace(from, to);
         assert_ne!(broken, LOOT, "{from}");
         assert!(parse(&broken).is_err(), "{to}");
     }
-    let missing = LOOT
-        .lines()
-        .filter(|line| !line.contains("kind: Luck, name: \"Sorte\""))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(parse(&missing).is_err());
-    let sparse = LOOT.replace("[Glove, Ring]", "[Glove]");
+    // Sem o fôlego, a bota não teria três status de Força para encher uma celestial.
+    let sparse = LOOT.replace(
+        "[Slot(Belt), Slot(Boot), Slot(Amulet)]",
+        "[Slot(Belt), Slot(Amulet)]",
+    );
+    assert_ne!(sparse, LOOT);
     assert!(parse(&sparse).is_err());
 }

@@ -76,6 +76,8 @@ pub struct App {
     pub settings: Settings,
     /// O resumo de cada save, ou nada se ele estiver vazio.
     pub saves: [Option<Summary>; SAVES],
+    /// Por que um save não abre, se ele é de outra versão. O arquivo fica como está.
+    pub locked: [Option<String>; SAVES],
     /// O save em uso, ou o que "Continuar" abriria.
     pub slot: usize,
     /// Aviso na tela de título.
@@ -113,6 +115,7 @@ impl App {
             session: None,
             settings: Settings::load(&dir),
             saves: [None; SAVES],
+            locked: Default::default(),
             slot: 0,
             notice: None,
             clock: 0,
@@ -127,6 +130,7 @@ impl App {
         for slot in 0..SAVES {
             app.saves[slot] = app.read_save(slot).map(|world| Summary::of(&world));
         }
+        app.warn_of_old_saves();
         app.slot = app.settings.slot;
         app.settle();
         app
@@ -136,11 +140,42 @@ impl App {
         self.saves.iter().any(Option::is_some)
     }
 
-    /// Se o save atual está vazio, aponta para o primeiro que tem um jogo.
+    /// Se o save atual está vazio, aponta para o primeiro que tem um jogo ou, sem nenhum, para o
+    /// primeiro que pode receber um.
     fn settle(&mut self) {
         if self.saves[self.slot].is_none() {
-            self.slot = self.saves.iter().position(Option::is_some).unwrap_or(0);
+            let filled = self.saves.iter().position(Option::is_some);
+            let free = || self.locked.iter().position(Option::is_none);
+            self.slot = filled.or_else(free).unwrap_or(0);
         }
+    }
+
+    /// Um só aviso para os saves de outra versão, antes dos outros.
+    fn warn_of_old_saves(&mut self) {
+        let old: Vec<(usize, &String)> = self
+            .locked
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, why)| Some((slot + 1, why.as_ref()?)))
+            .collect();
+        let text = match old[..] {
+            [] => return,
+            [(slot, why)] => {
+                format!("Não consegui abrir o save {slot} ({why}). O arquivo fica como está.")
+            }
+            [ref first @ .., (last, _)] => {
+                let first: Vec<String> = first.iter().map(|(slot, _)| slot.to_string()).collect();
+                format!(
+                    "Os saves {} e {last} são de outra versão do jogo e não abrem. Os arquivos \
+                     ficam como estão.",
+                    first.join(", ")
+                )
+            }
+        };
+        self.notice = Some(match self.notice.take() {
+            Some(before) => format!("{text} {before}"),
+            None => text,
+        });
     }
 
     /// Abre um save. Se ele estiver danificado, explica na tela de título.
@@ -148,6 +183,10 @@ impl App {
         match storage::load(&self.dir, slot, &self.data, &self.lands) {
             LoadOutcome::None => None,
             LoadOutcome::Loaded(world) => Some(world),
+            LoadOutcome::OtherVersion { why } => {
+                self.locked[slot] = Some(why);
+                None
+            }
             LoadOutcome::Damaged { backup, why } => {
                 let copy = backup
                     .as_deref()
@@ -420,6 +459,8 @@ impl App {
         let ctx = MenuCtx {
             has_save: self.has_save(),
             filled: self.saves.get(self.cursor).is_some_and(Option::is_some),
+            locked: self.locked.get(self.cursor).is_some_and(Option::is_some),
+            no_room: self.locked.iter().all(Option::is_some),
             cursor: self.cursor,
         };
         let target = next(&self.screen, action, &ctx);
@@ -442,6 +483,7 @@ impl App {
                     }
                     None => {
                         self.saves[self.slot] = None;
+                        self.warn_of_old_saves();
                         self.go(Screen::Title);
                         return;
                     }
@@ -449,7 +491,10 @@ impl App {
             }
             (Screen::ConfirmErase, MenuAction::Confirm) if self.cursor == 1 => {
                 match storage::erase(&self.dir, self.slot) {
-                    Ok(()) => self.saves[self.slot] = None,
+                    Ok(()) => {
+                        self.saves[self.slot] = None;
+                        self.locked[self.slot] = None;
+                    }
                     Err(e) => {
                         self.notice = Some(format!("Não consegui apagar o save: {e}"));
                         self.go(Screen::Title);
@@ -1269,6 +1314,7 @@ mod tests {
         let id = target;
         let gear = |app: &App| app.session.as_ref().unwrap().world.player.gear_by(id).cloned();
         assert_eq!(gear(&app).unwrap().rarity, Rarity::Common);
+        let born = gear(&app).unwrap().affixes;
         app.cursor = 2;
         for _ in 0..4 {
             app.act(Confirm);
@@ -1276,7 +1322,8 @@ mod tests {
         }
         let raised = gear(&app).unwrap();
         assert_eq!(raised.rarity, Rarity::Legendary);
-        assert_eq!(raised.affixes.len(), Rarity::Legendary.affixes());
+        // Melhorar abre espaços, não os preenche.
+        assert_eq!(raised.affixes, born);
         // Proteger e copiar também agem na escolhida.
         app.act(Erase);
         assert!(gear(&app).unwrap().favorite);
@@ -1846,10 +1893,85 @@ mod tests {
     }
 
     #[test]
+    fn a_save_of_another_version_is_never_touched_by_a_new_game_or_the_autosave() {
+        use MenuAction::*;
+        let dir = folder("versao-antiga");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let old = include_bytes!("../../core/tests/saves/v5_pinned.ron");
+        std::fs::write(dir.0.join("save.ron"), old).unwrap();
+        let untouched = |dir: &Folder| std::fs::read(dir.0.join("save.ron")).unwrap() == old;
+
+        let mut app = open(&dir);
+        assert!(!app.has_save());
+        let notice = app.notice.clone().unwrap();
+        assert!(notice.contains("é da versão 5"), "{notice}");
+        assert!(notice.contains("fica como está"), "{notice}");
+        // O jogo novo vai para o primeiro save livre.
+        start(&mut app);
+        assert_eq!(app.slot, 1);
+        assert!(app.save());
+        app.tick(&mut Latch::default());
+        assert!(dir.0.join("save-2.ron").exists());
+        assert!(untouched(&dir));
+
+        // Na lista, o save antigo não abre.
+        let mut again = open(&dir);
+        again.act(Down);
+        again.act(Confirm);
+        assert_eq!((&again.screen, again.cursor), (&Screen::Saves, 1));
+        again.act(Left);
+        again.act(Confirm);
+        assert_eq!(again.screen, Screen::Saves);
+        assert!(again.session.is_none());
+        // Mesmo que algo tentasse gravar nele, o arquivo não muda.
+        again.session = Some(Session::new(World::new_game(
+            again.data.clone(),
+            again.lands.clone(),
+            ClassId::Ronin,
+            1,
+        )));
+        again.slot = 0;
+        assert!(!again.save());
+        assert!(untouched(&dir));
+        assert!(!dir.0.join("save.danificado.ron").exists());
+    }
+
+    #[test]
+    fn three_old_saves_leave_no_room_until_one_is_set_aside() {
+        use MenuAction::*;
+        let dir = folder("tres-antigos");
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let names = ["save.ron", "save-2.ron", "save-3.ron"];
+        for name in names {
+            std::fs::write(dir.0.join(name), "(version: 6)").unwrap();
+        }
+        let mut app = open(&dir);
+        let notice = app.notice.clone().unwrap();
+        assert!(notice.contains("Os saves 1, 2 e 3"), "{notice}");
+        app.act(Confirm);
+        assert_eq!(app.screen, Screen::Saves);
+        app.act(Right);
+        app.act(Erase);
+        assert_eq!(app.screen, Screen::ConfirmErase);
+        app.act(Down);
+        app.act(Confirm);
+        assert!(app.locked[1].is_none());
+        let kept = std::fs::read_to_string(dir.0.join("save-2.apagado.ron")).unwrap();
+        assert_eq!(kept, "(version: 6)");
+        app.act(Confirm);
+        assert_eq!((&app.screen, app.slot), (&Screen::ClassSelect, 1));
+        for name in [names[0], names[2]] {
+            let text = std::fs::read_to_string(dir.0.join(name)).unwrap();
+            assert_eq!(text, "(version: 6)");
+        }
+    }
+
+    #[test]
     fn a_damaged_save_is_explained_and_does_not_stop_a_new_game() {
         let dir = folder("estragado");
         std::fs::create_dir_all(&dir.0).unwrap();
-        std::fs::write(dir.0.join("save.ron"), "(version: 99)").unwrap();
+        // Cortado no meio, como depois de um disco cheio.
+        std::fs::write(dir.0.join("save.ron"), "(version: 7, class:").unwrap();
         let mut app = open(&dir);
         assert!(!app.has_save());
         assert!(app.notice.as_ref().unwrap().contains("save.danificado.ron"));

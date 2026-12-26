@@ -6,7 +6,8 @@ use laminas_core::data::SwordId;
 use laminas_core::gear::{AffixKind, Family, Gear, GearId, Slot};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
-use laminas_core::player::{MAX_LIGHT, MAX_SHIELD, Player};
+use laminas_core::player::Player;
+use laminas_core::stats::cap;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
@@ -168,9 +169,9 @@ pub fn totals(p: &Player) -> Vec<Total> {
         value,
         capped: false,
     };
-    let guard = b.shield + p.affix(AffixKind::Guard);
-    let dodge = b.light + p.affix(AffixKind::Light);
-    let off = percent(dodge.min(MAX_LIGHT));
+    // Os status já somam a arma na mão e param no limite.
+    let at_limit = |kind| cap(kind).is_some_and(|limit| p.stat_raw(kind) >= limit);
+    let off = percent(p.stat(AffixKind::Light));
     let mut all = vec![
         total("Vida", format!("{}", p.max_hp.round())),
         total("Escudo", format!("{}", p.max_ward.round())),
@@ -178,16 +179,17 @@ pub fn totals(p: &Player) -> Vec<Total> {
         total("Fôlego", format!("{}", p.max_stamina.round())),
         total(
             "Dano",
-            format!("+{}", percent_text(b.damage + p.affix(AffixKind::Edge))),
-        ),
-        total(
-            "Crítico",
-            format!("{}%", percent(b.keen + p.affix(AffixKind::Keen))),
+            format!("+{}", percent_text(p.stat(AffixKind::Edge))),
         ),
         Total {
+            label: "Crítico",
+            value: format!("{}%", percent(p.stat(AffixKind::Keen))),
+            capped: at_limit(AffixKind::Keen),
+        },
+        Total {
             label: "Guarda",
-            value: format!("{}%", percent(guard.min(MAX_SHIELD))),
-            capped: guard >= MAX_SHIELD,
+            value: format!("{}%", percent(p.stat(AffixKind::Guard))),
+            capped: at_limit(AffixKind::Guard),
         },
         Total {
             label: "Esquiva",
@@ -196,21 +198,22 @@ pub fn totals(p: &Player) -> Vec<Total> {
             } else {
                 "0%".into()
             },
-            capped: dodge >= MAX_LIGHT,
+            capped: at_limit(AffixKind::Light),
         },
     ];
     let shares = [
-        ("Postura", b.weight + p.affix(AffixKind::Weight)),
-        ("Ritmo", b.rhythm + p.affix(AffixKind::Rhythm)),
-        ("Cura", b.mend),
-        ("Sorte", b.luck),
-    ];
+        ("Postura", AffixKind::Weight),
+        ("Ritmo", AffixKind::Rhythm),
+        ("Cura", AffixKind::Mend),
+        ("Sorte", AffixKind::Luck),
+    ]
+    .map(|(label, kind)| (label, p.stat(kind)));
     for (label, value) in shares {
         if value > 0.0 {
             all.push(total(label, format!("+{}%", percent(value))));
         }
     }
-    let thirst = b.thirst + p.affix(AffixKind::Thirst);
+    let thirst = b.thirst + p.stat(AffixKind::Thirst) * p.max_hp;
     for (label, value) in [("Sede", thirst), ("Véu", b.veil)] {
         if value > 0.0 {
             all.push(total(label, format!("+{}", value.round())));
@@ -609,7 +612,7 @@ fn piece_sheet(
         against,
         set: set_count(p, gear),
         trade: Trade::of(p, &app.data.loot, gear, against),
-        damage: p.bonus.damage,
+        damage: p.bonus.sheet.get(AffixKind::Edge),
         new: false,
         footer,
         progress: None,
@@ -1033,7 +1036,7 @@ mod tests {
             Rarity::Celestial,
         );
         let player = &world.player;
-        let damage = format!("+{}%", (player.bonus.damage * 100.0).round());
+        let damage = format!("+{}", percent_text(player.stat(AffixKind::Edge)));
         assert_eq!(value(&world, "Dano").unwrap().0, damage);
         assert_eq!(
             value(&world, "Vida").unwrap().0,
@@ -1044,15 +1047,15 @@ mod tests {
         blade.affixes = vec![Affix {
             kind: AffixKind::Edge,
             tier: 5,
-            value: 15,
+            value: 150,
         }];
         world.collect_gear(blade, &mut Vec::new());
         world.player.equip(0, SwordId::Agulha);
-        let with = (world.player.bonus.damage * 100.0).round() + 15.0;
-        assert_eq!(value(&world, "Dano").unwrap().0, format!("+{with}%"));
+        let with = percent_text(world.player.bonus.sheet.get(AffixKind::Edge) + 0.15);
+        assert_eq!(value(&world, "Dano").unwrap().0, format!("+{with}"));
         // Os limites valem e ficam marcados.
-        world.player.bonus.shield = 0.9;
-        world.player.bonus.light = 0.9;
+        world.player.bonus.sheet.add(AffixKind::Guard, 0.9);
+        world.player.bonus.sheet.add(AffixKind::Light, 0.9);
         assert_eq!(value(&world, "Guarda").unwrap(), ("50%".into(), true));
         assert_eq!(value(&world, "Esquiva").unwrap(), ("-60%".into(), true));
     }
@@ -1089,7 +1092,7 @@ mod tests {
 
     #[test]
     fn every_label_fits() {
-        use laminas_core::gear::{Effect, MAX_AFFIX_VALUE};
+        use laminas_core::gear::{Effect, MAX_AFFIX_VALUE, Side};
         let font = crate::font::for_tests();
         let root = crate::root();
         let data = crate::load_data(&root).unwrap();
@@ -1099,17 +1102,10 @@ mod tests {
         world.player.max_hp = 999.0;
         world.player.max_stamina = 999.0;
         let b = &mut world.player.bonus;
-        for v in [
-            &mut b.damage,
-            &mut b.keen,
-            &mut b.weight,
-            &mut b.rhythm,
-            &mut b.mend,
-            &mut b.luck,
-        ] {
-            *v = 1.99;
+        for kind in AffixKind::ALL {
+            b.sheet.add(kind, 1.99);
         }
-        (b.shield, b.light, b.thirst, b.veil) = (1.0, 1.0, 99.0, 99.0);
+        (b.thirst, b.veil) = (99.0, 99.0);
         let all = totals(&world.player);
         assert!(all.len() <= CELLS * 2, "{}", all.len());
         for t in &all {
@@ -1153,6 +1149,13 @@ mod tests {
         }
         // As fichas, na área mais apertada, a da lista.
         let max = (LIST_SHEET.w - 8.0) as u32;
+        // Três de um lado: o máximo que uma peça leva de cada.
+        let wide = |side| {
+            AffixKind::ALL
+                .into_iter()
+                .filter(move |k| k.side() == side)
+                .take(3)
+        };
         let mut pieces: Vec<Gear> = Vec::new();
         for slot in Slot::ALL {
             for family in Family::ALL.into_iter().filter(|_| slot != Slot::Amulet) {
@@ -1165,9 +1168,8 @@ mod tests {
         for id in SwordId::ALL {
             for &effect in Effect::of(Item::Weapon(id)) {
                 let mut gear = Gear::plain(1, Item::Weapon(id), Rarity::Celestial);
-                gear.affixes = AffixKind::SWORD[..4]
-                    .iter()
-                    .map(|&kind| Affix {
+                gear.affixes = wide(Side::Force)
+                    .map(|kind| Affix {
                         kind,
                         tier: 5,
                         value: MAX_AFFIX_VALUE,
@@ -1185,9 +1187,8 @@ mod tests {
                 a.value = 1;
             }
             if let Some(sword) = gear.sword() {
-                old.affixes = AffixKind::SWORD[3..]
-                    .iter()
-                    .map(|&kind| Affix {
+                old.affixes = wide(Side::Way)
+                    .map(|kind| Affix {
                         kind,
                         tier: 5,
                         value: MAX_AFFIX_VALUE,

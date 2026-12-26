@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::data::{ClassId, EnemyKind, GameData, SwordDef, SwordId};
-use crate::gear::{Gear, GearId};
+use crate::gear::{AffixKind, Gear, GearId};
 use crate::lands::{Place, Realm};
 use crate::loot::{Rarity, Reward, promote, roll};
 use crate::math::Rng;
@@ -175,8 +175,14 @@ pub(crate) fn rarity_of(rare: f32, legendary: f32, luck: &mut Rng) -> Rarity {
 impl World {
     /// Sorteia os status de uma peça nova. Usa o sorteio das peças, para não deslocar o do mundo.
     pub fn roll_gear(&mut self, item: Item, rarity: Rarity) -> Gear {
+        self.roll_born(item, rarity, None)
+    }
+
+    /// O mesmo, nascida em um reino: os status puxam para ele.
+    pub fn roll_born(&mut self, item: Item, rarity: Rarity, origin: Option<Realm>) -> Gear {
         let id = self.player.fresh_id();
-        Gear::roll(id, item, rarity, &self.data.loot, &mut self.player.dice)
+        let dice = &mut self.player.dice;
+        Gear::roll_born(id, item, rarity, origin, &self.data.loot, dice)
     }
 
     /// Guarda uma peça que o jogador pegou.
@@ -218,9 +224,8 @@ impl World {
 
     /// A peça de uma arma que caiu aqui. As do viajante nascem com o reino do lugar.
     pub(crate) fn roll_fallen(&mut self, id: SwordId, rarity: Rarity) -> Gear {
-        let mut gear = self.roll_gear(Item::Weapon(id), rarity);
-        gear.origin = self.place.realm().filter(|_| id.traveler());
-        gear
+        let origin = self.place.realm().filter(|_| id.traveler());
+        self.roll_born(Item::Weapon(id), rarity, origin)
     }
 
     /// As armas que podem cair aqui: as antigas pela regra delas e as do viajante, em todo lugar.
@@ -253,7 +258,7 @@ impl World {
     pub(crate) fn draw_blade(&mut self, kind: EnemyKind) -> Option<Blade> {
         let def = self.data.loot.drop(kind);
         let (chance, rare, legendary) = def.blade;
-        if roll(&mut self.luck) >= chance * (1.0 + self.player.bonus.luck) {
+        if roll(&mut self.luck) >= chance * (1.0 + self.player.stat(AffixKind::Luck)) {
             return None;
         }
         let pool = self.droppable();

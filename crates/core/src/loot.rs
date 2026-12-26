@@ -8,6 +8,7 @@ use crate::gear::{AffixDef, AffixKind, EffectDef, Gear, GearId, Slot};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
 use crate::player::Player;
+use crate::stats::Sheet;
 use crate::wardrobe::draw_wear;
 use crate::workshop::{Item, Piece, Salvage, promotion_chance};
 use crate::world::{Event, World};
@@ -116,18 +117,9 @@ pub struct DropDef {
 }
 
 #[derive(Clone, Debug, Deserialize)]
-pub struct WearAffixDef {
-    pub name: String,
-    pub kind: AffixKind,
-    pub tiers: [(u32, u32); 5],
-    pub slots: Vec<Slot>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
 pub struct WearDef {
     pub powers: [[f32; 7]; 5],
     pub names: [[String; 4]; 5],
-    pub affixes: Vec<WearAffixDef>,
 }
 
 /// As tabelas de `loot.ron`, na ordem dos tipos.
@@ -159,26 +151,18 @@ impl LootDef {
 /// O que as peças vestidas e os bônus dos chefes somam.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Bonus {
-    pub damage: f32,
-    pub keen: f32,
-    pub rhythm: f32,
-    pub shield: f32,
+    /// Vida fixa: o poder das peças e um bônus. O status de vida a multiplica.
     pub hp: f32,
-    pub stamina: f32,
+    /// Vida em pontos por inimigo derrotado: o amuleto e um bônus.
     pub thirst: f32,
-    pub luck: f32,
-    /// Dano a mais na postura.
-    pub weight: f32,
-    /// Quanto toda cura rende a mais.
-    pub mend: f32,
-    /// Quanto a esquiva custa a menos.
-    pub light: f32,
     /// Vida por esquiva perfeita.
     pub veil: f32,
     /// Os conjuntos completos.
     pub sparks: bool,
     pub feast: bool,
     pub venom: bool,
+    /// Os status do que se veste. A arma na mão entra em `Player::stat`.
+    pub sheet: Sheet,
 }
 
 /// O que duas peças do mesmo reino somam.
@@ -197,37 +181,34 @@ impl Gear {
     }
 }
 
+impl Gear {
+    /// O status que o poder fixo da peça soma. A vida e os pontos da Sede não são status.
+    pub(crate) fn power_stat(&self) -> Option<AffixKind> {
+        Some(match self.item {
+            Item::Wear(Slot::Glove, _) | Item::Amulet(CharmKind::Fang) => AffixKind::Edge,
+            Item::Wear(Slot::Ring, _) => AffixKind::Keen,
+            Item::Wear(Slot::Belt, _) | Item::Amulet(CharmKind::Wind) => AffixKind::Breath,
+            Item::Wear(Slot::Boot, _) | Item::Amulet(CharmKind::Scale) => AffixKind::Light,
+            Item::Amulet(CharmKind::Shell) => AffixKind::Guard,
+            Item::Amulet(CharmKind::Luck) => AffixKind::Luck,
+            Item::Amulet(CharmKind::Ember) => AffixKind::Weight,
+            Item::Amulet(CharmKind::Tear) => AffixKind::Mend,
+            Item::Weapon(_)
+            | Item::Wear(Slot::Helm | Slot::Amulet, _)
+            | Item::Amulet(CharmKind::Heart | CharmKind::Thirst) => return None,
+        })
+    }
+}
+
 impl Bonus {
+    /// O que a peça dá e não é status.
     fn add_piece(&mut self, gear: &Gear, loot: &LootDef) {
-        let power = gear.power(loot);
         match gear.item {
-            Item::Wear(Slot::Helm, _) | Item::Amulet(CharmKind::Heart) => self.hp += power,
-            Item::Wear(Slot::Belt, _) | Item::Amulet(CharmKind::Wind) => self.stamina += power,
-            Item::Wear(Slot::Glove, _) | Item::Amulet(CharmKind::Fang) => self.damage += power,
-            Item::Wear(Slot::Boot, _) | Item::Amulet(CharmKind::Scale) => self.light += power,
-            Item::Wear(Slot::Ring, _) => self.keen += power,
-            Item::Amulet(CharmKind::Shell) => self.shield += power,
-            Item::Amulet(CharmKind::Thirst) => self.thirst += power,
-            Item::Amulet(CharmKind::Luck) => self.luck += power,
-            Item::Amulet(CharmKind::Ember) => self.weight += power,
-            Item::Amulet(CharmKind::Tear) => self.mend += power,
-            Item::Weapon(_) | Item::Wear(Slot::Amulet, _) => return,
-        }
-        for a in &gear.affixes {
-            let value = a.value as f32;
-            match a.kind {
-                AffixKind::Edge => self.damage += value / 100.0,
-                AffixKind::Keen => self.keen += value / 100.0,
-                AffixKind::Weight => self.weight += value / 100.0,
-                AffixKind::Rhythm => self.rhythm += value / 100.0,
-                AffixKind::Guard => self.shield += value / 100.0,
-                AffixKind::Thirst => self.thirst += value,
-                AffixKind::Light => self.light += value / 100.0,
-                AffixKind::Life => self.hp += value,
-                AffixKind::Breath => self.stamina += value,
-                AffixKind::Mend => self.mend += value / 100.0,
-                AffixKind::Luck => self.luck += value / 100.0,
+            Item::Wear(Slot::Helm, _) | Item::Amulet(CharmKind::Heart) => {
+                self.hp += gear.power(loot);
             }
+            Item::Amulet(CharmKind::Thirst) => self.thirst += gear.power(loot),
+            _ => {}
         }
     }
 }
@@ -254,16 +235,8 @@ impl Player {
         for gear in Slot::ALL.into_iter().filter_map(|s| self.worn(s)) {
             bonus.add_piece(gear, &data.loot);
         }
+        self.dressed(data, |_, kind, amount| bonus.sheet.add(kind, amount));
         let [forge, blood, venom] = [Realm::Forge, Realm::Blood, Realm::Venom].map(|r| self.set(r));
-        if forge >= 2 {
-            bonus.shield += PAIR_SHIELD;
-        }
-        if blood >= 2 {
-            bonus.damage += PAIR_DAMAGE;
-        }
-        if venom >= 2 {
-            bonus.stamina += PAIR_STAMINA;
-        }
         bonus.sparks = forge >= 4;
         bonus.feast = blood >= 4;
         bonus.venom = venom >= 4;
@@ -272,12 +245,12 @@ impl Player {
         }
         self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
-        self.max_hp += self.bonus.hp - before.hp;
-        self.retrade();
+        self.regrow(self.bonus.hp - before.hp);
         if self.alive() {
             self.hp = self.hp.min(self.max_hp);
         }
-        self.max_stamina += self.bonus.stamina - before.stamina;
+        let breath = |bonus: &Bonus| bonus.sheet.get(AffixKind::Breath);
+        self.max_stamina += breath(&self.bonus) - breath(&before);
         self.stamina = self.stamina.min(self.max_stamina);
     }
 }
@@ -503,7 +476,7 @@ impl World {
         let def = self.data.loot.drop(kind).clone();
         let realm = self.place.realm();
         let mut amulet = None;
-        if roll(&mut self.luck) < def.charm * (1.0 + self.player.bonus.luck) {
+        if roll(&mut self.luck) < def.charm * (1.0 + self.player.stat(AffixKind::Luck)) {
             let realm = realm.unwrap_or(def.likes.realm());
             let mut charm = draw(&def, realm, &mut self.luck);
             if kind.boss() {
@@ -531,7 +504,7 @@ impl World {
             let aside = self.luck.below(17) as f32 - 8.0;
             self.let_fall(Prize::Orb, pos + Vec2 { x: aside, y: 5.0 });
         }
-        if !kind.boss() && roll(&mut self.luck) < def.wear * (1.0 + self.player.bonus.luck) {
+        if !kind.boss() && roll(&mut self.luck) < def.wear * (1.0 + self.player.stat(AffixKind::Luck)) {
             let item = draw_wear(realm, &mut self.luck);
             let mut base = rarity_of(def.rare, def.legendary, &mut self.luck);
             if kind.elite() {
@@ -542,7 +515,8 @@ impl World {
             let aside = Vec2 { x: 10.0, y: -5.0 };
             self.leave(Prize::Gear(gear), pos + aside, kind.elite());
         }
-        let thirst = self.player.bonus.thirst + self.player.affix(AffixKind::Thirst);
+        let share = self.player.stat(AffixKind::Thirst) * self.player.max_hp;
+        let thirst = self.player.bonus.thirst + share;
         self.player.heal(thirst, events);
     }
 

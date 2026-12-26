@@ -312,7 +312,7 @@ impl World {
             return;
         };
         let bow = attack.kind == SwordKind::Bow;
-        let (gift, outfit) = (attack.gift, attack.outfit);
+        let (gift, venom) = (attack.gift, attack.outfit.as_ref().is_some_and(|b| b.venom));
         let pos = self.player.pos;
         let flight = match mv {
             // O chute é um golpe de perto.
@@ -353,7 +353,7 @@ impl World {
             realm: self.player.realm_of(blow.sword),
             counted: false,
             spent: gift == Gift::Candles,
-            venomous: blow.heavy && outfit.is_some_and(|b| b.venom),
+            venomous: blow.heavy && venom,
             fresh: true,
             taken: Vec::new(),
             resting: Vec::new(),

@@ -32,8 +32,10 @@ pub struct CharmedState {
 }
 
 impl Player {
-    fn charm(&self, slot: Slot) -> Option<Effect> {
-        self.worn(slot)?.effect
+    /// Se a peça deste espaço liga o efeito, próprio ou da maldição.
+    fn charmed_by(&self, slot: Slot, effect: Effect) -> bool {
+        let gear = self.worn(slot);
+        gear.is_some_and(|g| g.effects().any(|e| e == effect))
     }
 
     pub(crate) fn wear_charms(&mut self) {
@@ -57,16 +59,17 @@ impl Player {
 
     /// Quanto a Troca Afiada multiplica o golpe de troca que começa agora.
     pub(crate) fn swap_power(&self) -> f32 {
-        match self.charm(Slot::Ring) {
-            Some(Effect::SharpSwap) => SHARP_SWAP,
-            _ => 1.0,
+        if self.charmed_by(Slot::Ring, Effect::SharpSwap) {
+            SHARP_SWAP
+        } else {
+            1.0
         }
     }
 
     /// O Fôlego de Aço devolve na hora da defesa, para já valer em outro golpe do mesmo passo.
     pub(crate) fn steel_breath(&mut self, events: &mut Vec<Event>) {
         let effect = Effect::SteelBreath;
-        if self.charm(Slot::Ring) != Some(effect) || self.charmed.steel_breath > 0 {
+        if !self.charmed_by(Slot::Ring, effect) || self.charmed.steel_breath > 0 {
             return;
         }
         self.charmed.steel_breath = ticks(WAIT_S);
@@ -81,7 +84,7 @@ impl Player {
     /// qualquer outro que tire vida a arma.
     pub(crate) fn thick_hide(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
         let effect = Effect::ThickHide;
-        if self.charm(Slot::Amulet) != Some(effect) || amount <= 0.0 {
+        if !self.charmed_by(Slot::Amulet, effect) || amount <= 0.0 {
             return amount;
         }
         if self.charmed.hide > 0 {
@@ -101,7 +104,7 @@ impl Player {
     /// Segura um golpe que derrubaria, uma vez por descanso. Devolve se segurou.
     pub(crate) fn second_chance(&mut self, events: &mut Vec<Event>) -> bool {
         let effect = Effect::SecondChance;
-        if self.charm(Slot::Amulet) != Some(effect) || self.charmed.spent {
+        if !self.charmed_by(Slot::Amulet, effect) || self.charmed.spent {
             return false;
         }
         self.charmed.spent = true;
@@ -126,7 +129,8 @@ impl World {
         let pos = self.player.pos;
         let crit = |e: &Event| matches!(e, Event::Hit { crit: true, .. });
         let dodged = |e: &Event| matches!(e, Event::PerfectDodge { .. });
-        if let Some(effect @ Effect::RedDrop) = self.player.charm(Slot::Ring)
+        let effect = Effect::RedDrop;
+        if self.player.charmed_by(Slot::Ring, effect)
             && self.player.charmed.red_drop == 0
             && events.iter().any(crit)
         {
@@ -134,7 +138,8 @@ impl World {
             events.push(Event::Relic { effect, pos });
             self.player.heal(self.player.max_hp * RED_DROP, events);
         }
-        if let Some(effect @ Effect::LiveStep) = self.player.charm(Slot::Amulet)
+        let effect = Effect::LiveStep;
+        if self.player.charmed_by(Slot::Amulet, effect)
             && self.player.charmed.live_step == 0
             && events.iter().any(dodged)
         {

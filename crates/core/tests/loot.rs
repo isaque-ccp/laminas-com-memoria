@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use laminas_core::gear::AffixKind;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::gear::{Family, Gear, Slot};
 use laminas_core::lands::Realm;
@@ -213,7 +214,8 @@ fn two_pieces_of_a_realm_add_a_little_and_four_change_the_fight() {
         assert_eq!(CharmKind::of(realm).count(), 3);
     }
     let bonus = |n| wearing(SwordId::Agulha, Realm::Forge, n).player.bonus;
-    assert_eq!(bonus(2).shield - bonus(1).shield, 0.04);
+    let guard = |n| bonus(n).sheet.get(AffixKind::Guard);
+    assert_eq!(guard(2) - guard(1), 0.04);
     assert!(!bonus(3).sparks && bonus(4).sparks);
 }
 

@@ -202,7 +202,9 @@ mod tests {
             &mut Vec::new(),
         );
         let add = |world: &mut World, item, rarity| {
-            let g = world.roll_gear(item, rarity);
+            let mut g = world.roll_gear(item, rarity);
+            // A etérea não se veste sozinha, e aqui o que conta é a lista.
+            g.ethereal = false;
             let id = g.id;
             world.collect_gear(g, &mut Vec::new());
             id

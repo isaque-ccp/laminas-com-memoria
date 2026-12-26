@@ -139,7 +139,7 @@ fn echo_repeats_the_fifth_light_attack_that_lands() {
 fn ruin_wounds_the_others_when_posture_breaks() {
     let mut w = knight(SwordId::VentoRaso, Some(Effect::Ruin));
     dummy(&mut w, vec2(14.0, 0.0));
-    w.player.bonus.weight = 100_000.0;
+    w.player.bonus.sheet.add(AffixKind::Weight, 100_000.0);
     let beside = dummy(&mut w, vec2(14.0, 36.0));
     let beyond = dummy(&mut w, vec2(14.0, 60.0));
     let (beside_id, beyond_id) = (w.enemies[beside].id, w.enemies[beyond].id);
@@ -335,7 +335,7 @@ fn bastion_comes_from_parries_and_counters() {
 fn an_effect_never_sets_off_itself_or_another() {
     // O dano de um efeito não abala a postura, e por isso a Ruína não se repete.
     let mut w = knight(SwordId::VentoRaso, Some(Effect::Ruin));
-    w.player.bonus.weight = 100_000.0;
+    w.player.bonus.sheet.add(AffixKind::Weight, 100_000.0);
     dummy(&mut w, vec2(14.0, 0.0));
     let beside = dummy(&mut w, vec2(14.0, 36.0));
     let before = w.enemies[beside].posture;
@@ -445,7 +445,7 @@ fn the_best_gear_stays_near_todays_ceiling() {
     let best = |effect| {
         let mut w = knight(sword, None);
         let mut gear = Gear::plain(900, Item::Weapon(sword), Rarity::Celestial);
-        for (kind, value) in [(AffixKind::Edge, 15), (AffixKind::Keen, 9)] {
+        for (kind, value) in [(AffixKind::Edge, 150), (AffixKind::Keen, 90)] {
             gear.affixes.push(Affix {
                 kind,
                 tier: 5,

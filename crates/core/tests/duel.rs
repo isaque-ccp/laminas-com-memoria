@@ -3,6 +3,7 @@
 mod common;
 
 use common::*;
+use laminas_core::gear::AffixKind;
 use laminas_core::branch::Branch;
 use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
@@ -179,7 +180,7 @@ fn each_finisher_leaves_its_own_mark() {
 fn the_oath_finisher_heals_more_with_mend() {
     let mut w = arena(SwordId::Juramento);
     w.player.hp = 50.0;
-    w.player.bonus.mend = 0.5;
+    w.player.bonus.sheet.add(AffixKind::Mend, 0.5);
     broken(&mut w, EnemyKind::Skeleton, 24.0);
     let events = tap(&mut w, HEAVY, 32);
     let healed = w.player.max_hp * 0.15 * 1.5;

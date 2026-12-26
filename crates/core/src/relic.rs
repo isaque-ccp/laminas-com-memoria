@@ -59,21 +59,30 @@ impl RelicState {
 }
 
 impl Player {
-    /// O efeito da arma na mão.
-    pub fn relic(&self) -> Option<Effect> {
-        self.gear_of(self.sword()?)?.effect
+    /// Os efeitos da arma na mão: o dela e o que a maldição acrescentou.
+    pub fn relics(&self) -> impl Iterator<Item = Effect> + use<> {
+        let gear = self.sword().and_then(|sword| self.gear_of(sword));
+        let both = gear.map(|g| [g.effect, g.extra]);
+        both.into_iter().flatten().flatten()
     }
 
-    /// O efeito que está fortalecendo os golpes agora, para a tela mostrar.
-    pub fn relic_lit(&self) -> Option<Effect> {
-        let effect = self.relic()?;
-        let lit = match effect {
+    pub fn has_relic(&self, effect: Effect) -> bool {
+        self.relics().any(|e| e == effect)
+    }
+
+    /// Se este efeito está fortalecendo os golpes agora.
+    fn lit(&self, effect: Effect) -> bool {
+        match effect {
             Effect::Harvest => self.relic.harvest > 0,
             Effect::LastThread => self.low_life(),
             Effect::Bastion => self.relic.bastion > 0,
             _ => false,
-        };
-        lit.then_some(effect)
+        }
+    }
+
+    /// O efeito que está fortalecendo os golpes agora, para a tela mostrar.
+    pub fn relic_lit(&self) -> Option<Effect> {
+        self.relics().find(|&e| self.lit(e))
     }
 
     pub(crate) fn low_life(&self) -> bool {
@@ -82,11 +91,13 @@ impl Player {
 
     /// Quanto a Colheita ou o Último Fio multiplicam um golpe feito agora.
     pub(crate) fn relic_power(&self) -> f32 {
-        match self.relic_lit() {
-            Some(Effect::Harvest) => HARVEST_POWER,
-            Some(Effect::LastThread) => THREAD_POWER,
+        let lit = self.relics().filter(|&e| self.lit(e));
+        lit.map(|effect| match effect {
+            Effect::Harvest => HARVEST_POWER,
+            Effect::LastThread => THREAD_POWER,
             _ => 1.0,
-        }
+        })
+        .product()
     }
 
     /// O número de um ataque que começa agora.
@@ -97,7 +108,7 @@ impl Player {
 
     /// Uma defesa deu certo.
     pub(crate) fn brace(&mut self) {
-        if self.relic() == Some(Effect::Bastion) {
+        if self.has_relic(Effect::Bastion) {
             self.relic.bastion = ticks(BOOST_S);
             self.relic.braced = true;
         }
@@ -167,61 +178,63 @@ impl World {
         let braced = std::mem::take(&mut self.player.relic.braced);
         let low = self.player.low_life();
         let was_low = std::mem::replace(&mut self.player.relic.low, low);
-        let Some(effect) = self.player.relic().filter(|_| self.player.alive()) else {
+        if !self.player.alive() {
             return;
-        };
+        }
         let pos = self.player.pos;
-        let told = Event::Relic { effect, pos };
-        match effect {
-            Effect::Harvest => {
-                let fell = |e: &Event| matches!(e, Event::EnemyDefeated { .. });
-                if events.iter().any(fell) {
-                    self.player.relic.harvest = ticks(BOOST_S);
-                    events.push(told);
-                }
-            }
-            Effect::Bastion if braced => events.push(told),
-            Effect::LastThread if low && !was_low => events.push(told),
-            Effect::GhostCut => {
-                let dodged = |e: &Event| matches!(e, Event::PerfectDodge { .. });
-                if !events.iter().any(dodged) {
-                    return;
-                }
-                let Some(light) = self.player.light_hit(&self.data) else {
-                    return;
-                };
-                events.push(told);
-                let amount = (light as f32 * CUT_POWER).round() as i32;
-                for id in self.around_of(pos, CUT_REACH, None) {
-                    self.relic_wound(id, amount, events);
-                }
-            }
-            Effect::Echo => {
-                for (id, dealt) in echoes {
-                    let amount = (dealt as f32 * ECHO_SHARE).round().max(1.0) as i32;
-                    if let Some(pos) = self.relic_wound(id, amount, events) {
-                        events.push(Event::Relic { effect, pos });
+        for effect in self.player.relics() {
+            let told = Event::Relic { effect, pos };
+            match effect {
+                Effect::Harvest => {
+                    let fell = |e: &Event| matches!(e, Event::EnemyDefeated { .. });
+                    if events.iter().any(fell) {
+                        self.player.relic.harvest = ticks(BOOST_S);
+                        events.push(told);
                     }
                 }
-            }
-            Effect::Ruin => {
-                let Some(amount) = self.player.light_hit(&self.data) else {
-                    return;
-                };
-                for (broken, at) in broken {
-                    events.push(Event::Relic { effect, pos: at });
-                    for id in self.around_of(at, RUIN_REACH, Some(broken)) {
+                Effect::Bastion if braced => events.push(told),
+                Effect::LastThread if low && !was_low => events.push(told),
+                Effect::GhostCut => {
+                    let dodged = |e: &Event| matches!(e, Event::PerfectDodge { .. });
+                    if !events.iter().any(dodged) {
+                        continue;
+                    }
+                    let Some(light) = self.player.light_hit(&self.data) else {
+                        continue;
+                    };
+                    events.push(told);
+                    let amount = (light as f32 * CUT_POWER).round() as i32;
+                    for id in self.around_of(pos, CUT_REACH, None) {
                         self.relic_wound(id, amount, events);
                     }
                 }
+                Effect::Echo => {
+                    for &(id, dealt) in &echoes {
+                        let amount = (dealt as f32 * ECHO_SHARE).round().max(1.0) as i32;
+                        if let Some(pos) = self.relic_wound(id, amount, events) {
+                            events.push(Event::Relic { effect, pos });
+                        }
+                    }
+                }
+                Effect::Ruin => {
+                    let Some(amount) = self.player.light_hit(&self.data) else {
+                        continue;
+                    };
+                    for &(broken, at) in &broken {
+                        events.push(Event::Relic { effect, pos: at });
+                        for id in self.around_of(at, RUIN_REACH, Some(broken)) {
+                            self.relic_wound(id, amount, events);
+                        }
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         }
     }
 
     /// Conta um ataque leve que acertou alguém. Devolve se é o que o Eco repete.
     pub(crate) fn count_light(&mut self) -> bool {
-        if self.player.relic() != Some(Effect::Echo) {
+        if !self.player.has_relic(Effect::Echo) {
             return false;
         }
         self.player.relic.lights = (self.player.relic.lights + 1) % ECHO_EVERY;

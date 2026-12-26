@@ -7,19 +7,17 @@ use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
 use crate::flask::Flask;
-use crate::gear::{AffixKind, Effect, Gear, GearId, MAX_AFFIX_VALUE, Slot};
+use crate::gear::{Effect, Gear, GearId, MAX_AFFIX_VALUE, Side, Slot, Spot};
 use crate::lands::{Lands, Place, Realm};
 use crate::loot::{LootDef, Prize, Rarity};
 use crate::map::TILE;
 use crate::math::vec2;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::loadout::Loadout;
-use crate::player::Player;
-use crate::skill::SkillId;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-pub const SAVE_VERSION: u32 = 6;
+pub const SAVE_VERSION: u32 = 7;
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -38,10 +36,7 @@ impl fmt::Display for SaveError {
         match self {
             SaveError::Unreadable(why) => write!(f, "não consegui ler: {why}"),
             SaveError::Version(v) => {
-                write!(
-                    f,
-                    "é da versão {v}, e este jogo lê as versões 5 e {SAVE_VERSION}"
-                )
+                write!(f, "é da versão {v}, e este jogo lê a versão {SAVE_VERSION}")
             }
             SaveError::UnknownContent(what) => write!(f, "cita algo que não existe: {what}"),
         }
@@ -85,10 +80,7 @@ struct SaveFile {
     endurance: u32,
     swords: Vec<SavedSword>,
     equipped: [Option<SwordId>; 2],
-    #[serde(default)]
-    loadout: Option<Loadout>,
-    #[serde(skip_serializing)]
-    pinned: Option<SkillId>,
+    loadout: Loadout,
     flags: Flags,
     last_campfire: u8,
     /// Falta nos jogos salvos antes de as fogueiras guardarem onde o jogador já esteve.
@@ -146,8 +138,7 @@ pub fn to_text(world: &World) -> String {
             })
             .collect(),
         equipped: p.equipped,
-        loadout: Some(p.loadout.clone()),
-        pinned: None,
+        loadout: p.loadout.clone(),
         flags: world.flags,
         last_campfire: world.last_campfire,
         fires: Some(world.fires.clone()),
@@ -214,7 +205,7 @@ fn open(
     strict: bool,
 ) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
-    if !matches!(version, 5 | SAVE_VERSION) {
+    if version != SAVE_VERSION {
         return Err(SaveError::Version(version));
     }
     let file: SaveFile = read(text)?;
@@ -255,12 +246,7 @@ fn open(
     p.next_gear = file.next_gear;
     p.equipped = file.equipped;
     p.active = usize::from(p.equipped[0].is_none() && p.equipped[1].is_some());
-    p.loadout = if version == 5 {
-        migrate_v5(p, file.pinned)?
-    } else {
-        file.loadout
-            .ok_or_else(|| SaveError::Unreadable("faltam as skills".into()))?
-    };
+    p.loadout = file.loadout;
     if strict && !p.valid_loadout(&world.flags) {
         return Err(SaveError::Unreadable("skill ou encaixe impossível".into()));
     }
@@ -290,31 +276,9 @@ fn open(
     Ok(world)
 }
 
-fn migrate_v5(p: &Player, pinned: Option<SkillId>) -> Result<Loadout, SaveError> {
-    // Antes de ensinar as equipadas, a técnica fixada já precisava vir de uma arma dominada.
-    if pinned.is_some_and(|id| id.class().is_some() || !p.knows(id)) {
-        return Err(SaveError::Unreadable(
-            "técnica fixada sem ter sido aprendida".into(),
-        ));
-    }
-    let mut build = Loadout::default();
-    let equipped = p.equipped.map(|sword| sword.map(SkillId::taught_by));
-    for id in equipped.into_iter().flatten() {
-        if !p.knows(id) && !build.taught.contains(&id) {
-            build.taught.push(id);
-        }
-    }
-    build.slots[0] = pinned.or(equipped[p.active]);
-    let other = equipped[1 - p.active];
-    if p.open_slots() >= 2 && other != build.slots[0] {
-        build.slots[1] = other;
-    }
-    Ok(build)
-}
-
 /// Recusa peças que o jogo nunca gravaria. Os limites são os do grau, e não os da tabela atual, para
-/// mudar as faixas depois não invalidar peças antigas. A exceção são os espaços de cada status: tirar um
-/// espaço de `slots` em loot.ron torna ilegíveis os saves que já têm uma peça assim.
+/// mudar as faixas depois não invalidar peças antigas. A exceção são os lugares de cada status: tirar
+/// um de `spots` em loot.ron torna ilegíveis os saves que já têm uma peça assim.
 fn check_gear(file: &SaveFile, loot: &LootDef) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
     rule(file.next_gear <= LAST_GEAR, "próximo número impossível")?;
@@ -357,10 +321,15 @@ fn check_gear(file: &SaveFile, loot: &LootDef) -> Result<(), &'static str> {
 /// O que vale para qualquer peça, na mochila ou no chão.
 fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
-    rule(
-        gear.affixes.len() <= gear.rarity.affixes(),
-        "status demais para o grau",
-    )?;
+    let spaces = gear.rarity.spaces();
+    rule(gear.affixes.len() <= spaces, "status demais para o grau")?;
+    for side in [Side::Force, Side::Way] {
+        let count = gear.affixes.iter().filter(|a| a.kind.side() == side);
+        rule(
+            count.count() <= spaces.div_ceil(2),
+            "status demais de um lado",
+        )?;
+    }
     rule(
         !matches!(gear.item, Item::Wear(Slot::Amulet, _)),
         "amuleto sem tipo",
@@ -379,15 +348,16 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
         "reino de nascença em peça que não tem",
     )?;
     for (i, affix) in gear.affixes.iter().enumerate() {
-        let fits = match gear.item.slot() {
-            None => AffixKind::SWORD.contains(&affix.kind),
-            Some(slot) => loot.wear.affixes[affix.kind as usize].slots.contains(&slot),
-        };
+        // O escudo máximo não exige que a peça ainda seja etérea: ela pode deixar de ser.
+        let spots = &loot.affixes[affix.kind as usize].spots;
+        let fits = spots.contains(&Spot::of(gear.item));
         rule(fits, "status de outro espaço")?;
         let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
         rule(!again, "status repetido")?;
+        // O tier VI só existe em peça amaldiçoada.
+        let cursed = gear.cursed && affix.tier == 6;
         rule(
-            (1..=gear.rarity.top_tier()).contains(&affix.tier),
+            cursed || (1..=gear.rarity.top_tier()).contains(&affix.tier),
             "tier acima do grau",
         )?;
         rule(
@@ -395,6 +365,18 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
             "valor de status impossível",
         )?;
     }
+    rule(
+        gear.sealed
+            .is_none_or(|kind| gear.affixes.iter().any(|a| a.kind == kind)),
+        "selo em status que a peça não tem",
+    )?;
+    // A maldição dá o segundo efeito em qualquer grau.
+    rule(
+        gear.extra.is_none_or(|extra| {
+            gear.cursed && Effect::of(gear.item).contains(&extra) && gear.effect != Some(extra)
+        }),
+        "efeito extra impossível",
+    )?;
     rule(
         gear.effect.is_none() || gear.rarity >= Rarity::Mythic,
         "efeito abaixo da mítica",

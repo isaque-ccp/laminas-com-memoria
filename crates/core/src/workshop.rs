@@ -281,8 +281,7 @@ impl World {
             return false;
         }
         self.player.workshop.fragments -= Player::COPY_COST;
-        let mut gear = self.roll_gear(Item::Weapon(id), Rarity::Common);
-        gear.origin = origin;
+        let gear = self.roll_born(Item::Weapon(id), Rarity::Common, origin);
         self.player.receive_gear(gear, true);
         true
     }

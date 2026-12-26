@@ -77,9 +77,9 @@ fn an_empty_slot_is_filled_on_pickup_and_a_full_one_is_not() {
 fn worn_affixes_always_count_and_sword_affixes_only_in_hand() {
     let mut w = arena(SwordId::Agulha);
     for (id, kind, value) in [
-        (1, item(Slot::Glove, Family::Forge), 1),
-        (2, Item::Weapon(SwordId::Agulha), 5),
-        (3, Item::Weapon(SwordId::VentoRaso), 7),
+        (1, item(Slot::Glove, Family::Forge), 10),
+        (2, Item::Weapon(SwordId::Agulha), 50),
+        (3, Item::Weapon(SwordId::VentoRaso), 70),
     ] {
         let mut g = Gear::plain(id, kind, Rarity::Common);
         g.affixes.push(Affix {
@@ -91,8 +91,8 @@ fn worn_affixes_always_count_and_sword_affixes_only_in_hand() {
     }
     for (id, edge) in [(2, 0.05), (3, 0.07)] {
         assert!(w.player.equip_gear(0, id));
-        assert_eq!(w.player.affix(AffixKind::Edge), edge);
-        assert_eq!(w.player.bonus.damage, 0.02);
+        assert!((w.player.stat(AffixKind::Edge) - 0.02 - edge).abs() < 1e-6);
+        assert_eq!(w.player.bonus.sheet.get(AffixKind::Edge), 0.02);
     }
 }
 
@@ -123,9 +123,9 @@ fn sets_count_six_slots() {
             );
             if i == 1 {
                 let pair = match realm {
-                    Realm::Forge => b.shield,
-                    Realm::Blood => b.damage - 0.01,
-                    Realm::Venom => b.stamina,
+                    Realm::Forge => b.sheet.get(AffixKind::Guard),
+                    Realm::Blood => b.sheet.get(AffixKind::Edge) - 0.01,
+                    Realm::Venom => b.sheet.get(AffixKind::Breath),
                 };
                 assert!(
                     (pair
@@ -267,7 +267,7 @@ fn impossible_wear_is_refused() {
     helm.affixes.push(Affix {
         kind: AffixKind::Life,
         tier: 1,
-        value: 2,
+        value: 20,
     });
     w.collect_gear(helm, &mut vec![]);
     let text = to_text(&w);
@@ -321,8 +321,9 @@ fn changing_outfit_does_not_change_a_swing_in_progress() {
 #[test]
 fn kept_rewards_fill_slots_by_grade_after_refusals() {
     let mut w = game(ClassId::Knight, 1);
-    let helm = item(Slot::Helm, Family::Forge);
-    let rewards = [Rarity::Common, Rarity::Rare, Rarity::Epic].map(|r| w.grant(helm, r, false));
+    // Um anel nunca nasce etéreo, e a etérea do baú não é vestida sozinha.
+    let ring = item(Slot::Ring, Family::Forge);
+    let rewards = [Rarity::Common, Rarity::Rare, Rarity::Epic].map(|r| w.grant(ring, r, false));
     assert!(rewards.iter().all(|r| !r.first));
     let chest = laminas_core::loot::Treasure {
         boss: EnemyKind::Bragar,
@@ -335,7 +336,7 @@ fn kept_rewards_fill_slots_by_grade_after_refusals() {
     w.player.workshop.fragments = 100;
     let hp = w.player.hp;
     assert!(w.upgrade(rewards[1].piece));
-    assert_eq!(w.player.worn(Slot::Helm).unwrap().rarity, Rarity::Epic);
+    assert_eq!(w.player.worn(Slot::Ring).unwrap().rarity, Rarity::Epic);
     assert_eq!(w.player.hp, hp);
 }
 
@@ -344,12 +345,12 @@ fn powers_and_affixes_stack_in_points_or_fractions() {
     use AffixKind::*;
     let mut w = arena(SwordId::VentoRaso);
     for (slot, stats) in [
-        (Slot::Helm, [(Life, 3), (Thirst, 1)]),
-        (Slot::Glove, [(Edge, 1), (Weight, 2)]),
-        (Slot::Belt, [(Breath, 2), (Guard, 1)]),
-        (Slot::Boot, [(Light, 1), (Rhythm, 1)]),
-        (Slot::Ring, [(Keen, 1), (Luck, 3)]),
-        (Slot::Amulet, [(Mend, 2), (Life, 2)]),
+        (Slot::Helm, [(Life, 30), (Thirst, 10)]),
+        (Slot::Glove, [(Edge, 10), (Weight, 20)]),
+        (Slot::Belt, [(Breath, 20), (Guard, 10)]),
+        (Slot::Boot, [(Light, 10), (Rhythm, 10)]),
+        (Slot::Ring, [(Keen, 10), (Luck, 30)]),
+        (Slot::Amulet, [(Mend, 20), (Life, 20)]),
     ] {
         let item = if slot == Slot::Amulet {
             Item::Amulet(CharmKind::Heart)
@@ -365,22 +366,24 @@ fn powers_and_affixes_stack_in_points_or_fractions() {
         w.collect_gear(g, &mut vec![]);
     }
     let b = w.player.bonus;
-    assert_eq!(
-        b.hp,
-        12. + 3. + 2. + w.data.loot.charm(CharmKind::Heart).powers[1]
-    );
-    assert_eq!((b.stamina, b.thirst), (11., 1.));
-    for (actual, expected) in [
-        (b.damage, 0.025),
-        (b.weight, 0.02),
-        (b.shield, 0.01),
-        (b.light, 0.03),
-        (b.rhythm, 0.01),
-        (b.keen, 0.02),
-        (b.luck, 0.03),
-        (b.mend, 0.02),
+    // A vida fixa é a dos poderes; os dois status de vida somam 5%.
+    assert_eq!(b.hp, 12. + w.data.loot.charm(CharmKind::Heart).powers[1]);
+    assert_eq!(b.thirst, 0.);
+    for (kind, expected) in [
+        (Life, 0.05),
+        (Thirst, 0.01),
+        (Breath, 11.),
+        (Edge, 0.025),
+        (Weight, 0.02),
+        (Guard, 0.01),
+        (Light, 0.03),
+        (Rhythm, 0.01),
+        (Keen, 0.02),
+        (Luck, 0.03),
+        (Mend, 0.02),
     ] {
-        assert!((actual - expected).abs() < 1e-6, "{actual} != {expected}");
+        let actual = w.player.stat(kind);
+        assert!((actual - expected).abs() < 1e-6, "{kind:?} {actual} != {expected}");
     }
     w.player.stamina = 0.;
     run(&mut w, NONE, 30);
@@ -394,9 +397,10 @@ fn powers_and_affixes_stack_in_points_or_fractions() {
 #[test]
 fn sword_and_ring_share_one_critical_roll() {
     let mut w = arena(SwordId::VentoRaso);
+    // Com o 1% do anel, 60%. Dois sorteios à parte dariam perto de 51%.
     for (id, item, value) in [
-        (0, Item::Weapon(SwordId::VentoRaso), 49),
-        (1, item(Slot::Ring, Family::Forge), 50),
+        (0, Item::Weapon(SwordId::VentoRaso), 290),
+        (1, item(Slot::Ring, Family::Forge), 300),
     ] {
         let mut g = Gear::plain(id, item, Rarity::Common);
         g.affixes.push(Affix {
@@ -406,12 +410,14 @@ fn sword_and_ring_share_one_critical_roll() {
         });
         w.collect_gear(g, &mut vec![]);
     }
-    for _ in 0..50 {
+    let mut crits = 0;
+    for _ in 0..2_000 {
         w.step(&LIGHT);
         let laminas_core::player::Action::Attack(attack) = &w.player.action else {
             panic!()
         };
-        assert!(attack.crit);
+        crits += usize::from(attack.crit);
         run(&mut w, NONE, 60);
     }
+    assert!((1140..=1260).contains(&crits), "{crits}");
 }

@@ -7,7 +7,7 @@ use laminas_core::blades::EDGE;
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::enemy::EnemyState;
-use laminas_core::gear::{Affix, AffixKind, Effect, Family, Slot};
+use laminas_core::gear::{Affix, AffixKind, Effect, Family, Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
@@ -196,17 +196,12 @@ fn repeating_one_combo_never_beats_playing_the_sword_well() {
     }
 }
 
-/// O maior valor que um status alcança fora das espadas, ou `None` se ele não sai nesta peça.
+/// O maior valor que um status alcança nesta peça, ou `None` se ele não sai nela.
 fn top(w: &World, kind: AffixKind, item: Item) -> Option<Affix> {
-    let (def, fits) = match item.slot() {
-        Some(slot) => {
-            let def = &w.data.loot.wear.affixes[kind as usize];
-            (def.tiers, def.slots.contains(&slot))
-        }
-        None => (w.data.loot.affixes[kind as usize].tiers, true),
-    };
-    let value = def[4].1;
-    fits.then_some(Affix {
+    let def = &w.data.loot.affixes[kind as usize];
+    let worth = if item.slot().is_none() { 2.0 } else { 1.0 };
+    let value = (def.tiers[4].1 * worth * 10.0) as u32;
+    def.spots.contains(&Spot::of(item)).then_some(Affix {
         kind,
         tier: 5,
         value,
@@ -241,8 +236,7 @@ fn mean_blow(w: &mut World, ready: fn(&mut World)) -> f32 {
         hits(&tap(w, LIGHT, 40))[0]
     });
     let plain = found.min().unwrap() as f32;
-    let sword = w.player.affix(AffixKind::Keen);
-    plain * (1.0 + w.player.bonus.keen + sword)
+    plain * (1.0 + w.player.stat(AffixKind::Keen))
 }
 
 /// Deixa o efeito aceso antes de cada golpe.
