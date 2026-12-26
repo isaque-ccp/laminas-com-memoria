@@ -609,6 +609,40 @@ impl Enemy {
         std::mem::take(&mut self.doses)
     }
 
+    pub(crate) fn dose_damage(&self) -> i32 {
+        if self.doses > 0 { self.dose } else { 0 }
+    }
+
+    /// Retrato das doses de veneno para passar adiante (Contágio).
+    pub(crate) fn dose_pack(&self) -> Option<(u8, i32, u32, u32, SwordId, bool)> {
+        (self.doses > 0 && self.dose_left > 0).then_some((
+            self.doses,
+            self.dose,
+            self.dose_left,
+            self.dose_rest,
+            self.dosed_by,
+            self.dose_chance,
+        ))
+    }
+
+    /// Recebe doses de outro inimigo sem enfraquecer um veneno mais forte já presente.
+    pub(crate) fn receive_doses(
+        &mut self,
+        (count, damage, left, rest, sword, chance): (u8, i32, u32, u32, SwordId, bool),
+        limit: u8,
+    ) {
+        self.doses = (self.doses + count).min(limit);
+        if self.dose_left == 0 || damage >= self.dose {
+            self.dose = damage;
+            self.dosed_by = sword;
+            self.dose_chance = chance;
+        }
+        if left > self.dose_left {
+            self.dose_left = left;
+            self.dose_rest = rest;
+        }
+    }
+
     /// Pega fogo, ou recomeça a queimar.
     pub(crate) fn ignite(&mut self, pulse: Pulse) {
         let damage = pulse.damage.max(1);

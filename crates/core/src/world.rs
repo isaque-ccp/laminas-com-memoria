@@ -873,6 +873,7 @@ impl World {
         self.passing = self
             .passing
             .filter(|at| input.mv != Vec2::ZERO && (before - *at).length() < TILE * 2.0);
+        self.deeds_b_sense();
         self.player
             .step(input, &self.data, &self.map, around, &mut events);
         if self.passing.is_some() && self.map.exit_at(self.player.pos).is_some() {
@@ -902,6 +903,7 @@ impl World {
         self.waves_fly(&mut events);
         self.quakes(&mut events);
         self.wash_under_waves(&mut events);
+        self.deeds_b_sense();
         if !self.slowed() {
             self.enemies_act(&mut events);
             self.shots_fly(&mut events);
@@ -917,6 +919,7 @@ impl World {
         self.charms_react(&mut events);
         self.relics_react(&mut events);
         self.pillars_react();
+        self.deeds_b_react(&mut events);
         self.reward(&mut events);
         self.watch_trial(&mut events);
         self.gather(&mut events);
@@ -1123,7 +1126,8 @@ impl World {
                 brand(enemy, blow);
             }
             if sword.id == SwordId::Presa {
-                let burst = blow.pulse(DOSE_BURST, Theme::Venom).damage;
+                let dm = crate::deeds_b::dose_mult(blow);
+                let burst = blow.pulse(DOSE_BURST * dm, Theme::Venom).damage;
                 match enemy.doses {
                     0 if blow.heavy && !enemy.suffers(ModId::Peconha) => {}
                     _ if blow.heavy => {
@@ -1139,7 +1143,11 @@ impl World {
                         }
                     }
                     _ if !blow.pillars.forbids_ailment(Theme::Venom) => {
-                        enemy.dose(1, blow.pulse(DOSE_POWER, Theme::Venom), blow.pillars.max_doses());
+                        enemy.dose(
+                            1,
+                            blow.pulse(DOSE_POWER * dm, Theme::Venom),
+                            blow.pillars.max_doses(),
+                        );
                     }
                     _ => {}
                 }
@@ -1529,11 +1537,14 @@ impl World {
     }
 
     fn bleed(&mut self, events: &mut Vec<Event>) {
+        let mut died = Vec::new();
         for enemy in &mut self.enemies {
             if enemy.hp <= 0.0 {
                 continue;
             }
             let fever = self.player.fever_on(enemy);
+            let was_burning = crate::deeds_b::is_burning(enemy);
+            let was_bleeding = crate::deeds_b::is_bleeding(enemy);
             if let Some(pulse) = enemy.wear() {
                 let echo = if enemy.poisoned {
                     Echo::Venom
@@ -1551,6 +1562,12 @@ impl World {
             for (pulse, echo) in enemy.marks.pulse() {
                 wound(enemy, crate::pillar::fever_scale(fever, pulse), echo, events);
             }
+            if enemy.hp <= 0.0 {
+                died.push((enemy.id, was_burning, was_bleeding));
+            }
+        }
+        for (id, burned, bled) in died {
+            self.deeds_b_note_bleed_death(id, burned, bled);
         }
     }
 

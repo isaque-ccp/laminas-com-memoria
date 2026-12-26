@@ -447,6 +447,9 @@ impl World {
                 let alive = wave.kind != WaveKind::Serpent || wave.left > 0.0;
                 if let Some(touch) = touch.filter(|_| free && alive) {
                     let mut blow = wave.blow.sharpened(&player).braced(&player);
+                    if matches!(wave.kind, WaveKind::Kunai | WaveKind::Arrow | WaveKind::Orb) {
+                        blow.ranged = true;
+                    }
                     if wave.fireball() && touch.at != wave.pos {
                         blow.dir = (touch.at - wave.pos).normalized();
                     }
@@ -466,9 +469,17 @@ impl World {
                                 enemy.state = EnemyState::Recover { left: enemy.rooted };
                             }
                         }
-                        if wave.kind == WaveKind::Serpent && !blow.pillars.forbids_ailment(Theme::Venom) {
-                            let power = wave.blow.damage.mv * SERPENT_DOSE_SHARE;
-                            enemy.dose(1, blow.pulse(power, Theme::Venom), blow.pillars.max_doses());
+                        if wave.kind == WaveKind::Serpent
+                            && !blow.pillars.forbids_ailment(Theme::Venom)
+                        {
+                            let power = wave.blow.damage.mv
+                                * SERPENT_DOSE_SHARE
+                                * crate::deeds_b::dose_mult(&blow);
+                            enemy.dose(
+                                1,
+                                blow.pulse(power, Theme::Venom),
+                                blow.pillars.max_doses(),
+                            );
                         }
                         landed.push(((enemy.id, amount), wave.blow.sword));
                         if wave.kind == WaveKind::Gust

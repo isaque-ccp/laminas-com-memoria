@@ -219,6 +219,10 @@ impl Bonus {
         self.deeds & (1 << deed as u32) != 0
     }
 
+    pub(crate) fn deeds_bits(&self) -> u64 {
+        self.deeds
+    }
+
     /// Marca os pilares das casas pegas e as notáveis dos ramos completos.
     fn awaken(&mut self, player: &Player, data: &GameData) {
         for &id in player.tree_nodes() {

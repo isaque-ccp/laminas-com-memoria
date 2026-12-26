@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
 use crate::ailment::Feed;
-use crate::ascent::{Ascent, BRANCHES};
+use crate::ascent::{Ascent, BRANCHES, Deed};
 use crate::boon::Boon;
 use crate::branch::Branch;
 use crate::charmed::CharmedState;
 use crate::combat::{PostureHit, Push, Shape};
 use crate::data::{ClassId, GameData, SwordDef, SwordId, SwordKind};
+use crate::deeds_b::DeedsBState;
 use crate::enemy::EntityId;
 use crate::finish;
 use crate::flask::{DRINK_SPEED, DRINK_STEPS, Flask, FlaskKind, Sip};
@@ -151,6 +152,8 @@ pub struct Cast {
     pub power: f32,
     /// O que a regra da classe multiplica neste golpe, decidido quando ele começa.
     pub(crate) boost: f32,
+    /// Se este golpe consumiu o golpe preparado do Assassino.
+    pub(crate) prepared: bool,
     /// O vestido e a arma do começo da skill, para as emendas e os espinhos dela.
     pub(crate) worn: Option<Arc<Outfit>>,
     /// De onde saem os sorteios das chances de efeito deste uso. Zero não sorteia.
@@ -164,6 +167,7 @@ impl Default for Cast {
             slot: 0,
             power: 0.0,
             boost: 1.0,
+            prepared: false,
             worn: None,
             seed: 0,
         }
@@ -218,6 +222,12 @@ pub struct AttackState {
     pub(crate) swap_power: f32,
     /// Se o Eco já contou este golpe, e se o repete.
     pub(crate) echoing: Option<bool>,
+    /// Se o Ki estava cheio quando o ataque começou (Punho Cheio e Onda).
+    pub(crate) full_ki: bool,
+    /// Se o jogador estava parado há 1 s quando o ataque começou (Alvo Parado).
+    pub(crate) still: bool,
+    /// Sorteio de crítico do começo do golpe, para Ponta Dura.
+    pub(crate) crit_roll: f32,
     /// Quanto o jogador anda na preparação e no corte.
     pub(crate) advance: [Vec2; 2],
     /// Cortes de um golpe das adagas, se ele atira uma delas e se já acertou.
@@ -280,6 +290,9 @@ impl AttackState {
             stamp: None,
             swap_power: 1.0,
             echoing: None,
+            full_ki: false,
+            still: false,
+            crit_roll: 1.0,
             advance,
             cuts: 1,
             throws: false,
@@ -580,13 +593,14 @@ impl AttackState {
 fn quicken(attack: &mut AttackState) {
     let haste = |worn: &Arc<Outfit>| worn.bonus.sheet.get(AffixKind::Haste);
     let haste = attack.outfit.as_ref().map_or(0.0, haste);
-    if haste <= 0.0 || matches!(attack.mv, Move::Skill(_) | Move::Counter) {
+    let speed = (1.0 + haste) * crate::deeds_b::quicken_mult(attack);
+    if speed <= 1.0 || matches!(attack.mv, Move::Skill(_) | Move::Counter) {
         return;
     }
     let cuts = attack.strikes().len() as u32;
     attack.unhasted = attack.total;
     attack.cuts_to_fit = cuts;
-    attack.total = ((attack.total as f32 / (1.0 + haste)).round() as u32).max(cuts + 2);
+    attack.total = ((attack.total as f32 / speed).round() as u32).max(cuts + 2);
 }
 
 /// O que a defesa fez com um golpe recebido de frente.
@@ -689,6 +703,8 @@ pub struct Player {
     /// E o que os pilares da árvore guardam.
     pub pillars: PillarState,
     pub(crate) deeds_a: crate::deeds_a::DeedsA,
+    /// E o que as notáveis das classes guardam durante a luta.
+    pub(crate) deeds_b: DeedsBState,
     /// E o que os do anel e do amuleto guardam.
     pub charmed: CharmedState,
     pub owned: Vec<SwordId>,
@@ -769,6 +785,7 @@ impl Player {
             rule: Rule::default(),
             pillars: PillarState::default(),
             deeds_a: Default::default(),
+            deeds_b: DeedsBState::default(),
             charmed: CharmedState::default(),
             owned: sword.into_iter().collect(),
             loadout: Loadout::default(),
@@ -864,6 +881,7 @@ impl Player {
         self.charmed = CharmedState::default();
         self.rule = Rule::default();
         self.pillars = PillarState::default();
+        self.deeds_b = DeedsBState::default();
     }
 
     /// Acorda ao lado de uma fogueira, depois de cair.
@@ -916,6 +934,7 @@ impl Player {
         self.stamina = (self.stamina + self.dodge_cost()).min(self.max_stamina);
         self.focus = ticks(FOCUS_S);
         self.pillar_perfect_dodge();
+        self.deeds_b_perfect_dodge();
         true
     }
 
@@ -981,6 +1000,7 @@ impl Player {
         let sword = self.sword().map(|id| data.sword(id));
         self.start_action(input, pressed, stick, (sword, around), data, events);
         self.advance_action(input, pressed, stick, sword, (map, around), events);
+        self.deeds_b_step();
     }
 
     /// Troca de espada. Logo depois de um acerto, a que entra já sai golpeando.
@@ -1103,6 +1123,9 @@ impl Player {
 
     /// Com a Escama, a Leveza e os pilares. Nunca devolve fôlego.
     fn dodge_cost(&self) -> f32 {
+        if self.deeds_b_dodge_free() {
+            return 0.0;
+        }
         DODGE_COST * (1.0 - self.stat(AffixKind::Light)) * self.pillar_dodge_cost()
     }
 
@@ -1125,14 +1148,16 @@ impl Player {
             return;
         };
         let def = data.skill(id);
-        self.pay_skill(def.cost, events);
+        let ki_paid = self.pay_skill(def.cost, events);
         let worn = self.outfit_for(sword.id);
+        let (boost, prepared) = self.rule_start(Strike::Skill, Some(id));
         let cast = Cast {
             slot,
             // A força vem da arma na mão, pelo dano por segundo dela.
             power: def.power * sword.skill_pace(),
             mods: crate::modifier::Modifiers::new(self.loadout.fits[slot]),
-            boost: self.rule_start(Strike::Skill, Some(id)),
+            boost: boost * crate::deeds_b::skill_boost(ki_paid, &worn),
+            prepared,
             seed: self.seed_from(&worn),
             worn: Some(worn),
         };
@@ -1272,7 +1297,11 @@ impl Player {
 
     /// Velocidade de andar em pixels por segundo, com a arma na mão, o passo e os pilares.
     pub(crate) fn walk_speed(&self, sword: Option<SwordId>) -> f32 {
-        WALK_SPEED * self.soul.stride(sword) * (1.0 + self.stat(AffixKind::Stride)) * self.pillar_walk_speed()
+        WALK_SPEED
+            * self.soul.stride(sword)
+            * (1.0 + self.stat(AffixKind::Stride))
+            * self.pillar_walk_speed()
+            * self.deeds_b_walk_mult()
     }
 
     fn advance_action(
@@ -1449,7 +1478,8 @@ impl Player {
         let mut attack = AttackState::new(Move::Counter, sword, Vec2::ZERO);
         attack.t = attack.marks().0;
         attack.hit.extend(struck);
-        attack.cast.boost = self.rule_start(Strike::Counter, None);
+        (attack.cast.boost, attack.cast.prepared) = self.rule_start(Strike::Counter, None);
+        attack.still = self.deeds_b_still_now();
         let attack = self.keen(attack);
         self.action = Action::Attack(attack.clone());
         attack
@@ -1466,9 +1496,12 @@ impl Player {
         } else {
             attack.aim = self.facing.vec();
         }
+        attack.full_ki = self.rule.ki == crate::rules::MAX_KI;
+        attack.still = self.deeds_b_still_now();
         // A skill já passou pela regra ao ser usada, e as emendas dela não contam de novo.
         if !matches!(attack.mv, Move::Skill(_)) {
-            attack.cast.boost = self.rule_start(Strike::of(attack.mv), None);
+            (attack.cast.boost, attack.cast.prepared) =
+                self.rule_start(Strike::of(attack.mv), None);
         }
         let mut attack = self.keen(attack);
         quicken(&mut attack);
@@ -1495,9 +1528,22 @@ impl Player {
             attack.swap_power = self.swap_power();
         }
         attack.crit = self.pillar_crit(&worn.bonus, attack.crit);
+        if attack.cast.prepared
+            && worn.bonus.deed(Deed::MercyBlow)
+            && !worn.bonus.pillars().forbids_crit()
+        {
+            attack.crit = true;
+        }
         if !attack.crit && !worn.bonus.pillars().forbids_crit() {
             let chance = worn.bonus.get(AffixKind::Keen);
-            attack.crit = chance > 0.0 && crate::loot::roll(&mut self.dice) < chance;
+            if chance > 0.0 || worn.bonus.deed(Deed::HardTip) {
+                let roll = crate::loot::roll(&mut self.dice);
+                attack.crit_roll = roll;
+                attack.crit = roll < chance;
+            }
+        }
+        if worn.bonus.pillars().forbids_crit() {
+            attack.crit = false;
         }
         if attack.cast.seed == 0 {
             attack.cast.seed = self.seed_from(&worn);
@@ -1525,7 +1571,7 @@ impl Player {
 
     /// Quanto a Velocidade de ataque desta arma multiplica o tempo de um golpe: 1 sem nenhuma.
     pub fn tempo(&self, sword: SwordId) -> f32 {
-        1.0 / (1.0 + self.stat_of(sword, AffixKind::Haste))
+        1.0 / ((1.0 + self.stat_of(sword, AffixKind::Haste)) * self.deeds_b_attack_speed_mult())
     }
 
     /// Conta uma defesa bem-sucedida.
@@ -1622,7 +1668,7 @@ impl Player {
         let after_res = match resist {
             Some(kind) => after_guard * (1.0 - self.stat(kind)),
             None => after_guard,
-        };
+        } * self.deeds_b_damage_taken_mult();
         self.thick_hide(self.stone_guard(after_res), events)
     }
 
@@ -1673,13 +1719,18 @@ impl Player {
         if self.stamina_wait > 0 {
             self.stamina_wait -= 1;
         } else {
-            let rate = STAMINA_PER_S * (1.0 + self.stat(AffixKind::Rhythm));
+            let rate = STAMINA_PER_S
+                * (1.0 + self.stat(AffixKind::Rhythm))
+                * self.deeds_b_stamina_regen_mult();
             self.stamina = (self.stamina + rate / TICK_RATE).min(self.max_stamina);
         }
     }
 
     /// Gasta fôlego e devolve `true`, ou devolve `false` sem gastar nada se não houver o bastante.
     pub(crate) fn spend(&mut self, cost: f32) -> bool {
+        if cost <= 0.0 {
+            return true;
+        }
         if self.stamina < cost {
             return false;
         }

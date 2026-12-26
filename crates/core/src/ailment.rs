@@ -140,12 +140,14 @@ pub(crate) fn afflict(enemy: &mut Enemy, blow: &Blow, hit: DamageInput) {
         enemy.ignite(blow.chanced(BURN_POWER / ail.light_s, Theme::Fire));
     }
     if poisons && !blow.pillars.forbids_ailment(Theme::Venom) {
-        let pulse = blow.chanced(DOSE_POWER * DOSE_PACE / ail.light_s, Theme::Venom);
+        let mv = DOSE_POWER * DOSE_PACE / ail.light_s * crate::deeds_b::dose_mult(blow);
+        let pulse = blow.chanced(mv, Theme::Venom);
         enemy.dose(1, pulse, blow.pillars.max_doses());
     }
     if bleeds && !blow.pillars.forbids_ailment(Theme::Blood) {
         let dealt = damage(&DamageInput { crit: false, ..hit }) as f32;
         let amount = dealt * (1.0 + ail.power_of(Theme::Blood));
-        enemy.marks.bleed_by_chance(amount, blow.sword, ail.linger);
+        let factor = crate::deeds_b::old_wound_mult(blow);
+        enemy.marks.bleed_by_chance(amount, blow.sword, ail.linger, factor);
     }
 }

@@ -29,11 +29,11 @@ impl SwordDef {
 }
 
 impl Player {
-    /// O que um uso da skill deste espaço gasta agora. `None` se está vazio; zero se o Ki paga ou se é
-    /// a emenda do Passo Cortante.
+    /// O que um uso da skill deste espaço gasta agora. `None` se está vazio; zero se o Ki paga, se é
+    /// a Quarta Palavra ou se é a emenda do Passo Cortante.
     pub fn mana_cost(&self, slot: usize, data: &GameData) -> Option<f32> {
         let skill = (*self.loadout.slots.get(slot)?)?;
-        Some(if self.rule_ready() || self.links_from(slot) {
+        Some(if self.rule_ready() || self.fourth_word_ready() || self.links_from(slot) {
             0.0
         } else {
             data.skill(skill).cost
@@ -49,15 +49,24 @@ impl Player {
         slot < self.open_slots() && self.mana_cost(slot, data).is_some_and(|c| self.can_pay_skill(c))
     }
 
-    /// Uma skill sai: o Ki cheio paga no lugar da mana, ou Magia de Sangue cobra vida.
-    pub(crate) fn pay_skill(&mut self, cost: f32, events: &mut Vec<Event>) {
-        if !self.rule_pay() && !self.pillar_pay_skill(cost, events) {
+    /// Uma skill sai: o Ki cheio ou a Quarta Palavra pagam no lugar da mana, ou Magia de Sangue
+    /// cobra vida. Devolve se o Ki pagou.
+    pub(crate) fn pay_skill(&mut self, cost: f32, events: &mut Vec<Event>) -> bool {
+        let ki_paid = self.rule_pay();
+        let fourth_free = self.deeds_b_fourth_word_pay();
+        if !ki_paid && !fourth_free && !self.pillar_pay_skill(cost, events) {
             self.mana -= cost;
+            self.deeds_b_arcane_veil(cost);
         }
+        if ki_paid {
+            self.deeds_b_breathe(events);
+        }
+        ki_paid
     }
 
     pub(crate) fn recover_mana(&mut self) {
-        self.gain_mana(MANA_PER_S / TICK_RATE);
+        let mult = self.deeds_b_mana_regen_mult();
+        self.gain_mana(MANA_PER_S * mult / TICK_RATE);
     }
 
     /// Um ataque de arma acertou alguém. `light_s` é o tempo do leve dela e `bonus`, a mana por
@@ -98,7 +107,9 @@ impl World {
     pub(crate) fn rest_mana(&mut self) {
         self.quiet = if self.calm() { self.quiet.saturating_add(1) } else { 0 };
         if self.player.alive() && self.quiet > ticks(CALM_AFTER_S) {
-            self.player.gain_mana((CALM_PER_S - MANA_PER_S) / TICK_RATE);
+            let mult = self.player.deeds_b_mana_regen_mult();
+            self.player
+                .gain_mana((CALM_PER_S - MANA_PER_S) * mult / TICK_RATE);
         }
     }
 }

@@ -90,6 +90,11 @@ impl Player {
         self.max_hp + self.warding.traded
     }
 
+    /// Multiplicador total de pilares e notáveis sobre a vida máxima.
+    pub fn life_mult(&self) -> f32 {
+        self.pillar_life_mult() * self.bonus.giant() * self.deeds_b_life_mult()
+    }
+
     /// Quanto de vida sai e de escudo entra com esta peça no espaço dela, contra o espaço vazio. Conta a
     /// vida que a própria peça soma.
     pub fn trade_with(&self, gear: &Gear, loot: &LootDef) -> (f32, f32) {
@@ -110,7 +115,7 @@ impl Player {
         let awake = |g: &Gear| if g.ethereal { g.amount(AffixKind::Ward) } else { 0.0 };
         let ward_without = 1.0 + self.stat(AffixKind::Ward) - old.map_or(0.0, awake);
         let ward_with = ward_without + awake(gear);
-        let scale = self.pillar_life_mult() * self.bonus.giant();
+        let scale = self.pillar_life_mult() * self.bonus.giant() * self.deeds_b_life_mult();
         let bare_life = (bare * grow * scale).max(1.0);
         let without = trade_of(bare_life, others());
         let whole =
@@ -134,7 +139,11 @@ impl Player {
         let base = self.life_whole() + self.warding.cut - self.warding.grown + more;
         // As parcelas são inteiras; arredondar impede que vestir e tirar acumule erro de conta.
         let base = (base * 64.0).round() / 64.0;
-        self.warding.grown = base * self.bonus.giant_stat(self.bonus.sheet.get(AffixKind::Life));
+        let total = base
+            * (1.0 + self.bonus.sheet.get(AffixKind::Life))
+            * self.bonus.giant()
+            * self.deeds_b_life_mult();
+        self.warding.grown = total - base;
         let full = base + self.warding.grown;
         let whole = (full * self.pillar_life_mult()).max(1.0);
         self.warding.cut = full - whole;

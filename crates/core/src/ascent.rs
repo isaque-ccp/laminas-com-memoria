@@ -239,6 +239,7 @@ impl World {
         p.ascent_points += p.deeds_spent();
         p.branches = [0; BRANCHES];
         p.ascent = None;
+        p.deeds_b = Default::default();
         p.dress(&self.data);
         true
     }

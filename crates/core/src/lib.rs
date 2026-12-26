@@ -15,6 +15,7 @@ pub mod charmed;
 pub mod combat;
 pub mod data;
 mod deeds_a;
+pub mod deeds_b;
 pub mod dens;
 mod doorstep;
 pub mod enemy;

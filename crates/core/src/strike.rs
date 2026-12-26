@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use crate::ailment::{Ailing, Theme, afflict};
+use crate::ascent::Deed;
 use crate::combat::{DamageInput, PostureHit, Push, damage};
 use crate::data::{ClassId, EnemyDef, EnemyKind, GameData, SwordDef, SwordId};
 use crate::enemy::{Enemy, Touch};
@@ -14,6 +15,7 @@ use crate::pillar::Pillars;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
 use crate::rules::{Landing, Strike};
 use crate::lands::Realm;
+use crate::tree::Pillar;
 use crate::trick::{Shot, ShotKind};
 use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Echo, Event};
 
@@ -68,9 +70,8 @@ pub(crate) struct Blow {
     pub stamp: Option<u32>,
     pub push: f32,
     pub dir: Vec2,
-    /// O tipo do golpe e o que a regra da classe multiplicou nele.
+    /// O tipo do golpe.
     pub strike: Strike,
-    pub boost: f32,
     /// Se o alvo estava de costas ou no aviso quando o golpe encostou.
     pub exposed: bool,
     /// Quanto o status de tipo multiplica o dano direto de uma skill. Os golpes que nascem deste não
@@ -81,9 +82,28 @@ pub(crate) struct Blow {
     /// Os pilares que valiam no começo do golpe.
     pub(crate) pillars: Pillars,
     pub deeds_a: crate::deeds_a::DeedHit,
+    /// Notáveis capturadas quando o golpe começou.
+    pub(crate) deeds: u64,
+    /// Se este golpe consumiu o golpe preparado do Assassino.
+    pub(crate) prepared: bool,
+    /// Se o Ki estava cheio quando o golpe começou.
+    pub(crate) full_ki: bool,
+    /// Disparo de arma ou projétil de skill (para Ponta Dura).
+    pub(crate) ranged: bool,
+    /// Sorteio de crítico do começo do ataque e a Precisão base.
+    pub(crate) crit_roll: f32,
+    pub(crate) base_keen: f32,
 }
 
 impl Blow {
+    pub(crate) fn pillar(&self, pillar: Pillar) -> bool {
+        self.pillars.has(pillar)
+    }
+
+    pub(crate) fn deed(&self, deed: Deed) -> bool {
+        self.deeds & (1 << deed as u32) != 0
+    }
+
     /// O dano em quem está com a postura inteira.
     pub fn amount(&self) -> i32 {
         self.dealt(self.damage)
@@ -137,6 +157,10 @@ impl Blow {
             light: false,
             skill: true,
             shot: false,
+            prepared: false,
+            full_ki: false,
+            ranged: false,
+            crit_roll: 1.0,
             push,
             dir,
             ..self.clone()
@@ -184,7 +208,9 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
                 * (1.0 + bonus.get(AffixKind::Edge))
                 * (worn.strength / worn.birth)
                 * attack.swap_power
-                * worn.deed_power * worn.bonus.counter_power(attack.mv)
+                * worn.deed_power
+                * worn.bonus.counter_power(attack.mv)
+                * crate::deeds_b::still_power(attack.still, &worn)
                 * player.relic_power()
                 * (1.0 + skilled)
                 * pillars.power_mult(skill.is_some(), player),
@@ -211,12 +237,17 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         push: attack.push(),
         dir,
         strike: Strike::of(attack.mv),
-        boost: attack.cast.boost,
         exposed: false,
         tinge: 1.0 + theme.map_or(0.0, |theme| ail.power_of(theme)),
         ail,
         pillars,
         deeds_a: worn.bonus.deed_hit(attack.mv),
+        deeds: worn.bonus.deeds_bits(),
+        prepared: attack.cast.prepared,
+        full_ki: attack.full_ki,
+        ranged: false,
+        crit_roll: attack.crit_roll,
+        base_keen: bonus.get(AffixKind::Keen),
     }
 }
 
@@ -234,6 +265,7 @@ pub(crate) fn land(
     let mut blow = blow.clone();
     let hit = Landing {
         enemy,
+        def,
         distance,
         dir,
     };
@@ -247,10 +279,11 @@ pub(crate) fn land(
         player.landed_deeds_a(&blow, enemy, touch.at, amount);
         let hit = Landing {
             enemy,
+            def,
             distance,
             dir,
         };
-        player.rule_landed(&blow, hit);
+        player.rule_landed(&blow, hit, amount);
     }
     done
 }
@@ -264,8 +297,11 @@ pub(crate) fn brand(enemy: &mut Enemy, blow: &Blow) {
     match blow.ail.realm {
         Some(Realm::Forge) => enemy.ignite(blow.pulse(BURN_POWER / light_s, Theme::Fire)),
         // A Presa cuida das doses dela à parte.
-        Some(Realm::Venom) if !blow.sword.exclusive() && !blow.pillars.forbids_ailment(Theme::Venom) => {
-            let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / light_s, Theme::Venom);
+        Some(Realm::Venom)
+            if !blow.sword.exclusive() && !blow.pillars.forbids_ailment(Theme::Venom) =>
+        {
+            let mv = DOSE_POWER * DOSE_PACE / light_s * crate::deeds_b::dose_mult(blow);
+            let pulse = blow.pulse(mv, Theme::Venom);
             enemy.dose(1, pulse, blow.pillars.max_doses());
         }
         _ => {}
@@ -297,6 +333,7 @@ pub(crate) fn strike(
     let (amount, raw) = blow.modified_hit(enemy)?;
     enemy.hp -= amount as f32;
     afflict(enemy, blow, raw);
+    crate::deeds_b::dirty_blade(enemy, blow);
     if !enemy.frozen() {
         enemy.push = Push::new(blow.dir, blow.push);
     }

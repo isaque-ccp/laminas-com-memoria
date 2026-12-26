@@ -9,7 +9,9 @@
 //!
 //! `rule_step` conta o tempo das janelas de todos.
 
-use crate::data::ClassId;
+use crate::ascent::Deed;
+use crate::data::{ClassId, EnemyDef};
+use crate::deeds_b::{ARCANE_ECHO_POWER, CENTER_KI_LOST, FAR_EYE_POWER};
 use crate::enemy::{Enemy, EnemyState};
 use crate::math::{Vec2, ticks};
 use crate::player::{DODGE_S, Move, Player};
@@ -80,6 +82,7 @@ pub struct Rule {
 #[derive(Clone, Copy)]
 pub(crate) struct Landing<'a> {
     pub enemy: &'a Enemy,
+    pub def: &'a EnemyDef,
     pub distance: f32,
     /// Para onde o golpe vai, para as regras que olham a direção.
     #[allow(dead_code)]
@@ -109,11 +112,7 @@ impl Player {
 
     /// Quanto o Olho de Falcão multiplica o dano a esta distância.
     pub fn hawk_eye(&self, distance: f32) -> f32 {
-        if self.class != ClassId::Archer {
-            return 1.0;
-        }
-        let far = ((distance - HAWK_FROM) / (HAWK_TO - HAWK_FROM)).clamp(0.0, 1.0);
-        1.0 + HAWK_POWER * far
+        hawk_eye_with(self.class, distance, self.deed(Deed::FarEye))
     }
 
     /// A cada passo.
@@ -134,33 +133,42 @@ impl Player {
         }
     }
 
-    /// Um golpe ou uma skill começa. Devolve quanto multiplica o dano, a postura e os efeitos dele.
-    pub(crate) fn rule_start(&mut self, _strike: Strike, skill: Option<SkillId>) -> f32 {
+    /// Um golpe ou uma skill começa. Devolve quanto multiplica o dano, a postura e os efeitos dele,
+    /// e se consumiu um golpe preparado do Assassino.
+    pub(crate) fn rule_start(&mut self, _strike: Strike, skill: Option<SkillId>) -> (f32, bool) {
         match self.class {
-            ClassId::Assassin if std::mem::take(&mut self.rule.opening) > 0 => OPENING_POWER,
+            ClassId::Assassin if std::mem::take(&mut self.rule.opening) > 0 => {
+                (OPENING_POWER, true)
+            }
             ClassId::Mage => {
-                let Some(skill) = skill else { return 1.0 };
+                let Some(skill) = skill else { return (1.0, false) };
                 let resonates = self.resonates(skill);
                 self.rule.last_skill = Some((skill, ticks(RESONANCE_S)));
-                if resonates { RESONANCE_POWER } else { 1.0 }
+                let power = if self.deed(Deed::ArcaneEcho) {
+                    ARCANE_ECHO_POWER
+                } else {
+                    RESONANCE_POWER
+                };
+                (if resonates { power } else { 1.0 }, false)
             }
-            _ => 1.0,
+            _ => (1.0, false),
         }
     }
 
     /// Antes de o golpe tirar vida: pode mudar a força dele por causa do alvo.
     pub(crate) fn rule_aim(&self, blow: &mut Blow, hit: Landing) {
-        blow.damage.class_mult *= self.hawk_eye(hit.distance);
+        blow.damage.class_mult *= hawk_eye_with(self.class, hit.distance, blow.deed(Deed::FarEye));
         // Olhado antes do golpe, que pode tirar o inimigo do aviso.
         blow.exposed = hit.enemy.dir.dot(self.pos - hit.enemy.pos) < 0.0
             || matches!(hit.enemy.state, EnemyState::Windup { .. });
+        self.deeds_b_aim(blow, hit);
     }
 
     /// O golpe acertou.
-    pub(crate) fn rule_landed(&mut self, blow: &Blow, _hit: Landing) {
+    pub(crate) fn rule_landed(&mut self, blow: &Blow, hit: Landing, amount: i32) {
         match self.class {
             // Só o golpe preparado sai multiplicado no Assassino, e ele não prepara outro.
-            ClassId::Assassin if blow.boost <= 1.0 => {
+            ClassId::Assassin if !blow.prepared => {
                 if blow.exposed || self.rule.after_dodge > 0 {
                     self.rule.opening = ticks(OPENING_S);
                 }
@@ -168,6 +176,7 @@ impl Player {
             ClassId::Monk => self.gather_ki(blow),
             _ => {}
         }
+        self.deeds_b_landed(blow, hit, amount);
     }
 
     fn gather_ki(&mut self, blow: &Blow) {
@@ -203,6 +212,15 @@ impl Player {
 
     /// O jogador levou um golpe.
     pub(crate) fn rule_hurt(&mut self) {
-        self.rule.ki = self.rule.ki.saturating_sub(KI_LOST);
+        let lost = if self.deed(Deed::Center) { CENTER_KI_LOST } else { KI_LOST };
+        self.rule.ki = self.rule.ki.saturating_sub(lost);
     }
+}
+
+fn hawk_eye_with(class: ClassId, distance: f32, far_eye: bool) -> f32 {
+    if class != ClassId::Archer {
+        return 1.0;
+    }
+    let far = ((distance - HAWK_FROM) / (HAWK_TO - HAWK_FROM)).clamp(0.0, 1.0);
+    1.0 + (if far_eye { FAR_EYE_POWER } else { HAWK_POWER }) * far
 }

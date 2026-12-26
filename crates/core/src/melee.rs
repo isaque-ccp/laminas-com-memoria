@@ -334,7 +334,8 @@ impl World {
         events: &mut Vec<Event>,
     ) -> bool {
         let realm = wave.blow.ail.realm;
-        let blow = wave.blow.sharpened(&self.player).braced(&self.player);
+        let mut blow = wave.blow.sharpened(&self.player).braced(&self.player);
+        blow.ranged = true;
         let enemy = &mut self.enemies[n];
         wave.hit.push(enemy.id);
         let def = self.data.foe(enemy);

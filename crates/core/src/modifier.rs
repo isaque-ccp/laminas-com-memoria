@@ -222,10 +222,10 @@ impl Marks {
 
     /// O sangramento da chance, com a força da Sangria, para um golpe que feriu `dealt`. Um mais
     /// fraco não troca o que já age.
-    pub(crate) fn bleed_by_chance(&mut self, dealt: f32, sword: SwordId, longer: f32) {
+    pub(crate) fn bleed_by_chance(&mut self, dealt: f32, sword: SwordId, longer: f32, factor: f32) {
         let rule = lingers(ModId::Sangria);
-        let amount = (dealt * rule.share).max(1.0) * (1.0 + longer);
-        let pulses = rule.pulses as f32 * (1.0 + longer);
+        let amount = (dealt * rule.share).max(1.0) * (1.0 + longer) * factor;
+        let pulses = rule.pulses as f32 * (1.0 + longer) * factor;
         if let Some(wound) = self.wounds.iter_mut().find(|w| w.chance) {
             // A sobra do fim, menor que um pulso, não vale como se fosse inteira.
             if wound.left / wound.pulses.max(1.0) <= amount / pulses {
