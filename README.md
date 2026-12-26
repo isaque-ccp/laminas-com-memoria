@@ -1,6 +1,6 @@
 # 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível e coleciona 22 armas, em sete raridades e com status sorteados. Cada uma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills e modificadores montam a sua build, desde a criação do personagem.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível, monta o caminho em uma árvore de 188 casas com 12 pilares e 14 ascendências, e coleciona 22 armas em sete raridades com 30 status sorteados e criação por orbes. Cada arma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills, modificadores, orbes, árvore e ascendência montam a sua build.
 
 ## Abrir
 
@@ -14,15 +14,15 @@ cargo run --release
 
 Você escolhe uma ao começar. Toda classe usa toda arma e pode aprender toda skill; o que muda é a regra dela, a vida e as duas skills com que nasce.
 
-| Classe | Vida | A regra, com qualquer arma | O ferreiro oferece |
-|---|---:|---|---|
-| Ronin | 100 | Cada acerto seguido dá 4% de dano, até 40%. Levar um golpe ou descansar zera | Vento Raso, Quebra-Muro, Agulha |
-| Cavaleiro | 125 | Cada defesa certa guarda um impacto, até 3. O pesado gasta todos: 35% de dano a mais cada | Vento Raso, Quebra-Muro, Agulha |
-| Berserker | 110 | Quanto menos vida, mais dano, até 60% a mais | Vento Raso, Quebra-Muro, Agulha |
-| Assassino | 90 | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
-| Arqueiro | 95 | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
-| Mago | 85 | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
-| Monge | 105 | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
+| Classe | Vida | Portão na árvore | A regra, com qualquer arma | O ferreiro oferece |
+|---|---:|---|---|---|
+| Ronin | 100 | Crítico | Cada acerto seguido dá 4% de dano, até 40%. Levar um golpe ou descansar zera | Vento Raso, Quebra-Muro, Agulha |
+| Cavaleiro | 125 | Defesa | Cada defesa certa guarda um impacto, até 3. O pesado gasta todos: 35% de dano a mais cada | Vento Raso, Quebra-Muro, Agulha |
+| Berserker | 110 | Postura | Quanto menos vida, mais dano, até 60% a mais | Vento Raso, Quebra-Muro, Agulha |
+| Assassino | 90 | Esquiva | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
+| Arqueiro | 95 | Sangue | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
+| Mago | 85 | Fogo | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
+| Monge | 105 | Magia | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
 
 A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos dois baús da Floresta. O estado da regra aparece ao lado do nível, na tela do jogo.
 
@@ -151,7 +151,48 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
-- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. Tab passa para o equipamento.
+- No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. **Tab** percorre as cinco abas: **Inventário → Equipamento → Skills → Árvore → Status**.
+
+## Árvore de passivas e ascendências
+
+Aperte **Tab quatro vezes** para abrir a **aba Árvore** (o aviso de pontos no canto aponta para ela). A roda tem **188 casas** no lugar dos antigos atributos de Força, Vigor e Fôlego: oito portões de estilo (um para cada classe, mais o Portão do Veneno), um anel ligando todos, três trilhas por estilo, fronteiras entre estilos e **12 pilares**.
+
+- Você ganha **1 ponto por nível** (até 39 no nível 40) e **1 ponto na primeira prece em cada um dos três santuários** (até 42 pontos no total).
+- **Controles na Árvore:** setas ou WASD vão à casa vizinha naquela direção; **E** ou **Enter** pega a casa (e o caminho mais curto até ela, se houver pontos) ou devolve uma ponta já pega; **V** alterna o zoom entre perto e a roda inteira; **F** realça um dos 30 status na roda; **M** abre a tela da ascendência; **X** devolve tudo (com confirmação).
+- Devolver casas é **grátis até o nível 10** e custa **5 fragmentos por casa** do nível 11 em diante. Mudar a árvore ou a ascendência salva na hora e nunca cura nem enche escudo ou mana.
+
+### Os doze pilares
+
+Cada pilar dá uma regra forte em troca de um preço real. Todo golpe usa os pilares e notáveis do momento em que começou.
+
+| Pilar | O que dá | O que cobra |
+|---|---|---|
+| Tudo ou Nada | +60% de dano do crítico | Golpe sem crítico causa 20% a menos |
+| Passo de Vento | Esquivar custa metade | Segurar a defesa não bloqueia nem apara |
+| Praga | Limite de doses de veneno dobra (até 10) | Golpe direto causa 25% a menos |
+| Coração em Chamas | Queimadura 40% mais forte e espalha ao morrer (40 px) | Não envenena nem sangra ninguém |
+| Magia de Sangue | Skills 25% mais fortes | Mana zera; skills custam vida (ou escudo com Corpo Etéreo) |
+| Muralha | +15% de redução de dano e limite sobe para 65% | Anda 10% mais devagar e esquiva custa 50% a mais |
+| Golpe Certo | +20% de dano em vida e em postura | Nunca dá crítico (vence qualquer fonte de crítico) |
+| Pacto Rubro | Vida por acerto e o limite dela dobram (até 8%/s) | Frasco de vida cura metade |
+| Lâmina Fantasma | Esquiva perfeita garante crítico no próximo golpe | 20% a menos de vida máxima |
+| Febre | Pulsos 50% mais fortes em quem queima e está envenenado | Golpe direto causa 15% a menos |
+| Mente sobre Carne | 30% do dano que chegaria à vida sai da mana | Recuperação de mana cai à metade |
+| Dor é Força | Até 40% a mais de dano conforme a vida que falta | Cura recebida 30% menor |
+
+### Ascendências
+
+Cada chefe vencido (Bragar, Akane e Murasaki) dá **2 pontos de ascendência** (até 6). A escolha entre as duas ascendências da classe abre automaticamente depois do bônus do chefe, pode ser adiada com **Esc** e reaberta por **M** na aba Árvore. Cada ascendência tem quatro ramos (uma casa pequena e uma notável; com 6 pontos você completa até três). Trocar de ascendência devolve os pontos por **100 fragmentos** (**X** na tela de ascendência).
+
+| Classe | Ascendência | Notáveis |
+|---|---|---|
+| Ronin | Duelista / Andarilho | Lâmina sem Fim, Primeiro Corte, Resposta, Calma / Troca Viva, Duas Memórias, Corte de Passagem, Passo Firme |
+| Cavaleiro | Baluarte / Paladino | Porta Fechada, Peso Guardado, Espinhos de Aço, Pedra Viva / Luz que Volta, Vigília, Juízo, Manto |
+| Berserker | Sanguinário / Colosso | Fúria Rubra, Banquete, Ferida Aberta, Hoje Não / Terremoto, Quebra-Ossos, Inabalável, Gigante |
+| Assassino | Peçonhento / Sombra | Dose Dupla, Lâmina Suja, Contágio, Mão Fria / Golpe de Misericórdia, Sem Rastro, Passo Vazio, Fim da Linha |
+| Arqueiro | Atirador / Caçador | Olho Distante, Alvo Parado, Ponta Dura, Fôlego de Caça / Presa Marcada, Rastro, Ferida Velha, Recolher |
+| Mago | Piromante / Arcanista | Combustão, Fogo Vivo, Brasa Fértil, Pele de Cinza / Eco Arcano, Fonte, Quarta Palavra, Véu Arcano |
+| Monge | Mestre do Ki / Punho de Ferro | Ki Aceso, Centro, Vento que Junta, Sopro / Corpo Fechado, Punho Cheio, Onda, Osso e Vontade |
 
 ## Músicas
 
@@ -193,11 +234,11 @@ Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em to
 |---|---|---:|---:|---:|---:|
 | Comum | Branco | Base | 1 | I | 1 |
 | Incomum | Verde | +3% | 2 | II | 3 |
-| Rara | Azul | +6% | 2 | III | 10 |
-| Épica | Roxo | +10% | 3 | III | 30 |
-| Lendária | Laranja | +15% | 3 | IV | 100 |
-| Mítica | Vermelho | +20% | 4 e um efeito | V | 350 |
-| Celestial | Dourado | +25% | 4 e um efeito, com pelo menos um V | V | 1.000 |
+| Rara | Azul | +6% | 3 | III | 10 |
+| Épica | Roxo | +10% | 4 | III | 30 |
+| Lendária | Laranja | +15% | 5 | IV | 100 |
+| Mítica | Vermelho | +20% | 6 e um efeito | V | 350 |
+| Celestial | Dourado | +25% | 6 e um efeito, com pelo menos um V | V | 1.000 |
 
 - Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Fora dos reinos, só caem cópias de armas da vila e das missões já conquistadas.
 - Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
@@ -205,19 +246,14 @@ Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em to
 - O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças do reino, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
 - O domínio e a skill são da arma, e não da cópia: reciclar uma cópia não os apaga.
 
-### Status das espadas
+### Os 30 status e a aba Status
 
-Cada espada que cai é única: os status são sorteados na hora, e duas iguais podem sair bem diferentes. Só valem os da espada que está na mão.
+Cada peça sorteia status divididos entre **Força** (quanto ela dá) e **Jeito** (como você joga), sem repetir na mesma peça. Em armas, os valores de status valem o dobro e só contam com a arma na mão (exceto com *Duas Memórias*, do Andarilho). Da rara para cima, metade das peças nasce com um espaço vazio para um orbe preencher, e cada reino puxa três vezes mais os seus próprios status.
 
-| Status | O que faz | I | II | III | IV | V |
-|---|---|---|---|---|---|---|
-| Fio | Mais dano | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% |
-| Precisão | Chance de crítico, que dobra o dano | 1% | 2% | 3–4% | 5–6% | 7–9% |
-| Peso | Mais dano na postura | 4–6% | 7–10% | 11–15% | 16–21% | 22–28% |
-| Ritmo | O fôlego volta mais rápido | 3–5% | 6–9% | 10–14% | 15–20% | 21–28% |
-| Guarda | Menos dano recebido | 1% | 2% | 3–4% | 5–6% | 7–8% |
-| Sede | Vida por inimigo derrotado | 1 | 2 | 3 | 4–5 | 6–7 |
-| Leveza | A esquiva gasta menos fôlego | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% |
+- **Força (11):** Dano, Dano de fogo, Dano de veneno, Dano de sangue, Dano de skill, Dano na postura, Vida máxima, Escudo máximo (só em peças etéreas), Mana máxima, Fôlego máximo, Menos dano recebido.
+- **Jeito (19):** Chance de crítico, Dano do crítico, Velocidade de ataque, Chance de queimar, Chance de envenenar, Chance de sangrar, Duração dos efeitos, Área das skills, Mana por acerto, Vida por acerto, Vida por inimigo derrotado, Cura recebida, Resistência a fogo, Resistência a sangue, Resistência a veneno, Volta do fôlego, Esquiva mais barata, Velocidade de andar, Sorte.
+- **Limites somados:** Menos dano recebido 50% (65% com Muralha), resistências 75% cada, chance de crítico 60%, velocidade de ataque 50%, vida por acerto 4%/s (8%/s com Pacto Rubro), esquiva mais barata 60%, área 60%, velocidade de andar 25%.
+- **Aba Status** (Tab cinco vezes): mostra os 30 status em cinco grupos, o que passou do limite em cinza e de onde vem cada parcela (peças, pares de reino, bônus de chefe, Árvore e ascendência). A aba Status é só de consulta; pontos são gastos na aba Árvore.
 
 Míticas e celestiais trazem também um destes efeitos:
 
@@ -245,6 +281,7 @@ Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jog
 - **Reciclar sobras** leva só peças comuns, incomuns e raras. As que estão em uso, as protegidas e a última cópia de cada arma ou tipo de amuleto sempre ficam. Épicas ou melhores, só à mão, na mochila.
 - **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A peça mantém os status e ganha o que faltar: um status novo, o efeito ao virar mítica (só espada, anel e amuleto) e um tier V ao virar celestial.
 - **Criar cópia** custa 5 fragmentos e dá uma comum, com status sorteado, de uma arma já descoberta.
+- **Criar com orbes:** na Forja, escolha **Criar** para alterar os status de qualquer peça usando orbes que caem dos inimigos e baús (ou comprados por fragmentos na própria tela). **Acaso** (10) sorteia todos os status de novo; **Acréscimo** (25) preenche um espaço vazio; **Medida** (30) re-sorteia os valores mantendo status e tier; **Vazio** (40) remove um status ao acaso; **Éter** (50) torna uma armadura etérea ou desfaz; **Têmpera** (60) sobe o tier de um status ao acaso; **Selo de Cera** (80) trava um status escolhido contra o próximo orbe; **Alma** (150) troca o efeito de uma mítica/celestial; **Essências** (60, uma por reino) garantem um status do reino no maior tier do grau; e **Orbe Maldito** (só cai) faz uma última transformação irreversível (pode até levar um status ao tier VI ou somar um segundo efeito). Todo uso de orbe salva na hora.
 - **Mochila** (Tab): F (X no controle) filtra por armas, armadura, anéis e amuletos ou recicláveis. E em uma peça abre as ações: pôr em uma das mãos ou vestir, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
@@ -332,23 +369,9 @@ Cada peça tem um poder fixo, que cresce com o grau:
 | Bota | Esquiva mais barata | 1% | 2% | 2% | 3% | 4% | 5% | 6% |
 | Anel | Chance de crítico | 1% | 1% | 1% | 2% | 2% | 3% | 3% |
 
-O amuleto tem o poder do seu tipo, na tabela mais abaixo. O número de status e o tier máximo são os da tabela das raridades, mas os valores são menores que os das espadas, porque são seis peças:
+O amuleto tem o poder do seu tipo, na tabela mais abaixo. O número de status, os espaços de Força e Jeito e o tier máximo seguem a seção dos 30 status acima; nas armas, os valores valem o dobro.
 
-| Status | I | II | III | IV | V | Onde sai |
-|---|---|---|---|---|---|---|
-| Fio | 1% | 1% | 2% | 2% | 3% | Luva, anel |
-| Precisão | 1% | 1% | 1% | 2% | 2% | Anel, amuleto |
-| Peso | 1–2% | 2–3% | 4% | 5–6% | 7–8% | Luva, anel |
-| Ritmo | 1% | 2% | 3% | 4–5% | 6–7% | Luva, cinto, bota |
-| Guarda | 1% | 1% | 2% | 2% | 3% | Capacete, cinto, amuleto |
-| Sede | 1 | 2 | 3 | 4 | 5 | Capacete, luva, anel |
-| Leveza | 1% | 1% | 2% | 3% | 4% | Bota, amuleto |
-| Vida | 2–3 | 4–5 | 6–7 | 8–10 | 11–14 | Capacete, cinto, bota, amuleto |
-| Fôlego | 2 | 3–4 | 5–6 | 7–8 | 9–11 | Luva, cinto, bota, amuleto |
-| Cura | 2–3% | 4–5% | 6–8% | 9–11% | 12–15% | Capacete, cinto, amuleto |
-| Sorte | 3–4% | 5–6% | 7–9% | 10–12% | 13–16% | Capacete, bota, anel, amuleto |
-
-Somando tudo, o dano recebido cai no máximo 50%, e o custo da esquiva, 60%.
+Somando tudo, o dano recebido cai no máximo 50% (65% com Muralha), e o custo da esquiva, 60%.
 
 Anéis e amuletos míticos e celestiais trazem um efeito:
 
@@ -419,11 +442,11 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
 
-O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 6 e abre também a 5, guardando ao lado uma cópia do arquivo antigo. Versões anteriores não abrem. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia e deixa começar outro.
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 8 e abre somente a versão 8. Versões anteriores não abrem; se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (a força das armas do viajante em cada reino), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron` e `loot.ron` (amuletos, armaduras, anéis, chances, status e efeitos) e `skills.ron` (nomes, textos e força das skills).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (a força das armas do viajante em cada reino), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
@@ -452,4 +475,4 @@ cargo run -p arte
 cargo run --release -- --captura capturas --roteiro roteiros/telas.txt
 ```
 
-`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, `roteiros/classes.txt`, pelas quatro classes novas, e `roteiros/recursos.txt`, pela mana, pelos frascos e pelo escudo.
+`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, `roteiros/classes.txt`, pelas quatro classes novas, `roteiros/recursos.txt`, pela mana, pelos frascos e pelo escudo, `roteiros/status.txt` e `roteiros/orbes.txt`, pela aba Status e pela criação com orbes, e `roteiros/arvore.txt`, pela árvore de passivas e pelas ascendências.
