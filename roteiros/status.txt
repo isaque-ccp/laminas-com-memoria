@@ -127,7 +127,6 @@ menu confirma
 status
 2
 foto status-01-nivel-1
-menu baixo
 foto status-02-dano-nivel-1
 menu volta
 classe ronin
@@ -141,7 +140,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-10-ronin
 menu baixo
 menu baixo
@@ -164,7 +162,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-11-cavaleiro
 menu volta
 classe berserker
@@ -178,7 +175,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-12-berserker
 menu volta
 classe assassino
@@ -192,7 +188,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-13-assassino
 menu volta
 classe arqueiro
@@ -206,7 +201,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-14-arqueiro
 menu volta
 classe mago
@@ -220,7 +214,6 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-15-mago
 menu volta
 classe monge
@@ -234,10 +227,10 @@ nivel 30
 60
 status
 2
-menu baixo
 foto status-16-monge
 menu volta
-# Pelo Tab: mochila, equipamento, skills e status.
+# Pelo Tab: mochila, equipamento, skills, árvore e status.
+menu inventario
 menu inventario
 menu inventario
 menu inventario
@@ -264,7 +257,6 @@ menu volta
 menu volta
 status
 2
-menu proxima
 menu proxima
 menu proxima
 menu proxima

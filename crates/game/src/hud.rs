@@ -383,8 +383,11 @@ fn vitals(session: &Session, font: &Font, sprites: &Sprites) {
     }
     match player.points {
         0 => {}
-        1 => write("1 ponto: Tab, Status", GOLD),
-        n => write(&format!("{n} pontos: Tab, Status"), GOLD),
+        1 => write("1 ponto: Tab, Árvore", GOLD),
+        n => write(&format!("{n} pontos: Tab, Árvore"), GOLD),
+    }
+    if player.ascent.is_none() && player.ascent_points > 0 {
+        write("Ascendência: Tab", ORANGE);
     }
     if player.class == ClassId::Knight {
         for i in 0..3 {

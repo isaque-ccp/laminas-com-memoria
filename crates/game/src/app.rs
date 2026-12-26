@@ -64,6 +64,10 @@ pub struct App {
     pub outfit: crate::outfit::Outfit,
     /// A aba de skills e as telas de escolha.
     pub book: crate::skillbook::Skillbook,
+    /// A aba da árvore de passivas.
+    pub tree: crate::treebook::Treebook,
+    /// A tela de escolha e painel de ascendência.
+    pub ascent: crate::ascents::AscentBook,
     /// O que está marcado no baú de chefe aberto.
     pub chest: crate::chest::Choice,
     /// A tela de criar, da Forja.
@@ -111,6 +115,8 @@ impl App {
             backpack:Default::default(),
             outfit: Default::default(),
             book: Default::default(),
+            tree: Default::default(),
+            ascent: Default::default(),
             chest: Default::default(),
             craft: Default::default(),
             work_item: 0,
@@ -285,6 +291,19 @@ impl App {
         if matches!(screen, Screen::Chest(..)) {
             self.chest = Default::default();
         }
+        if screen == Screen::Tree
+            && let Some(session) = &self.session
+        {
+            self.tree.enter(&session.world);
+        }
+        if screen == Screen::Ascent {
+            let back = if self.screen == Screen::Tree {
+                Screen::Tree
+            } else {
+                Screen::Playing
+            };
+            self.ascent.open(back);
+        }
         self.book.enter(&screen, self.clock);
         // Segurar E em uma peça não atravessa um menu: o toque precisa começar no mundo.
         if !screen.runs_world() && let Some(session) = &mut self.session {
@@ -297,6 +316,11 @@ impl App {
     /// Avança um passo. O mundo só anda na tela de jogo.
     pub fn tick(&mut self, latch: &mut Latch) {
         self.clock += 1;
+        if self.screen == Screen::Tree
+            && let Some(session) = &self.session
+        {
+            self.tree.follow(&session.world);
+        }
         if let Screen::Chest(t, start) = &self.screen {
             let age = self.clock.wrapping_sub(*start);
             if let Some(s) = &mut self.session {
@@ -364,6 +388,13 @@ impl App {
         if let Screen::Chest(_, start) = self.screen
             && self.clock.wrapping_sub(start) < 45
         {
+            return;
+        }
+        if self.screen == Screen::Tree && self.in_tree(action) {
+            return;
+        }
+        if self.screen == Screen::Ascent {
+            self.in_ascent(action);
             return;
         }
         // Passar a página não mexe em mais nada; qualquer outro comando volta à primeira.
@@ -434,6 +465,53 @@ impl App {
             MenuAction::Left if cards => self.cursor = (self.cursor + rows - 1) % rows,
             MenuAction::Right if cards => self.cursor = (self.cursor + 1) % rows,
             _ => self.choose(action),
+        }
+    }
+
+    /// Os comandos da aba Árvore. Devolve `false` para os que trocam de tela.
+    fn in_tree(&mut self, action: MenuAction) -> bool {
+        use crate::treebook::Reply;
+        let reply = {
+            let Some(session) = &mut self.session else {
+                return false;
+            };
+            self.tree.act(&mut session.world, action)
+        };
+        match reply {
+            Reply::Pass => return false,
+            Reply::Moved => {}
+            Reply::Refused => self.sounds.push(Sfx::Hit),
+            Reply::Saved(sfx) => {
+                self.sounds.push(sfx);
+                self.save();
+            }
+            Reply::OpenAscent => {
+                self.go(Screen::Ascent);
+            }
+        }
+        true
+    }
+
+    /// Os comandos da escolha e painel de ascendência.
+    fn in_ascent(&mut self, action: MenuAction) {
+        use crate::ascents::Reply;
+        let reply = {
+            let Some(session) = &mut self.session else {
+                return;
+            };
+            self.ascent.act(&mut session.world, action)
+        };
+        match reply {
+            Reply::Stay => {}
+            Reply::Refused => self.sounds.push(Sfx::Hit),
+            Reply::Saved(sfx) => {
+                self.sounds.push(sfx);
+                self.save();
+            }
+            Reply::Close => {
+                let back = self.ascent.return_to.clone();
+                self.go(back);
+            }
         }
     }
 
@@ -590,13 +668,21 @@ impl App {
             }
             (Screen::Boon(boss), MenuAction::Confirm) => {
                 let boon = Boon::offered(*boss)[self.cursor];
+                let mut pick_ascent = false;
                 if let Some(session) = &mut self.session
                     && session.world.choose_boon(boon)
                 {
                     let text = self.texts.boon(boon);
                     session.toast(format!("{}: {}", text.name, text.effect));
                     self.sounds.push(Sfx::LevelUp);
+                    pick_ascent = session.offer().is_none()
+                        && session.world.player.ascent.is_none()
+                        && session.world.player.ascent_points > 0;
                     self.save();
+                }
+                if pick_ascent {
+                    self.go(Screen::Ascent);
+                    return;
                 }
             }
             (Screen::Door(_), MenuAction::Confirm) if self.cursor == 1 => {
@@ -1826,6 +1912,10 @@ mod tests {
             }
             again.act(MenuAction::Confirm);
         }
+        // Logo depois dos bônus de chefe, oferece a escolha de ascendência (que pode ser adiada).
+        assert_eq!(again.screen, Screen::Ascent);
+        again.act(MenuAction::Back);
+        assert_eq!(again.screen, Screen::Playing);
         // Depois dos presentes, um modificador por chefe.
         for _ in 0..2 {
             again.tick(&mut Latch::default());
@@ -1886,8 +1976,8 @@ mod tests {
             app.act(MenuAction::Down);
         }
         assert_eq!(app.cursor, at);
-        // O ponto não se gasta em nenhuma destas abas.
-        for _ in 0..3 {
+        // O ponto não se gasta na aba Status (depois de Equipamento, Skills e Árvore).
+        for _ in 0..4 {
             app.act(MenuAction::Inventory);
         }
         assert_eq!(app.screen, Screen::Status);

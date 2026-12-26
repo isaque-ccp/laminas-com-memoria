@@ -49,7 +49,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     let at = app.cursor.min(ClassId::ALL.len() - 1);
     let class = ClassId::ALL[at];
     faces(app, sprites, at);
-    big_portrait(app, sprites, class);
+    big_portrait(app, font, sprites, class);
     sheet(app, font, sprites, class);
     hint(font, HINT);
 }
@@ -107,7 +107,7 @@ fn faces(app: &App, sprites: &Sprites, chosen: usize) {
     );
 }
 
-fn big_portrait(app: &App, sprites: &Sprites, class: ClassId) {
+fn big_portrait(app: &App, font: &Font, sprites: &Sprites, class: ClassId) {
     draw_rectangle(
         BIG.x + 2.0,
         BIG.y + 3.0,
@@ -128,6 +128,12 @@ fn big_portrait(app: &App, sprites: &Sprites, class: ClassId) {
     // O símbolo da classe no canto, sobre uma placa.
     draw_rectangle(BIG.x, BIG.y, 13.0, 13.0, Color { a: 0.8, ..DARK });
     emblem::draw(class, BIG.x + 3.0, BIG.y + 3.0, rim);
+    // Onde a classe começa na árvore de passivas.
+    let gate = app.data.tree.node(app.data.tree.gate_of(class));
+    let start_col = crate::treebook::style_color(gate.style);
+    let tag = format!("Árvore: {}", crate::treebook::style_name(gate.style));
+    draw_rectangle(BIG.x, BIG.bottom() - 13.0, BIG.w, 12.0, Color { a: 0.82, ..DARK });
+    font.centered(&tag, BIG.x + BIG.w * 0.5, BIG.bottom() - 14.0, start_col);
     // Um brilho que respira na borda de baixo.
     let glow = 0.5 + (app.clock as f32 / 30.0).sin() * 0.3;
     draw_rectangle(
@@ -218,6 +224,9 @@ mod tests {
         assert!(FACE_AT.0 + 6.0 * FACE_STEP + FACE.0 <= VIEW_W - FACE_AT.0 + 2.0);
         for class in ClassId::ALL {
             let def = data.class(class);
+            let gate = data.tree.node(data.tree.gate_of(class));
+            let tag = format!("Árvore: {}", crate::treebook::style_name(gate.style));
+            assert!(font.width(&tag) <= BIG.w as u32 - 4, "{tag}");
             assert!(font.width(&def.name) * 3 / 2 <= TEXT_W, "{}", def.name);
             let text = texts.class(class);
             assert!(12 + font.width(&text.rule) <= TEXT_W, "{}", text.rule);

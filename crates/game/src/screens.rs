@@ -53,7 +53,11 @@ pub enum Screen {
     Outfit,
     /// A aba de skills, depois do equipamento.
     Skills,
-    /// A aba dos status, onde se gastam os pontos.
+    /// A aba da árvore de passivas, entre Skills e Status.
+    Tree,
+    /// A escolha e o painel de ascendência, abertos pela árvore ou após o primeiro chefe.
+    Ascent,
+    /// A aba dos status, só para ver.
     Status,
     /// As escolhas em tela cheia: na criação, ou quando o personagem deve uma.
     FirstSkill,
@@ -170,6 +174,7 @@ impl Screen {
             Screen::Inventory => INVENTORY_ROWS,
             Screen::Outfit => crate::outfit::SPOTS.len(),
             Screen::Skills => 3,
+            Screen::Tree | Screen::Ascent => 1,
             Screen::Status => crate::statbook::ROWS,
             // As telas de escolha contam as próprias opções, em `skillbook.rs`.
             Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => 1,
@@ -213,7 +218,9 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Inventory, Inventory) => Screen::Outfit,
         (Screen::Outfit, Map) => Screen::Workshop,
         (Screen::Outfit, Inventory) => Screen::Skills,
-        (Screen::Skills, Inventory) => Screen::Status,
+        (Screen::Skills, Inventory) => Screen::Tree,
+        (Screen::Tree, Inventory) => Screen::Status,
+        (Screen::Ascent, Back | Pause) => Screen::Tree,
         (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
         (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
         (Screen::Craft, Pause | Inventory) => Screen::Playing,
@@ -228,6 +235,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         | (Screen::Map, Back | Map | Pause | Confirm)
         | (Screen::Outfit, Back | Pause)
         | (Screen::Skills, Back | Pause)
+        | (Screen::Tree, Back | Pause)
         | (Screen::Status, Back | Inventory | Pause)
         | (Screen::Starter, Confirm | Back)
         | (Screen::Boon(_), Confirm)
@@ -337,7 +345,14 @@ mod tests {
     #[test]
     fn the_same_key_walks_through_both_inventory_pages() {
         let mut screen = Screen::Playing;
-        let pages = [Screen::Backpack, Screen::Outfit, Screen::Skills, Screen::Status, Screen::Playing];
+        let pages = [
+            Screen::Backpack,
+            Screen::Outfit,
+            Screen::Skills,
+            Screen::Tree,
+            Screen::Status,
+            Screen::Playing,
+        ];
         for page in pages {
             screen = next(&screen, MenuAction::Inventory, &at(0, true));
             assert_eq!(screen, page);

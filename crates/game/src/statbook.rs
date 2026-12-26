@@ -997,6 +997,7 @@ mod tests {
             Screen::Backpack,
             Screen::Outfit,
             Screen::Skills,
+            Screen::Tree,
             Screen::Status,
             Screen::Playing,
         ];
@@ -1005,7 +1006,7 @@ mod tests {
             assert_eq!(app.screen, page);
         }
         for leave in [MenuAction::Back, MenuAction::Pause] {
-            for _ in 0..4 {
+            for _ in 0..5 {
                 app.act(MenuAction::Inventory);
             }
             assert_eq!(app.screen, Screen::Status);
@@ -1019,7 +1020,7 @@ mod tests {
         use MenuAction::*;
         let (_dir, mut app) = started("pontos");
         app.session.as_mut().unwrap().world.player.points = 4;
-        for _ in 0..4 {
+        for _ in 0..5 {
             app.act(Inventory);
         }
         assert_eq!((&app.screen, app.cursor), (&Screen::Status, 0));
@@ -1036,7 +1037,7 @@ mod tests {
     fn the_arrows_reach_every_row_and_the_shoulders_jump_the_groups() {
         use MenuAction::*;
         let (_dir, mut app) = started("setas");
-        for _ in 0..4 {
+        for _ in 0..5 {
             app.act(Inventory);
         }
         let mut seen = vec![false; ROWS];
@@ -1060,7 +1061,7 @@ mod tests {
     #[test]
     fn the_key_that_turns_the_page_keeps_the_cursor() {
         let (_dir, mut app) = started("pagina");
-        for _ in 0..4 {
+        for _ in 0..5 {
             app.act(MenuAction::Inventory);
         }
         app.act(MenuAction::Down);

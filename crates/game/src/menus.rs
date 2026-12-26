@@ -57,6 +57,8 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Skills | Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => {
             crate::skillbook::draw(app, font, sprites)
         }
+        Screen::Tree => crate::treebook::draw(app, font, sprites),
+        Screen::Ascent => crate::ascents::draw(app, font, sprites),
         Screen::Status => crate::statbook::draw(app, font, sprites),
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
         Screen::Craft => crate::craft::draw(app, font, sprites),

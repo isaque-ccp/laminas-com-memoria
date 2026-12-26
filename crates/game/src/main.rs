@@ -1,5 +1,6 @@
 mod app;
 mod art;
+mod ascents;
 mod atlas;
 mod audio;
 mod backpack;
@@ -39,6 +40,7 @@ mod statbook;
 mod wraps;
 mod storage;
 mod texts;
+mod treebook;
 
 use std::path::{Path, PathBuf};
 
@@ -338,6 +340,10 @@ async fn play_script(
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
                     world.flags.murasaki = true;
+                    world.flags.bragar = true;
+                    world.flags.akane = true;
+                    world.player.ascent_points = world.player.ascent_points.max(6);
+                    world.player.workshop.fragments = world.player.workshop.fragments.max(150);
                     world.map.open_all();
                     world.boss = None;
                     world.enemies.retain(|e| e.kind != EnemyKind::Murasaki);
@@ -636,6 +642,17 @@ async fn play_script(
                 app.screen = Screen::Status;
                 (app.cursor, app.page) = (0, 0);
             }
+            Cue::Tree => {
+                app.go(Screen::Tree);
+            }
+            Cue::Ascent => {
+                app.go(Screen::Ascent);
+            }
+            Cue::Points(n) => {
+                if let Some(session) = &mut app.session {
+                    session.world.player.points = n;
+                }
+            }
             Cue::Orb(orb, count, floor) => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
@@ -795,6 +812,11 @@ async fn play_script(
             }
             Cue::Measure(seconds) => measure(app, canvas, audio, music, seconds).await,
             Cue::Photo(name) => {
+                if app.screen == Screen::Tree
+                    && let Some(session) = &app.session
+                {
+                    app.tree.snap(&session.world);
+                }
                 canvas.draw(app);
                 canvas.show();
                 if name == "janela" {

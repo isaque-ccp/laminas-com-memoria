@@ -35,6 +35,12 @@ pub enum Cue {
     PieceAt(usize, Spot),
     /// Abre a aba Status.
     Status,
+    /// Abre a aba Árvore.
+    Tree,
+    /// Abre o painel/escolha de ascendência.
+    Ascent,
+    /// Dá `n` pontos para gastar na árvore.
+    Points(u32),
     /// Põe orbes na bolsa, ou um no chão, ao lado do jogador.
     Orb(OrbKind, u32, bool),
     /// Abre a tela de criar, na peça de agora ou em uma nova deste grau e deste espaço.
@@ -267,6 +273,9 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 }
             })),
             "status" => Some(Cue::Status),
+            "arvore" => Some(Cue::Tree),
+            "ascendencia" => Some(Cue::Ascent),
+            "pontos" => Some(Cue::Points(number(word("quantos pontos")?)?.max(0) as u32)),
             "pior" => Some(Cue::Worst(match words.next() {
                 None => Where::Floor,
                 Some("guardada") => Where::Kept,
@@ -678,5 +687,9 @@ mod class_cues {
         assert_eq!(cues, expected);
         assert!(parse("solta 6 0").is_err() && parse("solta 1 4").is_err());
         assert!(parse("classe bardo").unwrap_err().contains("bardo"));
+        assert_eq!(
+            parse("arvore\nascendencia\npontos 15").unwrap(),
+            vec![Cue::Tree, Cue::Ascent, Cue::Points(15)]
+        );
     }
 }

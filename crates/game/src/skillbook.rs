@@ -1390,6 +1390,7 @@ mod tests {
             Screen::Backpack,
             Screen::Outfit,
             Screen::Skills,
+            Screen::Tree,
             Screen::Status,
             Screen::Playing,
         ] {
