@@ -47,7 +47,7 @@ fn crits(events: &[Event]) -> Vec<bool> {
 fn edge_adds_to_the_fang() {
     let damage = |affix| {
         let mut w = armed_with(SwordId::VentoRaso, affix);
-        w.player.strength = 10_000;
+        w.player.level = 5001;
         w.player.bonus.sheet.add(AffixKind::Edge, 0.2);
         dummy(&mut w, vec2(14.0, 0.0));
         hits(&tap(&mut w, LIGHT, 30))[0] as f32
@@ -171,7 +171,7 @@ fn keen_doubles_about_its_share_of_the_blows() {
     let hit_after = |skip: u32, affix, charged: bool| {
         let mut w = armed_with(SwordId::VentoRaso, affix);
         spend(&mut w, skip);
-        w.player.strength = 10_000;
+        w.player.level = 5001;
         dummy(&mut w, vec2(14.0, 0.0));
         let events = if charged {
             // Soltar no brilho já é crítico.

@@ -248,7 +248,7 @@ fn the_best_gear_stays_under_the_ceiling() {
     let start = || {
         let mut w = real_arena(sword);
         // Com muita força, os arredondamentos somem.
-        w.player.strength = 10_000;
+        w.player.level = 5001;
         w
     };
     // O teto da etapa 1: a espada celestial, os bônus de dano e a Precisão.

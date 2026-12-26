@@ -6,7 +6,6 @@ use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::lands::{Place, Realm};
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
-use laminas_core::progress::Stat;
 use laminas_core::save::{from_text, to_text};
 use laminas_core::world::{Event, World};
 
@@ -281,6 +280,6 @@ fn a_shrine_gives_one_point_and_only_once() {
     let mut back = from_text(&to_text(&w), data(), all_lands()).unwrap();
     assert_eq!(back.player.points, before + 1);
     assert!(use_marker(&mut back, Marker::Shrine(1)).contains(&Event::Prayed(false)));
-    assert!(back.player.spend_point(Stat::Vigor));
+    assert!(back.grow_towards(&[laminas_core::gear::AffixKind::Life]));
     assert!(from_text(&to_text(&back), data(), all_lands()).is_ok());
 }

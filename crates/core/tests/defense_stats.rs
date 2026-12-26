@@ -1114,7 +1114,7 @@ fn changing_a_piece_mid_attack_keeps_the_starting_strength_and_fills_nothing() {
         None,
         &[(Mana, 200), (Life, 100)],
     );
-    w.player.strength = 1000;
+    w.player.level = 501;
     w.player.hp = 50.0;
     w.player.ward = 0.0;
     w.player.mana = 10.0;
@@ -1149,7 +1149,7 @@ fn changing_a_piece_mid_attack_keeps_the_starting_strength_and_fills_nothing() {
         None,
         &[(Edge, 200), (ManaHit, 300), (LifeHit, 20)],
     );
-    w2.player.strength = 1000;
+    w2.player.level = 501;
     dummy(&mut w2, vec2(18.0, 0.0));
     let expected_dealt = hits(&tap(&mut w2, LIGHT, 60))[0];
     assert_eq!(dealt, expected_dealt);

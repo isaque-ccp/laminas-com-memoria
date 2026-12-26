@@ -20,7 +20,8 @@ use laminas_core::world::{Echo, Event, World};
 use AffixKind::*;
 
 /// Força alta, para os arredondamentos não esconderem os fatores.
-const STRENGTH: u32 = 1000;
+/// Um nível alto, para os arredondamentos sumirem: o dano fica 41 vezes o do nível 1.
+const LEVEL: u32 = 501;
 
 /// Guarda uma peça com estes status. Os valores são em décimos: 500 é 50%.
 fn give(w: &mut World, item: Item, stats: &[(AffixKind, u32)]) -> GearId {
@@ -58,7 +59,7 @@ fn world(sword: SwordId, stats: &[(AffixKind, u32)]) -> World {
     let mut w = World::arena(data(), ClassId::Ronin, sword, 1);
     arm(&mut w, sword, stats);
     w.player.facing = Dir8::Right;
-    w.player.strength = STRENGTH;
+    w.player.level = LEVEL;
     w
 }
 
@@ -406,7 +407,7 @@ fn without_chances_the_piece_dice_stay_where_they_were() {
 fn strong_then_weak(sword: SwordId, stats: &[(AffixKind, u32)]) -> (World, Vec<Event>, u32) {
     let mut w = facing_dummy(sword, stats);
     press(&mut w, LIGHT, 45);
-    w.player.strength = 0;
+    w.player.level = 1;
     let burning = w.enemies[0].burning;
     let events = press(&mut w, LIGHT, 20);
     (w, events, burning)

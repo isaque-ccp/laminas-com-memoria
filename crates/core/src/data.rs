@@ -3,6 +3,7 @@ use std::fmt::Debug;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+use crate::ascent::{Ascent, AscentDef};
 use crate::enemy::Enemy;
 use crate::gear::{
     AffixKind, CURSE_REACH, Effect, MAX_AFFIX_VALUE, Side, Slot, Spot, WEAPON_WORTH,
@@ -13,6 +14,7 @@ use crate::modifier::{ModDef, ModId};
 use crate::orb::{OrbDef, OrbKind};
 pub use crate::skill::SkillBook;
 use crate::skill::{SkillDef, SkillId};
+use crate::tree::Tree;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum SwordKind {
@@ -525,6 +527,9 @@ pub struct GameData {
     pub loot: LootDef,
     pub orbs: Vec<OrbDef>,
     pub skills: SkillBook,
+    /// A árvore de passivas.
+    pub tree: Tree,
+    pub ascents: Vec<AscentDef>,
 }
 
 impl GameData {
@@ -576,6 +581,8 @@ impl GameData {
         let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
             e.kind
         })?;
+        let tree = crate::tree::parse(include_str!("../../../data/tree.ron"), &loot)?;
+        let ascents = crate::ascent::parse(include_str!("../../../data/ascents.ron"))?;
         Ok(GameData {
             champions: enemies.iter().map(EnemyDef::crowned).collect(),
             enemies,
@@ -587,11 +594,17 @@ impl GameData {
             loot,
             orbs,
             skills,
+            tree,
+            ascents,
         })
     }
 
     pub fn orb(&self, kind: OrbKind) -> &OrbDef {
         &self.orbs[kind.index()]
+    }
+
+    pub fn ascent(&self, ascent: Ascent) -> &AscentDef {
+        &self.ascents[ascent as usize]
     }
 
     pub fn skill(&self, id: SkillId) -> &SkillDef {

@@ -34,8 +34,8 @@ const TODAY: [(ClassId, f32); 3] = [
     (ClassId::Berserker, 9_285.35),
 ];
 
-const LEVEL: u32 = 14;
-const STRENGTH: u32 = 1000;
+/// Dá o mesmo dano do nível 14 com Força 1000, que saiu do jogo: 1 + 8% × 1033 = 2,04 × 41.
+const LEVEL: u32 = 1034;
 const SECONDS: u32 = 120;
 
 fn table() -> bool {
@@ -47,7 +47,6 @@ fn lab(data: &GameData, class: ClassId, sword: SwordId, build: &[(SkillId, Fit)]
     let mut w = World::arena(data.clone(), class, sword, 1);
     w.player.facing = Dir8::Right;
     w.player.level = LEVEL;
-    w.player.strength = STRENGTH;
     // Depois de Bragar a principal leva dois modificadores.
     w.flags.bragar = true;
     for (slot, &(skill, fit)) in build.iter().enumerate() {

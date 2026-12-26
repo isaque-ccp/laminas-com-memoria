@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::ailment::Feed;
+use crate::ascent::{Ascent, BRANCHES};
 use crate::boon::Boon;
 use crate::branch::Branch;
 use crate::charmed::CharmedState;
@@ -22,6 +23,7 @@ use crate::rules::{Rule, Strike};
 use crate::soul::{FULL_MOON, Gift, Soul, charge_level};
 use crate::skill::SkillId;
 use crate::strike::Outfit;
+use crate::tree::NodeId;
 use crate::ward::Warding;
 use crate::world::Event;
 
@@ -662,9 +664,12 @@ pub struct Player {
     pub xp: u32,
     /// Pontos para gastar.
     pub points: u32,
-    pub strength: u32,
-    pub vigor: u32,
-    pub endurance: u32,
+    /// As casas da árvore pegas com pontos, em ordem de número.
+    pub(crate) tree: Vec<NodeId>,
+    /// A ascendência escolhida, os pontos dela por gastar e quantas casas há em cada ramo.
+    pub ascent: Option<Ascent>,
+    pub ascent_points: u32,
+    pub(crate) branches: [u8; BRANCHES],
     /// Acertos seguidos do Ronin.
     pub streak: u8,
     /// Impactos guardados pelo Cavaleiro.
@@ -743,9 +748,10 @@ impl Player {
             level: 1,
             xp: 0,
             points: 0,
-            strength: 0,
-            vigor: 0,
-            endurance: 0,
+            tree: Vec::new(),
+            ascent: None,
+            ascent_points: 0,
+            branches: [0; BRANCHES],
             streak: 0,
             impacts: 0,
             soul: Soul::default(),

@@ -1280,6 +1280,9 @@ impl World {
         for id in found {
             self.find_sword(id, events);
         }
+        if !bosses.is_empty() {
+            self.settle_ascent();
+        }
         if bosses.contains(&EnemyKind::Bragar) {
             self.set_lock(false);
             events.push(Event::BossDefeated);

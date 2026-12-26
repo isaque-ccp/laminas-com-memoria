@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ascent::{DEPTH, Deed};
 use crate::blades::{boss_index, pick_blade, rarity_of};
 use crate::data::{EnemyKind, GameData};
 use crate::gear::{AffixDef, AffixKind, EffectDef, Family, Gear, GearId, Slot};
@@ -10,6 +11,7 @@ use crate::math::{Rng, Vec2};
 use crate::orb::OrbKind;
 use crate::player::Player;
 use crate::stats::Sheet;
+use crate::tree::Pillar;
 use crate::wardrobe::draw_wear;
 use crate::workshop::{Item, Piece, Salvage, promotion_chance};
 use crate::world::{Event, World};
@@ -164,6 +166,9 @@ pub struct Bonus {
     pub venom: bool,
     /// Os status do que se veste. A arma na mão entra em `Player::stat`.
     pub sheet: Sheet,
+    /// Os pilares e as notáveis que valem. Um golpe em curso leva os do momento em que começou.
+    pillars: u16,
+    deeds: u64,
 }
 
 /// O que duas peças do mesmo reino somam.
@@ -202,6 +207,29 @@ impl Gear {
 }
 
 impl Bonus {
+    pub fn pillar(&self, pillar: Pillar) -> bool {
+        self.pillars & (1 << pillar as u32) != 0
+    }
+
+    pub fn deed(&self, deed: Deed) -> bool {
+        self.deeds & (1 << deed as u32) != 0
+    }
+
+    /// Marca os pilares das casas pegas e as notáveis dos ramos completos.
+    fn awaken(&mut self, player: &Player, data: &GameData) {
+        for &id in player.tree_nodes() {
+            if let Some(pillar) = data.tree.node(id).pillar {
+                self.pillars |= 1 << pillar as u32;
+            }
+        }
+        if let Some(ascent) = player.ascent {
+            let branches = data.ascent(ascent).branches.iter().enumerate();
+            for (_, branch) in branches.filter(|(i, _)| player.branch_depth(*i) == DEPTH) {
+                self.deeds |= 1 << branch.deed as u32;
+            }
+        }
+    }
+
     /// O que a peça dá e não é status.
     pub(crate) fn add_piece(&mut self, gear: &Gear, loot: &LootDef) {
         match gear.item {
@@ -244,6 +272,7 @@ impl Player {
         for boon in &self.boons {
             boon.add_to(&mut bonus);
         }
+        bonus.awaken(self, data);
         self.charms_follow();
         let before = std::mem::replace(&mut self.bonus, bonus);
         self.regrow(self.bonus.hp - before.hp);

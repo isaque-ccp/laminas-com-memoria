@@ -10,7 +10,6 @@ use laminas_core::loot::{CharmKind, Prize, Rarity};
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
 use laminas_core::modifier::ModId;
-use laminas_core::progress::Stat;
 use laminas_core::save::{SaveError, from_text, to_text};
 use laminas_core::skill::{LAMINA_RUBRA_COST, SkillId};
 use laminas_core::venom::Puddle;
@@ -388,15 +387,16 @@ fn levelling_up_fills_life_and_shield() {
 }
 
 #[test]
-fn a_point_of_vigor_fills_only_what_it_adds() {
+fn a_life_house_fills_neither_life_nor_shield() {
     let mut w = gloved(ClassId::Knight);
     w.player.points = 1;
     w.player.hp = 3.0;
     w.player.ward = 0.0;
-    assert!(w.player.spend_point(Stat::Vigor));
-    close(w.player.life_whole(), 108.0);
-    close(w.player.hp, 3.0 + 8.0 * 0.85);
-    close(w.player.ward, 8.0 * 0.15 * 1.10);
+    let (life, shield) = (w.player.life_whole(), w.player.max_ward);
+    assert!(w.grow_towards(&[laminas_core::gear::AffixKind::Life]));
+    close(w.player.life_whole(), life * 1.03);
+    close(w.player.max_ward, shield * 1.03);
+    assert_eq!((w.player.hp, w.player.ward), (3.0, 0.0));
 }
 
 #[test]
@@ -804,11 +804,11 @@ fn the_last_drop_refuses_what_it_cannot_take() {
 }
 
 #[test]
-fn a_point_of_vigor_does_not_raise_the_dead() {
+fn a_life_house_does_not_raise_the_dead() {
     let mut w = gloved(ClassId::Knight);
     w.player.points = 1;
     (w.player.hp, w.player.ward) = (0.0, 0.0);
     w.player.action = laminas_core::player::Action::Dead;
-    assert!(w.player.spend_point(Stat::Vigor));
+    assert!(w.grow_towards(&[laminas_core::gear::AffixKind::Life]));
     assert_eq!((w.player.hp, w.player.ward), (0.0, 0.0));
 }

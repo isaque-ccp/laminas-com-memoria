@@ -349,7 +349,7 @@ fn dummy_kill_time(class: ClassId, skills_only: bool, fixed_slot: Option<usize>)
     let mut w = World::arena(data(), class, sword, 1);
     w.player.facing = Dir8::Right;
     w.player.level = 14;
-    w.player.strength = 7;
+    attack_points(&mut w, 7);
     piece(&mut w, sword, sword.traveler().then_some(Realm::Forge), Rarity::Rare);
     w.player.loadout = Default::default();
     for (slot, skill) in SkillId::of_class(class).into_iter().enumerate() {
@@ -447,7 +447,7 @@ fn skill_hit(skill: SkillId, sword: SwordId, origin: Option<Realm>) -> f32 {
     let mut w = World::arena(data(), Knight, sword, 1);
     w.player.facing = Dir8::Right;
     w.player.level = 20;
-    w.player.strength = 10;
+    attack_points(&mut w, 10);
     piece(&mut w, sword, origin, Rarity::Rare);
     equip_skill(&mut w, skill);
     mana_for(&mut w, 1);

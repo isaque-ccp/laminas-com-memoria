@@ -197,7 +197,6 @@ pub fn damage_of(world: &World, data: &GameData, skill: SkillId) -> Option<i32> 
         base: sword.base,
         mv: data.skill(skill).power * sword.skill_pace(),
         level: p.level,
-        strength: p.strength,
         sword_level: p.memory(sword.id).level,
         class_mult: (1.0 + p.stat(AffixKind::Edge))
             * p.edge(sword.id)

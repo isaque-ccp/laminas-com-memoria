@@ -1,0 +1,372 @@
+// A árvore de passivas. A forma (onde cada casa fica e a que se liga) é do código, em `tree.rs`.
+// Aqui fica o que cada casa dá. Os valores são como se escrevem: 4 é 4%, e 5 de mana é 5 pontos.
+(
+    // A medida da casa pequena de cada status e a frase que a descreve. `{}` é o valor.
+    stats: [
+        (kind: Edge, small: 4, says: "+{} de dano"),
+        (kind: Fire, small: 6, says: "+{} de dano de fogo"),
+        (kind: Venom, small: 6, says: "+{} de dano de veneno"),
+        (kind: Blood, small: 6, says: "+{} de dano de sangue"),
+        (kind: Skill, small: 5, says: "+{} de dano de skill"),
+        (kind: Weight, small: 8, says: "+{} de dano na postura"),
+        (kind: Life, small: 3, says: "+{} de vida máxima"),
+        (kind: Ward, small: 5, says: "+{} de escudo máximo"),
+        (kind: Mana, small: 5, says: "+{} de mana máxima"),
+        (kind: Breath, small: 5, says: "+{} de fôlego máximo"),
+        (kind: Guard, small: 1, says: "+{} de redução de dano"),
+        (kind: Keen, small: 1.5, says: "+{} de chance de crítico"),
+        (kind: Cruel, small: 8, says: "+{} de dano do crítico"),
+        (kind: Haste, small: 2, says: "+{} de velocidade de ataque"),
+        (kind: Burn, small: 4, says: "+{} de chance de queimar"),
+        (kind: Poison, small: 4, says: "+{} de chance de envenenar"),
+        (kind: Bleed, small: 4, says: "+{} de chance de sangrar"),
+        (kind: Linger, small: 8, says: "+{} de duração dos efeitos"),
+        (kind: Area, small: 4, says: "+{} de área das skills"),
+        (kind: ManaHit, small: 6, says: "+{} de mana por acerto"),
+        (kind: LifeHit, small: 0.2, says: "+{} de vida por acerto"),
+        (kind: Thirst, small: 1, says: "+{} de vida por derrotado"),
+        (kind: Mend, small: 5, says: "+{} de cura recebida"),
+        (kind: FireRes, small: 6, says: "+{} de resistência a fogo"),
+        (kind: BloodRes, small: 6, says: "+{} de resistência a sangue"),
+        (kind: VenomRes, small: 6, says: "+{} de resistência a veneno"),
+        (kind: Rhythm, small: 5, says: "+{} de volta do fôlego"),
+        (kind: Light, small: 3, says: "Esquiva {} mais barata"),
+        (kind: Stride, small: 2, says: "+{} de velocidade de andar"),
+        (kind: Luck, small: 5, says: "+{} de sorte"),
+    ],
+    // Os oito estilos, na ordem da roda. `ring` são as duas casas do anel até o portão seguinte: a
+    // primeira é deste estilo e a segunda, do próximo.
+    styles: [
+        // 0: Crítico
+        (
+            name: "Portão do Crítico",
+            text: "Começo do Ronin. Para as outras classes,\né passagem e custa um ponto.",
+            ring: (Keen, Light),
+            left: [
+                Small(Keen), Small(Keen),
+                Notable("Olho Afiado", [(Keen, 3), (Cruel, 8)]),
+                Small(Keen),
+                Notable("Fio da Sorte", [(Keen, 4.5)]),
+            ],
+            middle: [
+                Small(Edge), Small(Cruel),
+                Notable("Golpe Limpo", [(Edge, 4), (Cruel, 16)]),
+                Small(Edge), Small(Cruel),
+                Notable("Carrasco", [(Cruel, 16), (Keen, 1.5)]),
+                Pillar(AllOrNothing),
+            ],
+            right: [
+                Small(Haste), Small(Haste),
+                Notable("Mão Leve", [(Haste, 4), (Edge, 4)]),
+                Small(Haste),
+                Notable("Rajada", [(Haste, 6)]),
+            ],
+        ),
+        // 1: Esquiva
+        (
+            name: "Portão da Esquiva",
+            text: "Começo do Assassino. Para as outras,\né passagem e custa um ponto.",
+            ring: (Breath, Poison),
+            left: [
+                Small(Light), Small(Stride),
+                Notable("Pés de Vento", [(Light, 6), (Stride, 2)]),
+                Small(Light),
+                Notable("Sombra Ligeira", [(Stride, 4), (Light, 3)]),
+            ],
+            middle: [
+                Small(Breath), Small(Rhythm),
+                Notable("Fôlego Longo", [(Breath, 10), (Rhythm, 5)]),
+                Small(Haste), Small(Rhythm),
+                Notable("Dança", [(Haste, 2), (Breath, 5), (Rhythm, 5)]),
+                Pillar(WindStep),
+            ],
+            right: [
+                Small(Luck), Small(Thirst),
+                Notable("Couro Rodado", [(FireRes, 6), (BloodRes, 6), (VenomRes, 6)]),
+                Small(Luck),
+                Notable("Trapaceiro", [(Luck, 10), (Thirst, 1)]),
+            ],
+        ),
+        // 2: Veneno
+        (
+            name: "Portão do Veneno",
+            text: "Nenhuma classe começa aqui, por enquanto.\nÉ passagem e custa um ponto.",
+            ring: (VenomRes, Burn),
+            left: [
+                Small(Poison), Small(Linger),
+                Notable("Presas Úmidas", [(Poison, 8), (Linger, 8)]),
+                Small(Poison),
+                Notable("Veneno Lento", [(Linger, 16), (Poison, 4)]),
+            ],
+            middle: [
+                Small(Venom), Small(Venom),
+                Notable("Alquimia Vil", [(Venom, 18)]),
+                Small(Venom), Small(Venom),
+                Notable("Peçonha Antiga", [(Venom, 12), (Poison, 4)]),
+                Pillar(Plague),
+            ],
+            right: [
+                Small(VenomRes), Small(Life),
+                Notable("Sangue Curtido", [(VenomRes, 12), (Life, 3)]),
+                Small(Life),
+                Notable("Antídoto", [(VenomRes, 12), (Mend, 5)]),
+            ],
+        ),
+        // 3: Fogo
+        (
+            name: "Portão do Fogo",
+            text: "Começo do Mago. Para as outras classes,\né passagem e custa um ponto.",
+            ring: (FireRes, Mana),
+            left: [
+                Small(Burn), Small(Linger),
+                Notable("Faísca Viva", [(Burn, 8), (Linger, 8)]),
+                Small(Burn),
+                Notable("Brasas Longas", [(Linger, 16), (Burn, 4)]),
+            ],
+            middle: [
+                Small(Fire), Small(Skill),
+                Notable("Forja Acesa", [(Fire, 12), (Skill, 5)]),
+                Small(Fire), Small(Skill),
+                Notable("Labareda", [(Fire, 6), (Skill, 5), (Burn, 4)]),
+                Pillar(BurningHeart),
+            ],
+            right: [
+                Small(FireRes), Small(Area),
+                Notable("Pele Curtida", [(FireRes, 12), (Area, 4)]),
+                Small(Area),
+                Notable("Incêndio", [(Area, 8), (Fire, 6)]),
+            ],
+        ),
+        // 4: Magia
+        (
+            name: "Portão da Magia",
+            text: "Começo do Monge. Para as outras classes,\né passagem e custa um ponto.",
+            ring: (Skill, Ward),
+            left: [
+                Small(Mana), Small(ManaHit),
+                Notable("Fonte Funda", [(Mana, 10), (ManaHit, 6)]),
+                Small(Mana),
+                Notable("Colheita Arcana", [(ManaHit, 12), (Mana, 5)]),
+            ],
+            middle: [
+                Small(Skill), Small(Skill),
+                Notable("Erudição", [(Skill, 15)]),
+                Small(Skill), Small(Skill),
+                Notable("Palavra Antiga", [(Skill, 10), (Mana, 5)]),
+                Pillar(BloodMagic),
+            ],
+            right: [
+                Small(Area), Small(Ward),
+                Notable("Círculo Amplo", [(Area, 8), (Skill, 5)]),
+                Small(Ward),
+                Notable("Véu Firme", [(Ward, 10), (Area, 4)]),
+            ],
+        ),
+        // 5: Defesa
+        (
+            name: "Portão da Defesa",
+            text: "Começo do Cavaleiro. Para as outras,\né passagem e custa um ponto.",
+            ring: (Life, Weight),
+            left: [
+                Small(Ward), Small(Mend),
+                Notable("Manto Sereno", [(Ward, 10), (Mend, 5)]),
+                Small(Ward),
+                Notable("Bálsamo", [(Mend, 10), (Ward, 5)]),
+            ],
+            middle: [
+                Small(Life), Small(Guard),
+                Notable("Constituição", [(Life, 9)]),
+                Small(Life), Small(Guard),
+                Notable("Casco de Ferro", [(Guard, 2), (Life, 3)]),
+                Pillar(Rampart),
+            ],
+            right: [
+                Small(FireRes), Small(Breath),
+                Notable("Couraça", [(FireRes, 6), (BloodRes, 6), (VenomRes, 6)]),
+                Small(BloodRes),
+                Notable("Sentinela", [(Breath, 10), (VenomRes, 6)]),
+            ],
+        ),
+        // 6: Postura
+        (
+            name: "Portão da Postura",
+            text: "Começo do Berserker. Para as outras,\né passagem e custa um ponto.",
+            ring: (Edge, Bleed),
+            left: [
+                Small(Weight), Small(Weight),
+                Notable("Marreta", [(Weight, 24)]),
+                Small(Weight),
+                Notable("Quebra-Guarda", [(Weight, 16), (Edge, 4)]),
+            ],
+            middle: [
+                Small(Edge), Small(Weight),
+                Notable("Braço Pesado", [(Edge, 8), (Weight, 8)]),
+                Small(Edge), Small(Weight),
+                Notable("Demolidor", [(Weight, 16), (Edge, 4)]),
+                Pillar(SureBlow),
+            ],
+            right: [
+                Small(Life), Small(Haste),
+                Notable("Porte de Guerra", [(Life, 6), (Haste, 2)]),
+                Small(Life),
+                Notable("Ímpeto", [(Haste, 4), (Life, 3)]),
+            ],
+        ),
+        // 7: Sangue
+        (
+            name: "Portão do Sangue",
+            text: "Começo do Arqueiro. Para as outras,\né passagem e custa um ponto.",
+            ring: (LifeHit, Cruel),
+            left: [
+                Small(Bleed), Small(Linger),
+                Notable("Talho Fundo", [(Bleed, 8), (Linger, 8)]),
+                Small(Bleed),
+                Notable("Hemorragia", [(Linger, 16), (Bleed, 4)]),
+            ],
+            middle: [
+                Small(Blood), Small(Blood),
+                Notable("Sede Rubra", [(Blood, 18)]),
+                Small(Blood), Small(Blood),
+                Notable("Sangue Quente", [(Blood, 12), (Bleed, 4)]),
+                Pillar(RedPact),
+            ],
+            right: [
+                Small(LifeHit), Small(Thirst),
+                Notable("Dente Rubro", [(LifeHit, 0.4), (Mend, 5)]),
+                Small(Mend),
+                Notable("Festim", [(Thirst, 2), (Mend, 5)]),
+            ],
+        ),
+    ],
+    // As fronteiras, da que fica entre o Crítico e a Esquiva em diante. Uma sim, uma não, a notável
+    // leva a um pilar.
+    borders: [
+        (
+            nodes: [
+                Small(Keen),
+                Notable("Instinto", [(Keen, 1.5), (Light, 3), (Cruel, 8)]),
+                Small(Light),
+            ],
+            pillar: Some(PhantomBlade),
+        ),
+        (
+            nodes: [
+                Small(Stride),
+                Notable("Passo Venenoso", [(Poison, 4), (Stride, 2), (Breath, 5)]),
+                Small(Poison),
+            ],
+            pillar: None,
+        ),
+        (
+            nodes: [
+                Small(Venom),
+                Notable("Caldeirão", [(Venom, 6), (Fire, 6), (Linger, 8)]),
+                Small(Fire),
+            ],
+            pillar: Some(Fever),
+        ),
+        (
+            nodes: [
+                Small(Skill),
+                Notable("Chama Arcana", [(Fire, 6), (Skill, 5), (Mana, 5)]),
+                Small(Mana),
+            ],
+            pillar: None,
+        ),
+        (
+            nodes: [
+                Small(ManaHit),
+                Notable("Mente Serena", [(Mana, 5), (Ward, 5), (Guard, 1)]),
+                Small(Ward),
+            ],
+            pillar: Some(MindOverFlesh),
+        ),
+        (
+            nodes: [
+                Small(Guard),
+                Notable("Rocha", [(Life, 3), (Guard, 1), (Weight, 8)]),
+                Small(Weight),
+            ],
+            pillar: None,
+        ),
+        (
+            nodes: [
+                Small(Edge),
+                Notable("Fúria Antiga", [(Edge, 4), (Blood, 6), (Life, 3)]),
+                Small(Blood),
+            ],
+            pillar: Some(PainIsPower),
+        ),
+        (
+            nodes: [
+                Small(Bleed),
+                Notable("Carniceiro", [(Bleed, 4), (Keen, 1.5), (Cruel, 8)]),
+                Small(Cruel),
+            ],
+            pillar: None,
+        ),
+    ],
+    // Os doze pilares: o que cada um dá e o que cobra.
+    pillars: [
+        (
+            pillar: AllOrNothing,
+            name: "Tudo ou Nada",
+            text: "+60% de dano do crítico.\nGolpe sem crítico causa 20% a menos.",
+        ),
+        (
+            pillar: WindStep,
+            name: "Passo de Vento",
+            text: "Esquivar custa metade.\nSegurar a defesa não bloqueia nem apara.",
+        ),
+        (
+            pillar: Plague,
+            name: "Praga",
+            text: "O limite de doses de veneno dobra.\nGolpe direto causa 25% a menos.",
+        ),
+        (
+            pillar: BurningHeart,
+            name: "Coração em Chamas",
+            text: "Queimadura 40% mais forte, e quem morre\nqueimando passa o fogo a quem está perto.\nVocê não envenena nem sangra ninguém.",
+        ),
+        (
+            pillar: BloodMagic,
+            name: "Magia de Sangue",
+            text: "Skills 25% mais fortes.\nNão há mana: as skills custam vida.",
+        ),
+        (
+            pillar: Rampart,
+            name: "Muralha",
+            text: "+15% de redução de dano, e o limite vai a\n65%. Anda 10% mais devagar, e a esquiva\ncusta 50% a mais.",
+        ),
+        (
+            pillar: SureBlow,
+            name: "Golpe Certo",
+            text: "Todo golpe causa 20% a mais, em vida e em\npostura. Você nunca dá crítico.",
+        ),
+        (
+            pillar: RedPact,
+            name: "Pacto Rubro",
+            text: "A vida por acerto dobra, e o limite dela\ntambém. O frasco de vida cura metade.",
+        ),
+        (
+            pillar: PhantomBlade,
+            name: "Lâmina Fantasma",
+            text: "Depois de uma esquiva perfeita, o próximo\ngolpe é crítico. 20% a menos de vida máxima.",
+        ),
+        (
+            pillar: Fever,
+            name: "Febre",
+            text: "Quem queima e está envenenado sofre pulsos\n50% mais fortes. Golpe direto causa 15% a\nmenos.",
+        ),
+        (
+            pillar: MindOverFlesh,
+            name: "Mente sobre Carne",
+            text: "30% do dano que chegaria à vida sai da\nmana. A mana recuperada cai à metade.",
+        ),
+        (
+            pillar: PainIsPower,
+            name: "Dor é Força",
+            text: "Até 40% a mais de dano, conforme a vida que\nfalta. Cura recebida 30% menor.",
+        ),
+    ],
+)

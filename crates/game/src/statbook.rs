@@ -1,12 +1,11 @@
-//! A aba Status: os 30 status em cinco grupos, o valor que a luta usa e de onde vem cada parte. É
-//! aqui também que se gasta o ponto de nível.
+//! A aba Status: os 30 status em cinco grupos, o valor que a luta usa e de onde vem cada parte. Só
+//! para ver: os pontos vão na árvore de passivas.
 
 use laminas_core::data::GameData;
 use laminas_core::gear::{AffixKind, GearId};
 use laminas_core::lands::Realm;
 use laminas_core::math::{TICK_RATE, ticks};
 use laminas_core::player::Player;
-use laminas_core::progress::Stat;
 use laminas_core::stats::{Source, cap};
 use macroquad::prelude::*;
 
@@ -35,18 +34,8 @@ pub const GROUPS: [(&str, &[AffixKind]); 5] = {
     ]
 };
 
-/// Força, Vigor e Fôlego, no alto da aba.
-const ATTRIBUTES: [(&str, Stat, &str); 3] = [
-    ("Força", Stat::Strength, "Cada ponto aumenta o dano em 4%."),
-    ("Vigor", Stat::Vigor, "Cada ponto dá mais 8 de vida."),
-    (
-        "Fôlego",
-        Stat::Stamina,
-        "Cada ponto dá mais 6 de fôlego para esquivar e dar golpes pesados.",
-    ),
-];
-/// As linhas do cursor: os três atributos e os trinta status.
-pub const ROWS: usize = ATTRIBUTES.len() + 30;
+/// As linhas do cursor: os trinta status.
+pub const ROWS: usize = 30;
 
 const LIST: Rect = Rect {
     x: 1.0,
@@ -70,15 +59,14 @@ const NAME_X: f32 = 12.0;
 const VALUE_END: f32 = 153.0;
 const LIST_NAME_W: u32 = 100;
 
-/// O status da linha do cursor. As três primeiras são os atributos.
+/// O status da linha do cursor.
 pub fn kind_at(cursor: usize) -> Option<AffixKind> {
-    let n = cursor.checked_sub(ATTRIBUTES.len())?;
-    GROUPS.iter().flat_map(|g| g.1).nth(n).copied()
+    GROUPS.iter().flat_map(|g| g.1).nth(cursor).copied()
 }
 
 /// A linha do primeiro status de cada grupo.
 fn starts() -> [usize; 5] {
-    let mut at = ATTRIBUTES.len();
+    let mut at = 0;
     GROUPS.map(|(_, kinds)| {
         let start = at;
         at += kinds.len();
@@ -88,25 +76,14 @@ fn starts() -> [usize; 5] {
 
 /// Para onde o cursor vai, ou `None` se o comando não o move.
 fn stroll(cursor: usize, action: MenuAction) -> Option<usize> {
-    let attribute = cursor < ATTRIBUTES.len();
-    let count = ATTRIBUTES.len();
     Some(match action {
-        MenuAction::Up if attribute => ROWS - 1,
-        MenuAction::Up if cursor == count => 0,
-        MenuAction::Up => cursor - 1,
-        MenuAction::Down if attribute => count,
+        MenuAction::Up => (cursor + ROWS - 1) % ROWS,
         MenuAction::Down => (cursor + 1) % ROWS,
-        MenuAction::Left if attribute => (cursor + count - 1) % count,
-        MenuAction::Right if attribute => (cursor + 1) % count,
         MenuAction::Left | MenuAction::Right => cursor,
         MenuAction::Next => starts().into_iter().find(|&s| s > cursor).unwrap_or(0),
         MenuAction::Previous => {
             let before = starts().into_iter().rfind(|&s| s < cursor);
-            match before {
-                Some(start) => start,
-                None if attribute => starts()[GROUPS.len() - 1],
-                None => 0,
-            }
+            before.unwrap_or(starts()[GROUPS.len() - 1])
         }
         _ => return None,
     })
@@ -204,6 +181,8 @@ enum Owner {
     Piece(GearId),
     Pair(Realm),
     Boon(laminas_core::boon::Boon),
+    Tree,
+    Ascent,
     /// A vida que as peças etéreas levam.
     Trade,
     Mend,
@@ -257,6 +236,11 @@ fn owner(p: &Player, data: &GameData, texts: &Texts, source: Source) -> (Owner, 
             (Owner::Pair(realm), name.to_string())
         }
         Source::Boon(boon) => (Owner::Boon(boon), texts.boon(boon).name.clone()),
+        Source::Tree => (Owner::Tree, "Árvore".to_string()),
+        Source::Ascent => {
+            let name = p.ascent.map(|a| data.ascent(a).name.clone());
+            (Owner::Ascent, name.unwrap_or_default())
+        }
     }
 }
 
@@ -282,7 +266,7 @@ pub fn parts(p: &Player, data: &GameData, texts: &Texts, kind: AffixKind) -> Vec
             let flat = p.point_sources(data, |b| b.hp);
             let whole = p.life_whole() / (1.0 + p.bonus.sheet.get(Life));
             let own: f32 = flat.iter().map(|f| f.1).sum();
-            all.base("Classe, nível e Vigor", format!("{}", (whole - own).round()));
+            all.base("Classe e nível", format!("{}", (whole - own).round()));
             points(&mut all, flat);
             percents(&mut all);
             let lost = (p.life_whole() - p.max_hp).round();
@@ -292,7 +276,7 @@ pub fn parts(p: &Player, data: &GameData, texts: &Texts, kind: AffixKind) -> Vec
         }
         Breath => {
             let base = p.max_stamina - p.stat_raw(Breath);
-            all.base("Base e Fôlego", format!("{}", base.round()));
+            all.base("Base", format!("{}", base.round()));
             points(&mut all, sources.clone());
         }
         Mana => {
@@ -467,63 +451,22 @@ pub fn detail(
     paginate(head, blocks)
 }
 
-/// O mesmo para um dos três atributos.
-fn attribute(font: &Font, p: &Player, at: usize) -> Vec<Vec<Row>> {
-    let (name, _, text) = ATTRIBUTES[at];
-    let points = [p.strength, p.vigor, p.endurance][at];
-    let head = pair(font, name, &points.to_string(), Tone::Title);
-    let lines = |text: &str, tone| {
-        let lines = font.wrap(text, DETAIL_W);
-        lines.into_iter().map(|l| row(l, "", tone)).collect::<Vec<_>>()
-    };
-    let how = match p.points {
-        0 => "Cada nível dá um ponto para gastar aqui.",
-        _ => "E gasta um ponto aqui.",
-    };
-    let mut after = vec![row("", "", Tone::Text)];
-    after.extend(lines(how, Tone::Note));
-    paginate(head, vec![lines(text, Tone::Text), after])
-}
-
-const HINT_ATTRIBUTE: &str = "← → atributo   E gastar   ↑ ↓ ver   Tab jogo   Esc sair";
 const HINT_STAT: &str = "↑ ↓ ver   Q R grupo   Tab jogo   Esc sair";
 const HINT_MORE: &str = "↑ ↓ ver   Q R grupo   V mais   Tab jogo   Esc sair";
 
 #[cfg(test)]
 fn hints() -> Vec<String> {
-    [HINT_ATTRIBUTE, HINT_STAT, HINT_MORE].map(String::from).into()
+    [HINT_STAT, HINT_MORE].map(String::from).into()
 }
 
 impl App {
     /// Os comandos que a aba Status resolve. Devolve `false` para os que trocam de tela.
     pub(crate) fn in_status(&mut self, action: MenuAction) -> bool {
-        if let Some(to) = stroll(self.cursor, action) {
+        let to = stroll(self.cursor, action);
+        if let Some(to) = to {
             self.cursor = to;
-            return true;
         }
-        if action != MenuAction::Confirm {
-            return false;
-        }
-        let Some(session) = &mut self.session else {
-            return true;
-        };
-        if let Some(&(_, stat, _)) = ATTRIBUTES.get(self.cursor)
-            && session.world.player.spend_point(stat)
-        {
-            session.save_due = true;
-            self.sounds.push(crate::audio::Sfx::Block);
-        }
-        true
-    }
-}
-
-/// A moldura dourada da linha escolhida, como nas outras abas.
-fn cursor_on(r: Rect) {
-    draw_rectangle_lines(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0, 2.0, GOLD);
-    for x in [r.x - 1.5, r.right() - 1.5] {
-        for y in [r.y - 1.5, r.bottom() - 1.5] {
-            draw_rectangle(x, y, 3.0, 3.0, PAPER);
-        }
+        to.is_some()
     }
 }
 
@@ -557,19 +500,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     right(font, &points, 314.0, 1.0, color);
 
     sprites.frame(PANEL, Rect::new(1.0, 13.0, 318.0, 18.0), WHITE);
-    for (n, (name, _, _)) in ATTRIBUTES.iter().enumerate() {
-        let x = 12.0 + n as f32 * 66.0;
-        let value = [p.strength, p.vigor, p.endurance][n];
-        let text = format!("{name} {value}");
-        if app.cursor == n {
-            cursor_on(Rect::new(x - 4.0, 16.0, font.width(&text) as f32 + 9.0, 12.0));
-        }
-        let color = if app.cursor == n { GOLD } else { PAPER };
-        font.draw(&text, x, 16.0, color);
-    }
-    if p.points > 0 {
-        right(font, "E gasta um ponto", 312.0, 16.0, FADED);
-    }
+    font.centered("Aqui só se vê. Os pontos vão na árvore.", VIEW_W / 2.0, 16.0, FADED);
 
     sprites.frame(PANEL, LIST, WHITE);
     let chosen = kind_at(app.cursor);
@@ -609,11 +540,8 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     scrollbar(app.cursor);
 
     sprites.frame(PANEL, DETAIL, WHITE);
-    let pages = match chosen {
-        Some(kind) => detail(font, p, data, &app.texts, kind),
-        None => attribute(font, p, app.cursor),
-    };
-    for r in &pages[app.page % pages.len()] {
+    let pages = chosen.map_or_else(Vec::new, |kind| detail(font, p, data, &app.texts, kind));
+    for r in pages.get(app.page % pages.len().max(1)).into_iter().flatten() {
         let color = match r.tone {
             Tone::Title => GOLD,
             Tone::Source => PAPER,
@@ -624,11 +552,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         right(font, &r.value, DETAIL_X + DETAIL_W as f32, r.y, color);
     }
 
-    let hint = match chosen {
-        None => HINT_ATTRIBUTE,
-        Some(_) if pages.len() > 1 => HINT_MORE,
-        Some(_) => HINT_STAT,
-    };
+    let hint = if pages.len() > 1 { HINT_MORE } else { HINT_STAT };
     font.centered(hint, VIEW_W / 2.0, VIEW_H - 13.0, FADED);
 }
 
@@ -651,6 +575,7 @@ mod tests {
     use laminas_core::gear::{Affix, AffixKind, Family, GearId, Slot};
     use laminas_core::lands::Realm;
     use laminas_core::loot::{CharmKind, Rarity};
+    use laminas_core::tree::{Lane, NodeId};
     use laminas_core::workshop::Item;
     use laminas_core::world::World;
 
@@ -715,9 +640,8 @@ mod tests {
         for kind in AffixKind::ALL {
             assert_eq!(all.iter().filter(|&&k| k == kind).count(), 1, "{kind:?}");
         }
-        assert_eq!(ROWS, 33);
-        assert_eq!(kind_at(2), None);
-        assert_eq!(kind_at(3), Some(AffixKind::Edge));
+        assert_eq!(ROWS, 30);
+        assert_eq!(kind_at(0), Some(AffixKind::Edge));
         assert_eq!(kind_at(ROWS - 1), Some(AffixKind::Luck));
     }
 
@@ -851,19 +775,23 @@ mod tests {
         put_on(&mut w, wear(Slot::Helm), Rarity::Rare, &[(AffixKind::Life, 80)]);
         w.flags.akane = true;
         assert!(w.choose_boon(Boon::ThickBlood));
-        w.player.points = 3;
-        for _ in 0..3 {
-            assert!(w.player.spend_point(laminas_core::progress::Stat::Vigor));
-        }
+        // Uma casa de vida da árvore, que aparece como "Árvore".
+        let house = NodeId::lane(5, Lane::Middle, 0);
+        w.player.points = w.path_to(house).unwrap().len() as u32;
+        w.take_node(house).unwrap();
         let list = told(&w, AffixKind::Life);
         let helm = w.player.worn(Slot::Helm).unwrap().power(&data.loot);
-        let base = data.class(ClassId::Ronin).base_hp + 24.0;
-        assert_eq!(list[0], ("Classe, nível e Vigor".into(), format!("{base}")));
+        let base = data.class(ClassId::Ronin).base_hp;
+        assert_eq!(list[0], ("Classe e nível".into(), format!("{base}")));
+        let tree = w.player.stat(AffixKind::Life) - 0.08;
+        assert!(tree > 0.0);
+        let share = format!("+{}", percent_text(tree));
+        assert!(list.contains(&("Árvore".into(), share)), "{list:?}");
         let name = crate::spoils::name_of(wear(Slot::Helm), &data).to_string();
         assert!(list.contains(&(name, format!("+{helm} +8%"))), "{list:?}");
         let boon = texts().boon(Boon::ThickBlood).name.clone();
         assert!(list.contains(&(boon, "+15".into())), "{list:?}");
-        let total = (base + helm + 15.0) * 1.08;
+        let total = (base + helm + 15.0) * (1.08 + tree);
         assert_eq!(shown_of(&w, AffixKind::Life).text, format!("{}", total.round()));
 
         // A peça etérea tira vida, e a parte dela no escudo tem o nome dela.
@@ -1030,7 +958,7 @@ mod tests {
                 assert!(rows.contains(&Entry::Stat(kind)), "{cursor}");
             }
         }
-        assert_eq!(visible(3)[0], Entry::Group("GOLPES"));
+        assert_eq!(visible(0)[0], Entry::Group("GOLPES"));
         for kind in AffixKind::ALL {
             let name = crate::naming::stat_label(kind, &data, &font, LIST_NAME_W);
             assert!(font.width(&name) <= LIST_NAME_W, "{name}");
@@ -1087,7 +1015,7 @@ mod tests {
     }
 
     #[test]
-    fn points_are_spent_here() {
+    fn nothing_is_spent_here() {
         use MenuAction::*;
         let (_dir, mut app) = started("pontos");
         app.session.as_mut().unwrap().world.player.points = 4;
@@ -1095,19 +1023,13 @@ mod tests {
             app.act(Inventory);
         }
         assert_eq!((&app.screen, app.cursor), (&Screen::Status, 0));
-        for action in [Confirm, Right, Confirm, Right, Confirm, Left, Confirm] {
+        for action in [Confirm, Right, Confirm, Down, Confirm] {
             app.act(action);
         }
         let session = app.session.as_ref().unwrap();
         let p = &session.world.player;
-        assert_eq!((p.strength, p.vigor, p.endurance, p.points), (1, 2, 1, 0));
-        assert!(session.save_due);
-        // Sem pontos, E não faz nada, e em um status também não.
-        app.act(Confirm);
-        app.act(Down);
-        assert_eq!(app.cursor, 3);
-        app.act(Confirm);
-        assert_eq!(app.session.as_ref().unwrap().world.player.vigor, 2);
+        assert_eq!((p.points, p.tree_nodes().len()), (4, 0));
+        assert_eq!(app.cursor, 1);
     }
 
     #[test]
@@ -1118,21 +1040,16 @@ mod tests {
             app.act(Inventory);
         }
         let mut seen = vec![false; ROWS];
-        for _ in 0..3 {
+        for _ in 0..ROWS {
             seen[app.cursor] = true;
-            app.act(Right);
-        }
-        assert_eq!(app.cursor, 0, "os atributos dão a volta");
-        for _ in 0..31 {
             app.act(Down);
-            seen[app.cursor] = true;
         }
         assert!(seen.iter().all(|&s| s), "{seen:?}");
-        assert_eq!(app.cursor, 0, "do último volta aos atributos");
+        assert_eq!(app.cursor, 0, "do último volta ao primeiro");
         app.act(Up);
         assert_eq!(kind_at(app.cursor), Some(AffixKind::Luck));
         app.cursor = 0;
-        for (_, kinds) in GROUPS {
+        for (_, kinds) in GROUPS.iter().skip(1) {
             app.act(Next);
             assert_eq!(kind_at(app.cursor), Some(kinds[0]));
         }
@@ -1149,9 +1066,9 @@ mod tests {
         app.act(MenuAction::Down);
         app.act(MenuAction::More);
         app.act(MenuAction::More);
-        assert_eq!((app.cursor, app.page), (3, 2));
+        assert_eq!((app.cursor, app.page), (1, 2));
         app.act(MenuAction::Down);
-        assert_eq!((app.cursor, app.page), (4, 0), "mudar de linha volta à primeira");
+        assert_eq!((app.cursor, app.page), (2, 0), "mudar de linha volta à primeira");
     }
 
     #[test]

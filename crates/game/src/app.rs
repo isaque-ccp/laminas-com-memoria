@@ -9,8 +9,8 @@ use laminas_core::map::{Marker, TILE};
 use laminas_core::math::vec2;
 use laminas_core::modifier::ModId;
 use laminas_core::player::Player;
-use laminas_core::progress::Stat;
 use laminas_core::save::{to_text, training_from_text};
+use laminas_core::tree::{ATTACK_FIRST, LIFE_FIRST};
 use laminas_core::skill::SkillId;
 use laminas_core::world::World;
 
@@ -655,14 +655,12 @@ impl App {
             None => World::new_game(self.data.clone(), self.lands.clone(), ClassId::Ronin, 1),
         };
         world.choose_starter(SwordId::VentoRaso);
-        let player = &mut world.player;
-        while player.level < level {
-            player.gain_xp(1);
+        while world.player.level < level {
+            world.player.gain_xp(1);
             // Sem isso, quem não tem jogo salvo lutaria sem nenhum ponto gasto.
-            if player.points > 0 {
-                let vigor = player.points.is_multiple_of(2) == player.level.is_multiple_of(2);
-                player.spend_point(if vigor { Stat::Vigor } else { Stat::Strength });
-            }
+            let player = &world.player;
+            let life = player.points.is_multiple_of(2) == player.level.is_multiple_of(2);
+            world.grow_towards(if life { &LIFE_FIRST } else { &ATTACK_FIRST });
         }
         let rarity = Rarity::Rare;
         world.collect_blade(Blade { id: sword, rarity }, &mut Vec::new());
@@ -1860,7 +1858,7 @@ mod tests {
     }
 
     #[test]
-    fn the_inventory_equips_and_spends_points_without_changing_skills() {
+    fn the_inventory_equips_without_changing_skills_or_points() {
         let dir = folder("inventario");
         let mut app = open(&dir);
         start(&mut app);
@@ -1888,7 +1886,7 @@ mod tests {
             app.act(MenuAction::Down);
         }
         assert_eq!(app.cursor, at);
-        // O ponto se gasta na aba Status, depois do equipamento e das skills.
+        // O ponto não se gasta em nenhuma destas abas.
         for _ in 0..3 {
             app.act(MenuAction::Inventory);
         }
@@ -1897,8 +1895,7 @@ mod tests {
         let player = &app.session.as_ref().unwrap().world.player;
         assert_eq!(player.loadout.slots[0], Some(SkillId::Badalada));
         assert!(player.knows(SkillId::MilPontos));
-        assert_eq!(player.strength, 1);
-        assert_eq!(player.points, 0);
+        assert_eq!(player.points, 1);
     }
 
     #[test]
@@ -2018,7 +2015,7 @@ mod tests {
         let dir = folder("estragado");
         std::fs::create_dir_all(&dir.0).unwrap();
         // Cortado no meio, como depois de um disco cheio.
-        std::fs::write(dir.0.join("save.ron"), "(version: 7, class:").unwrap();
+        std::fs::write(dir.0.join("save.ron"), "(version: 8, class:").unwrap();
         let mut app = open(&dir);
         assert!(!app.has_save());
         assert!(app.notice.as_ref().unwrap().contains("save.danificado.ron"));

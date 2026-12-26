@@ -81,7 +81,7 @@ fn weapon_dps(data: &GameData, sword: SwordId, origin: Option<Realm>, level: u32
     let rarity = if level == 1 { Rarity::Common } else { Rarity::Rare };
     piece(&mut w, sword, origin, rarity);
     w.player.level = level;
-    w.player.strength = level / 2;
+    attack_points(&mut w, level / 2);
     if level > 1 {
         w.player.gain_sword_xp(sword, 1000);
     }
@@ -674,8 +674,8 @@ fn fits(skill: SkillId) -> Vec<Fit> {
 impl Candidate {
     fn measure(&mut self, data: &GameData, group: bool, seconds: u32) {
         let mut w = World::arena(data.clone(), self.class, self.sword, 1);
-        w.player.level = 14;
-        w.player.strength = 1000;
+        // O mesmo dano do nível 14 com Força 1000, que saiu do jogo.
+        w.player.level = 1034;
         w.flags.bragar = true;
         if self.sword.traveler() {
             piece(&mut w, self.sword, Some(Realm::Venom), Rarity::Common);

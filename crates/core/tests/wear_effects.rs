@@ -41,7 +41,7 @@ fn arm(w: &mut World, slot: usize, sword: SwordId, effect: Option<Effect>) {
 fn knight(sword: SwordId) -> World {
     let mut w = arena_with(ClassId::Knight, sword);
     arm(&mut w, 0, sword, None);
-    w.player.strength = 10_000;
+    w.player.level = 5001;
     w
 }
 

@@ -6,8 +6,6 @@ pub const MAX_SWORD_LEVEL: u32 = 5;
 /// Custo de cada nível da espada, a partir do primeiro.
 const SWORD_COSTS: [u32; 4] = [60, 120, 200, 300];
 const HP_PER_LEVEL: f32 = 10.0;
-const HP_PER_VIGOR: f32 = 8.0;
-const STAMINA_PER_POINT: f32 = 6.0;
 /// Limite de acertos seguidos do Ronin e de impactos do Cavaleiro.
 pub const MAX_STREAK: u8 = 10;
 pub const MAX_IMPACTS: u8 = 3;
@@ -32,13 +30,6 @@ pub fn lesson(xp: u32, foe: u32, mine: u32) -> u32 {
 /// Experiência para a espada sair do nível, ou `None` se já está dominada.
 pub fn sword_xp_for_next(level: u32) -> Option<u32> {
     SWORD_COSTS.get(level as usize - 1).copied()
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Stat {
-    Strength,
-    Vigor,
-    Stamina,
 }
 
 /// O quanto o jogador já conhece uma espada.
@@ -83,36 +74,9 @@ impl Player {
         gained
     }
 
-    /// Refaz vida e fôlego a partir do nível e dos pontos, ao abrir um jogo salvo.
+    /// Refaz a vida a partir do nível, ao abrir um jogo salvo.
     pub(crate) fn apply_growth(&mut self) {
-        self.regrow(HP_PER_LEVEL * (self.level - 1) as f32 + HP_PER_VIGOR * self.vigor as f32);
-        self.max_stamina += STAMINA_PER_POINT * self.endurance as f32;
-    }
-
-    /// Gasta um ponto. Devolve `false` se não houver nenhum.
-    pub fn spend_point(&mut self, stat: Stat) -> bool {
-        if self.points == 0 {
-            return false;
-        }
-        self.points -= 1;
-        match stat {
-            Stat::Strength => self.strength += 1,
-            Stat::Vigor => {
-                self.vigor += 1;
-                let (life, ward) = (self.max_hp, self.max_ward);
-                self.regrow(HP_PER_VIGOR);
-                // Só enche o que o ponto acrescentou.
-                if self.alive() {
-                    self.hp += self.max_hp - life;
-                    self.ward += self.max_ward - ward;
-                }
-            }
-            Stat::Stamina => {
-                self.endurance += 1;
-                self.max_stamina += STAMINA_PER_POINT;
-            }
-        }
-        true
+        self.regrow(HP_PER_LEVEL * (self.level - 1) as f32);
     }
 
     /// Quanto a classe multiplica o dano do próximo golpe.

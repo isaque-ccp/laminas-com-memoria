@@ -22,7 +22,8 @@ use laminas_core::math::{Vec2, vec2};
 use laminas_core::loadout::LESSON_COST;
 use laminas_core::modifier::{ModId, ModKind};
 use laminas_core::player::Action;
-use laminas_core::progress::{MAX_LEVEL, Stat};
+use laminas_core::progress::MAX_LEVEL;
+use laminas_core::tree::{ATTACK_FIRST, LIFE_FIRST};
 use laminas_core::save::{from_text, to_text};
 use laminas_core::skill::SkillId;
 use laminas_core::trick::Shot;
@@ -482,12 +483,11 @@ fn play(
             train(&mut w, plan);
         }
         while w.player.points > 0 {
-            let stat = if w.player.points.is_multiple_of(2) {
-                Stat::Vigor
+            w.grow_towards(if w.player.points.is_multiple_of(2) {
+                &LIFE_FIRST
             } else {
-                Stat::Strength
-            };
-            w.player.spend_point(stat);
+                &ATTACK_FIRST
+            });
         }
         if (w.player.pos - stood).length() > 72.0 || w.arena_locked {
             (stood, since) = (w.player.pos, step);

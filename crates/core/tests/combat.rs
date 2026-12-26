@@ -86,7 +86,6 @@ fn damage_multiplies_every_bonus() {
         base: 10.0,
         mv: 1.0,
         level: 1,
-        strength: 0,
         sword_level: 1,
         class_mult: 1.0,
         posture_broken: false,
@@ -101,13 +100,6 @@ fn damage_multiplies_every_bonus() {
             ..plain
         }),
         21
-    );
-    assert_eq!(
-        damage(&DamageInput {
-            strength: 5,
-            ..plain
-        }),
-        12
     );
     assert_eq!(
         damage(&DamageInput {

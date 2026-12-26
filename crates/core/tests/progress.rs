@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::math::vec2;
-use laminas_core::progress::{Stat, xp_for_next};
+use laminas_core::progress::xp_for_next;
 use laminas_core::world::{Event, World};
 
 fn close(a: f32, b: f32) -> bool {
@@ -48,27 +48,11 @@ fn level_forty_is_the_last() {
 }
 
 #[test]
-fn points_buy_strength_vigor_or_stamina() {
-    let mut p = arena(SwordId::VentoRaso).player;
-    assert!(!p.spend_point(Stat::Vigor), "sem ponto não compra nada");
-    assert_eq!(p.max_hp, 100.0);
-    p.points = 3;
-    assert!(
-        p.spend_point(Stat::Strength) && p.spend_point(Stat::Vigor) && p.spend_point(Stat::Stamina)
-    );
-    assert_eq!(
-        (p.strength, p.max_hp, p.max_stamina, p.points),
-        (1, 108.0, 106.0, 0)
-    );
-}
-
-#[test]
-fn level_and_strength_make_hits_stronger() {
+fn level_makes_hits_stronger() {
     let mut w = arena(SwordId::VentoRaso);
     dummy(&mut w, vec2(16.0, 0.0));
     w.player.level = 6;
-    w.player.strength = 5;
-    assert_eq!(hits(&tap(&mut w, LIGHT, 30)), [17]);
+    assert_eq!(hits(&tap(&mut w, LIGHT, 30)), [14]);
 }
 
 #[test]

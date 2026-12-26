@@ -31,7 +31,7 @@ fn arm(w: &mut World, slot: usize, sword: SwordId, effect: Option<Effect>) {
 fn knight(sword: SwordId, effect: Option<Effect>) -> World {
     let mut w = arena_with(ClassId::Knight, sword);
     arm(&mut w, 0, sword, effect);
-    w.player.strength = 10_000;
+    w.player.level = 5001;
     w
 }
 
@@ -353,9 +353,12 @@ fn an_effect_never_sets_off_itself_or_another() {
 
     // Quem cai pelo efeito ainda é uma queda para o jogo.
     let mut w = knight(SwordId::VentoRaso, Some(Effect::GhostCut));
+    // Do primeiro nível, para as quedas ainda renderem um: o esqueleto também cai.
+    w.player.level = 1;
     let at = dummy(&mut w, vec2(0.0, 30.0));
     w.enemies[at].hp = 1.0;
     striking_skeleton(&mut w, 1.0, 1);
+    w.enemies.last_mut().unwrap().hp = 1.0;
     let events = w.step(&DODGE_RIGHT);
     let defeated = |e: &Event| matches!(e, Event::EnemyDefeated { .. });
     assert!(events.iter().any(defeated));

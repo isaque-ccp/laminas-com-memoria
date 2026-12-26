@@ -249,10 +249,11 @@ mod tests {
         let dir = Folder::new("outras-versoes");
         let (data, lands, text) = game();
         let older = include_str!("../../core/tests/saves/v5_pinned.ron").to_string();
-        let six = text.replacen("version: 7", "version: 6", 1);
+        let six = text.replacen("version: 8", "version: 6", 1);
+        let seven = text.replacen("version: 8", "version: 7", 1);
         let odd = [0, 1, 4, 99].map(|v| format!("(version: {v})\n\n"));
         fs::create_dir_all(&dir.0).unwrap();
-        for old in [older, six].iter().chain(&odd) {
+        for old in [older, six, seven].iter().chain(&odd) {
             fs::write(dir.0.join("save.ron"), old).unwrap();
             let version = version_of(old).unwrap();
             let LoadOutcome::OtherVersion { why } = load(&dir.0, 0, &data, &lands) else {
@@ -260,7 +261,7 @@ mod tests {
             };
             assert_eq!(
                 why,
-                format!("é da versão {version}, e este jogo lê a versão 7")
+                format!("é da versão {version}, e este jogo lê a versão 8")
             );
             assert!(store(&dir.0, 0, &text).is_err(), "{version}");
             assert_eq!(fs::read(dir.0.join("save.ron")).unwrap(), old.as_bytes());

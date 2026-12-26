@@ -3,6 +3,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ascent::{Ascent, BRANCHES, DEPTH, POINTS_PER_BOSS, earned};
 use crate::blades::Tally;
 use crate::boon::Boon;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
@@ -14,11 +15,12 @@ use crate::map::TILE;
 use crate::math::{Rng, vec2};
 use crate::orb::Pouch;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
+use crate::tree::{NODES, NodeId, Tree};
 use crate::loadout::Loadout;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-pub const SAVE_VERSION: u32 = 7;
+pub const SAVE_VERSION: u32 = 8;
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -76,9 +78,10 @@ struct SaveFile {
     level: u32,
     xp: u32,
     points: u32,
-    strength: u32,
-    vigor: u32,
-    endurance: u32,
+    tree: Vec<NodeId>,
+    ascent: Option<Ascent>,
+    /// Quantas casas há em cada ramo da ascendência. Os pontos que sobram saem dos chefes vencidos.
+    branches: [u8; BRANCHES],
     swords: Vec<SavedSword>,
     equipped: [Option<SwordId>; 2],
     loadout: Loadout,
@@ -131,9 +134,9 @@ pub fn to_text(world: &World) -> String {
         level: p.level,
         xp: p.xp,
         points: p.points,
-        strength: p.strength,
-        vigor: p.vigor,
-        endurance: p.endurance,
+        tree: p.tree.clone(),
+        ascent: p.ascent,
+        branches: p.branches,
         swords: p
             .owned
             .iter()
@@ -219,6 +222,7 @@ fn open(
     let file: SaveFile = read(text)?;
     let lands = lands.into();
     check(&file, &lands)
+        .and_then(|()| check_growth(&file, &data.tree, strict))
         .and_then(|()| check_gear(&file, &data.loot))
         .and_then(|()| check_ground(&file, &lands))
         .map_err(|why| SaveError::Unreadable(why.into()))?;
@@ -243,9 +247,10 @@ fn open(
     p.level = file.level;
     p.xp = file.xp;
     p.points = file.points;
-    p.strength = file.strength;
-    p.vigor = file.vigor;
-    p.endurance = file.endurance;
+    p.tree = file.tree;
+    p.tree.sort_unstable();
+    p.ascent = file.ascent;
+    p.branches = file.branches;
     p.apply_growth();
     for saved in &file.swords {
         p.owned.push(saved.id);
@@ -268,6 +273,7 @@ fn open(
     p.worn = file.worn;
     p.boons = file.boons;
     p.dress(&world.data);
+    world.settle_ascent();
     world.seen.restore(&file.seen);
     for (place, rows) in &file.beyond {
         if let Some(seen) = world.seen_of_mut(*place) {
@@ -289,6 +295,44 @@ fn open(
     }
     world.seen.look(bed);
     Ok(world)
+}
+
+/// Recusa uma árvore ou uma ascendência que o jogo nunca gravaria. No treino um chefe vencido volta a
+/// estar de pé, e por isso só a partida confere os pontos de ascendência contra os chefes.
+fn check_growth(file: &SaveFile, tree: &Tree, strict: bool) -> Result<(), &'static str> {
+    let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
+    let gate = tree.gate_of(file.class);
+    for (i, &id) in file.tree.iter().enumerate() {
+        rule(usize::from(id.0) < NODES, "casa que não existe")?;
+        rule(id != gate, "o portão da classe não custa ponto")?;
+        rule(!file.tree[..i].contains(&id), "casa repetida")?;
+    }
+    rule(tree.joined(file.class, &file.tree), "casa solta na árvore")?;
+    // Cada nível dá um ponto, e cada santuário também.
+    let prayers = file.flags.shrines.iter().filter(|s| **s).count() as u32;
+    rule(
+        file.points.checked_add(file.tree.len() as u32) == Some(file.level - 1 + prayers),
+        "pontos impossíveis",
+    )?;
+    rule(
+        file.ascent.is_none_or(|a| a.class() == file.class),
+        "ascendência de outra classe",
+    )?;
+    rule(
+        file.branches.iter().all(|&n| n <= DEPTH),
+        "ramo de ascendência impossível",
+    )?;
+    let spent: u32 = file.branches.iter().map(|&n| u32::from(n)).sum();
+    rule(
+        file.ascent.is_some() || spent == 0,
+        "casas de ascendência sem ascendência",
+    )?;
+    let most = if strict {
+        earned(&file.flags)
+    } else {
+        3 * POINTS_PER_BOSS
+    };
+    rule(spent <= most, "casas de ascendência demais")
 }
 
 /// Recusa peças que o jogo nunca gravaria. Os limites são os do grau, e não os da tabela atual, para
@@ -427,14 +471,6 @@ fn check(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
     rule(
         xp_for_next(file.level).map_or(file.xp == 0, |cost| file.xp < cost),
         "experiência impossível",
-    )?;
-    let spent = [file.points, file.strength, file.vigor, file.endurance];
-    let total = spent.iter().try_fold(0_u32, |sum, n| sum.checked_add(*n));
-    // Cada nível dá um ponto, e cada santuário também.
-    let prayers = file.flags.shrines.iter().filter(|s| **s).count() as u32;
-    rule(
-        total == Some(file.level - 1 + prayers),
-        "pontos impossíveis",
     )?;
     for (i, sword) in file.swords.iter().enumerate() {
         let again = file.swords[..i].iter().any(|s| s.id == sword.id);

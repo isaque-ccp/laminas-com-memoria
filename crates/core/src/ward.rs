@@ -122,8 +122,8 @@ impl Player {
         amulet.is_some_and(|g| g.effects().any(|e| e == Effect::EtherealBody))
     }
 
-    /// Refaz a vida máxima depois de o nível, o Vigor ou o que se veste mudarem; `more` é a vida
-    /// que entrou. O status de vida multiplica a de classe, nível, Vigor e peças. Nunca cura.
+    /// Refaz a vida máxima depois de o nível, a árvore ou o que se veste mudarem; `more` é a vida
+    /// que entrou. O status de vida multiplica a de classe, nível e peças. Nunca cura.
     pub(crate) fn regrow(&mut self, more: f32) {
         let base = self.life_whole() - self.warding.grown + more;
         // As parcelas são inteiras; arredondar impede que vestir e tirar acumule erro de conta.

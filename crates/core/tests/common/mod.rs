@@ -14,8 +14,8 @@ use laminas_core::map::{Map, Marker};
 use laminas_core::math::{Dir8, Vec2, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::player::Action;
-use laminas_core::progress::Stat;
 use laminas_core::skill::SkillId;
+use laminas_core::tree::{ATTACK_FIRST, LIFE_FIRST};
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 
@@ -224,21 +224,29 @@ pub fn wield(w: &mut World, id: SwordId, rarity: Rarity) {
     assert!(w.player.equip_gear(0, gear.unwrap()));
 }
 
-/// Deixa o jogador no nível, com esta arma rara e dominada, e os pontos entre Força e Vigor.
+/// Deixa o jogador no nível, com esta arma rara e dominada, e os pontos da árvore entre ataque e vida.
 pub fn prepare(w: &mut World, level: u32, id: SwordId) {
     w.data = data();
     wield(w, id, Rarity::Rare);
     while w.player.level < level {
         w.player.gain_xp(20);
     }
-    for stat in [Stat::Strength, Stat::Vigor].into_iter().cycle() {
-        if !w.player.spend_point(stat) {
+    for wanted in [ATTACK_FIRST, LIFE_FIRST].into_iter().cycle() {
+        if !w.grow_towards(&wanted) {
             break;
         }
     }
     w.player.gain_sword_xp(id, 1000);
     assert!(w.player.put_skill(0, Some(SkillId::taught_by(id))));
     w.player.hp = w.player.max_hp;
+}
+
+/// Gasta `points` pontos em ataque na árvore, como se gastava em Força.
+pub fn attack_points(w: &mut World, points: u32) {
+    let spare = w.player.points;
+    w.player.points = points;
+    while w.grow_towards(&ATTACK_FIRST) {}
+    w.player.points = spare;
 }
 
 /// Um toque no comando e depois mãos soltas.

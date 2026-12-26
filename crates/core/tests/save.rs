@@ -8,7 +8,7 @@ use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::{Rng, vec2};
 use laminas_core::modifier::ModId;
-use laminas_core::progress::Stat;
+use laminas_core::tree::{ATTACK_FIRST, LIFE_FIRST};
 use laminas_core::save::{SAVE_VERSION, SaveError, from_text, to_text, version_of};
 use laminas_core::skill::SkillId;
 use laminas_core::workshop::Item;
@@ -20,8 +20,8 @@ fn advanced() -> World {
     w.flags.chests[0] = true;
     w.player.owned.push(SwordId::QuebraMuro);
     w.player.gain_xp(1000);
-    for stat in [Stat::Strength, Stat::Vigor, Stat::Vigor, Stat::Stamina] {
-        assert!(w.player.spend_point(stat));
+    for wanted in [ATTACK_FIRST, LIFE_FIRST, LIFE_FIRST, ATTACK_FIRST] {
+        assert!(w.grow_towards(&wanted));
     }
     w.flags.stone = true;
     w.player.owned.push(SwordId::EspinhoDaRainha);
@@ -50,10 +50,7 @@ fn everything_that_matters_survives_closing_the_game() {
         (a.class, a.level, a.xp, a.points),
         (b.class, b.level, b.xp, b.points)
     );
-    assert_eq!(
-        (a.strength, a.vigor, a.endurance),
-        (b.strength, b.vigor, b.endurance)
-    );
+    assert_eq!(a.tree_nodes(), b.tree_nodes());
     assert_eq!((a.max_hp, a.max_stamina), (b.max_hp, b.max_stamina));
     assert_eq!(b.hp, b.max_hp);
     assert_eq!(
@@ -110,7 +107,7 @@ fn impossible_values_are_refused_instead_of_breaking_the_game() {
         ("level: 5", "level: 0"),
         ("level: 5", "level: 4000000000"),
         ("last_campfire: 1", "last_campfire: 99"),
-        ("vigor: 2", "vigor: 200"),
+        ("points: 0", "points: 200"),
         ("Some(EspinhoDaRainha)", "Some(Juramento)"),
         ("Some(PassoCortante)", "Some(Tremor)"),
     ] {
@@ -143,7 +140,7 @@ fn gear_survives_closing_the_game() {
     let mut before = armoury();
     let mut after = load(&to_text(&before)).unwrap();
     assert_eq!(version_of(&to_text(&before)), Some(SAVE_VERSION));
-    assert_eq!(SAVE_VERSION, 7);
+    assert_eq!(SAVE_VERSION, 8);
     assert_eq!(after.player.gear(), before.player.gear());
     let id = SwordId::VentoRaso;
     assert_eq!(after.player.gear_of(id), before.player.gear_of(id));
@@ -326,21 +323,22 @@ fn impossible_loadouts_are_refused() {
     refuse(|b| b.taught.push(Tremor));
 }
 
-/// Os jogos de antes desta versão: os dois formatos que o jogo já gravou.
-fn older() -> [String; 2] {
-    let six = to_text(&armoury()).replacen("version: 7", "version: 6", 1);
-    [include_str!("saves/v5_pinned.ron").to_string(), six]
+/// Os jogos de antes desta versão: os três formatos que o jogo já gravou.
+fn older() -> [String; 3] {
+    let now = to_text(&armoury());
+    let as_of = |version| now.replacen("version: 8", &format!("version: {version}"), 1);
+    [include_str!("saves/v5_pinned.ron").to_string(), as_of(6), as_of(7)]
 }
 
 #[test]
 fn saves_of_older_versions_are_refused() {
-    for (text, version) in older().iter().zip([5, 6]) {
+    for (text, version) in older().iter().zip([5, 6, 7]) {
         assert_eq!(version_of(text), Some(version));
         let why = load(text).err().unwrap();
         assert_eq!(why, SaveError::Version(version));
         assert_eq!(
             why.to_string(),
-            format!("é da versão {version}, e este jogo lê a versão 7")
+            format!("é da versão {version}, e este jogo lê a versão 8")
         );
     }
 }

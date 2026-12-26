@@ -61,11 +61,15 @@ pub enum Source {
     /// Duas peças do mesmo reino.
     Pair(Realm),
     Boon(Boon),
+    /// Todas as casas da árvore juntas.
+    Tree,
+    /// As casas pequenas da ascendência juntas.
+    Ascent,
 }
 
 impl Player {
-    /// Cada parcela do que se veste, dos pares e dos bônus dos chefes. A arma fica de fora, porque
-    /// muda com a mão.
+    /// Cada parcela do que se veste, dos pares, dos bônus dos chefes, da árvore e da ascendência. A
+    /// arma fica de fora, porque muda com a mão.
     pub(crate) fn dressed(&self, data: &GameData, mut add: impl FnMut(Source, AffixKind, f32)) {
         for gear in Slot::ALL.into_iter().filter_map(|s| self.worn(s)) {
             if let Some(kind) = gear.power_stat() {
@@ -90,6 +94,28 @@ impl Player {
         for &boon in &self.boons {
             if let Some((kind, amount)) = boon.stat() {
                 add(Source::Boon(boon), kind, amount);
+            }
+        }
+        let mut tree = Sheet::default();
+        for &id in &self.tree {
+            for &(kind, amount) in &data.tree.node(id).stats {
+                tree.add(kind, amount);
+            }
+        }
+        let mut ascent = Sheet::default();
+        if let Some(mine) = self.ascent {
+            for (branch, taken) in data.ascent(mine).branches.iter().zip(self.branches) {
+                if taken > 0 {
+                    // A pequena de um ramo vale duas pequenas da árvore.
+                    ascent.add(branch.stat, 2.0 * data.tree.small(branch.stat));
+                }
+            }
+        }
+        for (source, sheet) in [(Source::Tree, tree), (Source::Ascent, ascent)] {
+            for kind in AffixKind::ALL {
+                if sheet.raw(kind) != 0.0 {
+                    add(source, kind, sheet.raw(kind));
+                }
             }
         }
     }

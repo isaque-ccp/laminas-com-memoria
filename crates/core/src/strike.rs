@@ -168,7 +168,6 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
             base: sword.base * worn.birth,
             mv: attack.power(),
             level: player.level,
-            strength: player.strength,
             sword_level: player.memory(sword.id).level,
             class_mult: class_mult
                 * attack.cast.boost

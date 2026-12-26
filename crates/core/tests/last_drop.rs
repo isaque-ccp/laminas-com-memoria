@@ -143,7 +143,7 @@ fn the_tide_is_wide_and_heals_a_fifth_of_its_damage() {
 #[test]
 fn one_tide_heals_at_most_fifteen_percent() {
     let mut w = tide(50.0);
-    w.player.strength = 200;
+    w.player.level = 101;
     for n in 0..4 {
         dummy(&mut w, vec2(40.0 + n as f32 * 12.0, 0.0));
     }

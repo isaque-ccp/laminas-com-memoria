@@ -9,7 +9,7 @@ use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::math::{Rng, vec2};
 use laminas_core::player::Action;
-use laminas_core::progress::Stat;
+use laminas_core::tree::{Lane, NodeId};
 use laminas_core::stats::{Sheet, Source, cap};
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
@@ -471,7 +471,7 @@ fn only_the_weapon_in_hand_adds_its_stats() {
 }
 
 #[test]
-fn life_is_a_share_of_the_life_of_class_level_vigor_and_pieces() {
+fn life_is_a_share_of_the_life_of_class_level_and_pieces() {
     let mut w = arena_with(ClassId::Knight, SwordId::VentoRaso);
     let bare = w.player.max_hp;
     let helm = wear(Slot::Helm, Family::Wanderer);
@@ -482,24 +482,26 @@ fn life_is_a_share_of_the_life_of_class_level_vigor_and_pieces() {
     w.player.gain_xp(50);
     assert_eq!(w.player.level, 2);
     close(w.player.max_hp, (bare + 10.0 + fixed) * 1.10);
-    assert!(w.player.spend_point(Stat::Vigor));
-    close(w.player.max_hp, (bare + 18.0 + fixed) * 1.10);
-    close(w.player.hp, w.player.max_hp);
+    // A casa da árvore soma na mesma porcentagem, sem curar.
+    let full = w.player.max_hp;
+    assert_eq!(w.take_node(NodeId::lane(5, Lane::Middle, 0)), Ok(1));
+    close(w.player.max_hp, (bare + 10.0 + fixed) * 1.13);
+    close(w.player.hp, full);
     // Outra peça, e tirar, voltam ao mesmo número, sem curar.
     w.player.hp = 50.0;
     don(&mut w, wear(Slot::Boot, Family::Wanderer), &[(Life, 20)]);
-    close(w.player.max_hp, (bare + 18.0 + fixed) * 1.12);
+    close(w.player.max_hp, (bare + 10.0 + fixed) * 1.15);
     for _ in 0..200 {
         assert!(w.take_off(Slot::Boot));
         let boot = w.player.gear().iter().find(|g| g.item.slot() == Some(Slot::Boot));
         let boot = boot.unwrap().id;
         assert!(w.wear(boot));
     }
-    close(w.player.max_hp, (bare + 18.0 + fixed) * 1.12);
+    close(w.player.max_hp, (bare + 10.0 + fixed) * 1.15);
     assert_eq!(w.player.hp, 50.0);
     assert!(w.take_off(Slot::Boot));
     assert!(w.take_off(Slot::Helm));
-    assert_eq!(w.player.max_hp, bare + 18.0);
+    close(w.player.max_hp, (bare + 10.0) * 1.03);
 }
 
 #[test]
@@ -614,7 +616,7 @@ fn breath_rhythm_and_mend_act_through_the_sheet() {
 fn the_edge_and_the_weight_of_a_weapon_show_in_the_blow() {
     let struck = |stats: &[(AffixKind, u32)]| {
         let mut w = arena(SwordId::QuebraMuro);
-        w.player.strength = 10_000;
+        w.player.level = 5001;
         arm(&mut w, SwordId::QuebraMuro, stats);
         let at = dummy(&mut w, vec2(14.0, 0.0));
         let before = w.enemies[at].posture;
