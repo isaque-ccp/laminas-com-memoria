@@ -499,6 +499,7 @@ fn two_amulets_of_the_same_kind_and_grade_are_two_rewards() {
         first: false,
     };
     let chest = Treasure {
+        orbs: vec![],
         boss: EnemyKind::Bragar,
         rewards: vec![reward(1), reward(2)],
         fragments: 0,
@@ -530,6 +531,7 @@ fn refusing_never_takes_a_protected_piece_and_the_wallet_stops_at_the_top() {
         first: false,
     };
     let chest = Treasure {
+        orbs: vec![],
         boss: EnemyKind::Bragar,
         rewards: vec![
             reward(in_hand, SWORD),

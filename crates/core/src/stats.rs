@@ -63,6 +63,9 @@ impl Player {
                 add(Source::Power(gear.id), kind, gear.power(&data.loot));
             }
             for a in &gear.affixes {
+                if a.kind == AffixKind::Ward && !gear.ethereal {
+                    continue;
+                }
                 add(Source::Affix(gear.id), a.kind, a.amount());
             }
         }

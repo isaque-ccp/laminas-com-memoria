@@ -613,6 +613,7 @@ pub struct Player {
     pub loadout: Loadout,
     pub(crate) memories: [SwordProgress; SwordId::ALL.len()],
     pub workshop: crate::workshop::Workshop,
+    pub orbs: crate::orb::Pouch,
     /// Cada peça guardada.
     pub(crate) gear: Vec<Gear>,
     /// A peça em uso de cada arma. O jogo lembra mesmo quando ela sai das mãos.
@@ -686,6 +687,7 @@ impl Player {
             loadout: Loadout::default(),
             memories: Default::default(),
             workshop: Default::default(),
+            orbs: Default::default(),
             gear: Vec::new(),
             in_use: [None; SwordId::ALL.len()],
             next_gear: 0,

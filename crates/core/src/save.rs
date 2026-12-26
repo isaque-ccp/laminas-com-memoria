@@ -11,7 +11,8 @@ use crate::gear::{Effect, Gear, GearId, MAX_AFFIX_VALUE, Side, Slot, Spot};
 use crate::lands::{Lands, Place, Realm};
 use crate::loot::{LootDef, Prize, Rarity};
 use crate::map::TILE;
-use crate::math::vec2;
+use crate::math::{Rng, vec2};
+use crate::orb::Pouch;
 use crate::progress::{MAX_LEVEL, MAX_SWORD_LEVEL, SwordProgress, sword_xp_for_next, xp_for_next};
 use crate::loadout::Loadout;
 use crate::workshop::{Item, Workshop};
@@ -97,6 +98,10 @@ struct SaveFile {
     /// O que já foi visto dos outros lugares.
     beyond: Vec<(Place, Vec<String>)>,
     workshop: Workshop,
+    #[serde(default)]
+    orbs: Pouch,
+    dice: Option<std::num::NonZeroU64>,
+    orb_luck: Option<std::num::NonZeroU64>,
     gear: Vec<Gear>,
     in_use: Vec<(SwordId, GearId)>,
     next_gear: GearId,
@@ -150,6 +155,9 @@ pub fn to_text(world: &World) -> String {
         tallies: world.tallies,
         seen: rows(Place::Village).unwrap_or_default(),
         workshop: p.workshop.clone(),
+        orbs: world.orbs_on_exit(),
+        dice: Some(p.dice.state()),
+        orb_luck: Some(world.orb_luck.state()),
         beyond: Place::ALL[1..]
             .iter()
             .filter_map(|&place| rows(place).map(|rows| (place, rows)))
@@ -164,7 +172,7 @@ pub fn to_text(world: &World) -> String {
             .kept_drops()
             .filter_map(|(place, drop)| {
                 let prize = match &drop.prize {
-                    Prize::Orb => return None,
+                    Prize::Orb | Prize::Craft(_) => return None,
                     Prize::Gear(gear) => gear.clone(),
                 };
                 Some(SavedDrop {
@@ -225,6 +233,13 @@ fn open(
 
     let p = &mut world.player;
     p.workshop = file.workshop;
+    p.orbs = file.orbs;
+    if let Some(state) = file.dice {
+        p.dice = Rng::resume(state);
+    }
+    if let Some(state) = file.orb_luck {
+        world.orb_luck = Rng::resume(state);
+    }
     p.level = file.level;
     p.xp = file.xp;
     p.points = file.points;

@@ -30,6 +30,7 @@ pub mod math;
 pub mod melee;
 pub mod modifier;
 pub mod murasaki;
+pub mod orb;
 pub mod player;
 pub mod progress;
 mod rain;

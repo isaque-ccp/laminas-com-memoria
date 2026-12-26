@@ -10,6 +10,7 @@ use crate::gear::{
 use crate::lands::Realm;
 use crate::loot::{CharmKind, LootDef, Rarity};
 use crate::modifier::{ModDef, ModId};
+use crate::orb::{OrbDef, OrbKind};
 pub use crate::skill::SkillBook;
 use crate::skill::{SkillDef, SkillId};
 
@@ -522,6 +523,7 @@ pub struct GameData {
     pub akane: AkaneDef,
     pub murasaki: MurasakiDef,
     pub loot: LootDef,
+    pub orbs: Vec<OrbDef>,
     pub skills: SkillBook,
 }
 
@@ -558,6 +560,19 @@ impl GameData {
         loot.affixes = in_order(file, loot.affixes, &AffixKind::ALL, |a| a.kind)?;
         loot.effects = in_order(file, loot.effects, &Effect::ALL, |e| e.kind)?;
         check_rolls(file, &loot)?;
+        let orbs = read_table(
+            "orbs.ron",
+            include_str!("../../../data/orbs.ron"),
+            &OrbKind::ALL,
+            |o: &OrbDef| o.kind,
+        )?;
+        for orb in &orbs {
+            if orb.name.trim().is_empty() || orb.text.trim().is_empty()
+                || orb.price == Some(0) || orb.price.is_none() != (orb.kind == OrbKind::Curse)
+            {
+                return Err(format!("orbs.ron: nome, texto ou preço inválido em {:?}", orb.kind));
+            }
+        }
         let enemies = read_table("enemies.ron", enemies, &EnemyKind::ALL, |e: &EnemyDef| {
             e.kind
         })?;
@@ -570,8 +585,13 @@ impl GameData {
             akane: ron::from_str(akane).map_err(|e| format!("akane.ron: {e}"))?,
             murasaki: ron::from_str(murasaki).map_err(|e| format!("murasaki.ron: {e}"))?,
             loot,
+            orbs,
             skills,
         })
+    }
+
+    pub fn orb(&self, kind: OrbKind) -> &OrbDef {
+        &self.orbs[kind.index()]
     }
 
     pub fn skill(&self, id: SkillId) -> &SkillDef {

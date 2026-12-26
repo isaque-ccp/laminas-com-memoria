@@ -195,8 +195,11 @@ impl Player {
     pub const COPY_COST: u32 = 5;
 
     pub fn upgrade_price(&self, target: GearId) -> Option<(Rarity, u32)> {
-        let now = self.gear_by(target)?.rarity;
-        let next = now.next()?;
+        let gear = self.gear_by(target)?;
+        if gear.cursed {
+            return None;
+        }
+        let next = gear.rarity.next()?;
         Some((next, next.value() * 2))
     }
 

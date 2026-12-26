@@ -5,6 +5,7 @@ use crate::lands::Place;
 use crate::loot::{Drop, ORB_STEPS, Prize};
 use crate::map::Marker;
 use crate::math::Vec2;
+use crate::orb::Pouch;
 use crate::player::Action;
 use crate::workshop::Item;
 use crate::world::{Event, INTERACT_REACH, World};
@@ -85,7 +86,7 @@ impl World {
     /// Se dá para tocar nesta peça agora.
     fn reaches(&self, drop: &Drop) -> bool {
         let near = (drop.pos - self.player.pos).length() <= INTERACT_REACH;
-        drop.prize != Prize::Orb && drop.age > POP && near
+        matches!(drop.prize, Prize::Gear(_)) && drop.age > POP && near
     }
 
     /// A coisa mais próxima que E alcança. No empate, a peça.
@@ -105,7 +106,7 @@ impl World {
     /// A primeira cópia de uma arma ou de um amuleto não pode ser reciclada do chão.
     pub fn can_scrap(&self, drop: &Drop) -> bool {
         match &drop.prize {
-            Prize::Orb => false,
+            Prize::Orb | Prize::Craft(_) => false,
             Prize::Gear(gear) => match gear.item {
                 Item::Weapon(id) => self.player.owned.contains(&id),
                 Item::Amulet(_) => self.player.gear().iter().any(|g| g.item == gear.item),
@@ -164,7 +165,7 @@ impl World {
     fn pick_up(&mut self, id: u32, events: &mut Vec<Event>) {
         match self.take_drop(id).map(|drop| drop.prize) {
             Some(Prize::Gear(gear)) => self.collect_gear(gear, events),
-            Some(Prize::Orb) | None => {}
+            Some(Prize::Orb | Prize::Craft(_)) | None => {}
         }
     }
 
@@ -184,7 +185,23 @@ impl World {
         });
     }
 
-    /// Passa o tempo no chão. Só as gotas de vida vão sozinhas até o jogador.
+    /// Abrir um jogo salvo também é sair do lugar. A cópia não altera a partida em curso.
+    pub(crate) fn orbs_on_exit(&self) -> Pouch {
+        let mut pouch = self.player.orbs.clone();
+        for drop in &self.drops {
+            if let Prize::Craft(orb) = drop.prize {
+                pouch.add(orb, 1);
+            }
+        }
+        pouch
+    }
+
+    pub(crate) fn gather_orbs(&mut self) {
+        self.player.orbs = self.orbs_on_exit();
+        self.drops.retain(|d| !matches!(d.prize, Prize::Craft(_)));
+    }
+
+    /// Passa o tempo no chão. Gotas de vida e orbes vêm sozinhos até o jogador.
     pub(crate) fn gather(&mut self, events: &mut Vec<Event>) {
         let (at, alive) = (self.player.pos, self.player.alive());
         let hurt = self.player.hp < self.player.max_hp;
@@ -201,21 +218,28 @@ impl World {
                     kept: drop.kept,
                 });
             }
-            if drop.prize != Prize::Orb {
-                return true;
-            }
-            // Com a vida cheia, a gota fica no chão para depois.
-            if alive && drop.age > POP && hurt {
+            let craft = match drop.prize {
+                Prize::Gear(_) => return true,
+                Prize::Orb => None,
+                Prize::Craft(orb) => Some(orb),
+            };
+            // Com a vida cheia, só a gota fica no chão para depois.
+            if alive && drop.age > POP && (hurt || craft.is_some()) {
                 let way = at - drop.pos;
                 if way.length() <= PICK_REACH {
-                    orbs += 1;
+                    if let Some(orb) = craft {
+                        self.player.orbs.add(orb, 1);
+                        events.push(Event::OrbGained { orb, pos: drop.pos });
+                    } else {
+                        orbs += 1;
+                    }
                     return false;
                 }
                 if way.length() <= PULL_REACH {
                     drop.pos += way.normalized() * PULL_SPEED;
                 }
             }
-            drop.age < ORB_STEPS
+            craft.is_some() || drop.age < ORB_STEPS
         });
         for _ in 0..orbs {
             let amount = self.player.max_hp * self.data.loot.orb_heal;

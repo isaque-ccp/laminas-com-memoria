@@ -154,6 +154,7 @@ pub fn sample(world: &mut World) -> Treasure {
     ];
     let rewards = pieces.map(|(item, rarity)| world.grant(item, rarity, rarity == Celestial));
     Treasure {
+        orbs: vec![],
         boss: EnemyKind::Bragar,
         rewards: rewards.into(),
         fragments: 22,
@@ -401,6 +402,7 @@ mod tests {
             w.grant(Item::Amulet(CharmKind::Shell), Rarity::Rare, false),
         ];
         let t = Treasure {
+            orbs: vec![],
             boss: EnemyKind::Bragar,
             rewards,
             fragments: 20,

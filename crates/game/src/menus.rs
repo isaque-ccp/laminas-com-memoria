@@ -961,7 +961,9 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
     let next = selected.and_then(|t| p.upgrade_price(t));
     match selected {
         Some(id) if let Some(gear) = p.gear_by(id) => {
-            if let Some((r, cost)) = next {
+            if gear.cursed {
+                upgrade = "Amaldiçoada".into();
+            } else if let Some((r, cost)) = next {
                 let grade = full_grade(gear.item, r, gear.ethereal);
                 upgrade = format!("{grade} por {cost}");
             }

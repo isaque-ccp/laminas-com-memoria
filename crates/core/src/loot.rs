@@ -4,9 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::blades::{boss_index, pick_blade, rarity_of};
 use crate::data::{EnemyKind, GameData};
-use crate::gear::{AffixDef, AffixKind, EffectDef, Gear, GearId, Slot};
+use crate::gear::{AffixDef, AffixKind, EffectDef, Family, Gear, GearId, Slot};
 use crate::lands::Realm;
 use crate::math::{Rng, Vec2};
+use crate::orb::OrbKind;
 use crate::player::Player;
 use crate::stats::Sheet;
 use crate::wardrobe::draw_wear;
@@ -258,6 +259,7 @@ impl Player {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Prize {
     Orb,
+    Craft(OrbKind),
     Gear(Gear),
 }
 
@@ -265,7 +267,7 @@ impl Prize {
     pub fn equipment(&self) -> Option<(Item, Rarity)> {
         match self {
             Self::Gear(g) => Some((g.item, g.rarity)),
-            Self::Orb => None,
+            Self::Orb | Self::Craft(_) => None,
         }
     }
 }
@@ -287,6 +289,7 @@ pub struct Treasure {
     pub boss: EnemyKind,
     /// A arma e o amuleto garantidos, as peças do baú e os bônus, nesta ordem.
     pub rewards: Vec<Reward>,
+    pub orbs: Vec<OrbKind>,
     /// Os fragmentos do próprio baú, já creditados.
     pub fragments: u32,
 }
@@ -405,9 +408,24 @@ impl World {
             };
             rewards.push(self.grant(item, rarity, rarity != base));
         }
+        let rng = &mut self.orb_luck;
+        let mut orbs = vec![
+            OrbKind::strong(rng),
+            OrbKind::strong(rng),
+            OrbKind::Essence(Family::of(Some(realm))),
+        ];
+        for rare in [OrbKind::Soul, OrbKind::Curse] {
+            if rng.below(5) == 0 {
+                orbs.push(rare);
+            }
+        }
+        for &orb in &orbs {
+            self.player.orbs.add(orb, 1);
+        }
         self.closed_rewards.clear();
         events.push(Event::Treasure(Treasure {
             boss,
+            orbs,
             rewards,
             fragments,
         }));
@@ -443,6 +461,7 @@ impl World {
 
     /// Troca por fragmentos as peças recusadas do baú. Chamar de novo não rende nada.
     pub fn refuse(&mut self, treasure: &Treasure, refused: &[usize]) -> Salvage {
+        self.gather_orbs();
         let (_, pieces) = self.refusable(treasure, refused);
         let result = self.player.recycle_pieces(&pieces).unwrap_or_default();
         let mut rewards = treasure.rewards.clone();
@@ -514,6 +533,17 @@ impl World {
             let gear = self.roll_gear(item, rarity);
             let aside = Vec2 { x: 10.0, y: -5.0 };
             self.leave(Prize::Gear(gear), pos + aside, kind.elite());
+        }
+        if !kind.boss() {
+            let chance = 0.06 * (1.0 + self.player.stat(AffixKind::Luck));
+            if kind.elite() || roll(&mut self.orb_luck) < chance {
+                let orb = OrbKind::simple(&mut self.orb_luck);
+                self.let_fall(Prize::Craft(orb), pos + Vec2 { x: -9.0, y: 0.0 });
+            }
+            if kind.elite() && self.orb_luck.below(5) < 2 {
+                let orb = OrbKind::strong(&mut self.orb_luck);
+                self.let_fall(Prize::Craft(orb), pos + Vec2 { x: 9.0, y: 6.0 });
+            }
         }
         let share = self.player.stat(AffixKind::Thirst) * self.player.max_hp;
         let thirst = self.player.bonus.thirst + share;

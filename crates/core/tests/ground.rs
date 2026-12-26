@@ -255,7 +255,7 @@ fn the_nearest_thing_wins() {
 }
 
 fn equipment(drops: &[Drop]) -> Vec<&Drop> {
-    let pieces = drops.iter().filter(|d| d.prize != Prize::Orb);
+    let pieces = drops.iter().filter(|d| matches!(d.prize, Prize::Gear(_)));
     pieces.collect()
 }
 
@@ -336,7 +336,7 @@ fn common_enemies_and_dens_are_not_saved() {
     let skeleton = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Skeleton && e.den.is_none());
     skeleton.unwrap().hp = 0.0;
     w.step(&NONE);
-    let pieces = |w: &World| w.drops.iter().filter(|d| d.prize != Prize::Orb).count();
+    let pieces = |w: &World| w.drops.iter().filter(|d| matches!(d.prize, Prize::Gear(_))).count();
     assert_eq!(pieces(&w), 3);
     let champion = w.enemies.iter_mut().find(|e| e.den.is_some() && !e.kind.elite());
     let champion = champion.unwrap();

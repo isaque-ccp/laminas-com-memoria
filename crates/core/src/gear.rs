@@ -372,8 +372,11 @@ impl Gear {
         matches!(self.item, Item::Wear(slot, _) if !matches!(slot, Slot::Ring | Slot::Amulet))
     }
 
-    /// Sobe um grau, mantendo o que já tinha. O espaço novo fica vazio. Devolve `false` na celestial.
+    /// Sobe um grau, mantendo o que já tinha. O espaço novo fica vazio. Recusa celestiais e amaldiçoadas.
     pub fn raise(&mut self, loot: &LootDef, rng: &mut Rng) -> bool {
+        if self.cursed {
+            return false;
+        }
         let Some(next) = self.rarity.next() else {
             return false;
         };
@@ -426,6 +429,12 @@ impl Gear {
 
     /// Sorteia o valor de um status neste tier. Na arma, vale o dobro.
     pub fn draw(&self, kind: AffixKind, tier: u8, loot: &LootDef, rng: &mut Rng) -> Affix {
+        let (low, high, step) = self.range(kind, tier, loot);
+        let value = low + step * rng.below(((high - low) / step + 1) as usize) as u32;
+        Affix { kind, tier, value }
+    }
+
+    pub(crate) fn range(&self, kind: AffixKind, tier: u8, loot: &LootDef) -> (u32, u32, u32) {
         let tiers = &loot.affixes[kind as usize].tiers;
         let (low, high) = match tiers.get(tier as usize - 1) {
             Some(&range) => range,
@@ -444,12 +453,11 @@ impl Gear {
         } else {
             1
         };
-        let value = low + step * rng.below(((high - low) / step + 1) as usize) as u32;
-        Affix { kind, tier, value }
+        (low, high, step)
     }
 
     /// Sorteia status nos espaços vazios até a peça ter `count`.
-    fn fill(&mut self, count: usize, loot: &LootDef, rng: &mut Rng) {
+    pub(crate) fn fill(&mut self, count: usize, loot: &LootDef, rng: &mut Rng) {
         while self.affixes.len() < count {
             let pool = self.pool(loot);
             let total: u32 = pool.iter().map(|p| p.1).sum();

@@ -326,6 +326,7 @@ fn kept_rewards_fill_slots_by_grade_after_refusals() {
     let rewards = [Rarity::Common, Rarity::Rare, Rarity::Epic].map(|r| w.grant(ring, r, false));
     assert!(rewards.iter().all(|r| !r.first));
     let chest = laminas_core::loot::Treasure {
+        orbs: vec![],
         boss: EnemyKind::Bragar,
         rewards: rewards.to_vec(),
         fragments: 0,

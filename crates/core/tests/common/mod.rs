@@ -534,7 +534,7 @@ pub fn pick_up(w: &mut World) -> Vec<Event> {
     let from = w.player.pos;
     let mut events = Vec::new();
     for _ in 0..40 {
-        let mut pieces = w.drops.iter().filter(|d| d.prize != Prize::Orb);
+        let mut pieces = w.drops.iter().filter(|d| matches!(d.prize, Prize::Gear(_)));
         let Some((id, at)) = pieces.next().map(|d| (d.id, d.pos)) else {
             w.player.pos = from;
             return events;

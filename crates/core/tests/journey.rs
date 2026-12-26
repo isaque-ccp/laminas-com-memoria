@@ -85,7 +85,7 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
 /// Devolve também qual, para o robô poder desistir dela como desiste de um inimigo.
 fn plunder(w: &World, given_up: &[u32], build: Option<Build>) -> Option<(u32, Input)> {
     let wanted = |drop: &&Drop| match &drop.prize {
-        Prize::Orb => false,
+        Prize::Orb | Prize::Craft(_) => false,
         Prize::Gear(gear) => match gear.item {
             Item::Weapon(id) if build.is_some() => !w.player.owned.contains(&id)
                 || gear.strength() > w.player.edge(id),

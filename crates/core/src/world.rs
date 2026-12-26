@@ -55,6 +55,7 @@ pub enum Echo {
 /// O que aconteceu em um passo, para a tela e o som reagirem.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    OrbGained { orb: crate::orb::OrbKind, pos: Vec2 },
     Dodged,
     /// Escapou de um golpe no último instante.
     PerfectDodge {
@@ -451,6 +452,7 @@ pub struct World {
     rng: Rng,
     /// Sorteios do que cai, separados dos golpes dos chefes.
     pub(crate) luck: Rng,
+    pub(crate) orb_luck: Rng,
     /// Peças do último baú concluído, para não repetir a escolha.
     pub(crate) closed_rewards: Vec<crate::workshop::Piece>,
     /// Passos desde que o jogador caiu.
@@ -521,6 +523,7 @@ impl World {
             dens: Default::default(),
             rng: Rng::new(seed),
             luck: Rng::new(!seed),
+            orb_luck: Rng::new(!seed).aside(),
             closed_rewards: Vec::new(),
             fallen: 0,
             passing: None,
@@ -543,6 +546,7 @@ impl World {
     /// Muda de lugar, sem mexer no jogador. Devolve se o lugar existe.
     fn move_to(&mut self, place: Place) -> bool {
         if place != self.place && self.lands.get(place).is_some() {
+            self.gather_orbs();
             self.trade(self.place);
             self.trade(place);
             self.place = place;

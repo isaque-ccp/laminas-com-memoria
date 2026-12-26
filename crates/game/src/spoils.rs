@@ -198,7 +198,7 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
         // O clarão de uma peça logo abaixo da tela ainda aparece nela.
         let reach=Rect::new(view.x-24.0,view.y,view.w+48.0,view.h+height(r));
         if !reach.contains(vec2(d.pos.x,d.pos.y)) {continue;}
-        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
+        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb|Prize::Craft(_)=>None};
         let ether=matches!(&d.prize,Prize::Gear(g) if g.trades_life());
         show(sprites,(item,origin,ether),r,d.age,d.pos.x,d.pos.y,&bodies);
         let gap=(d.pos-s.world.player.pos).length();
@@ -208,7 +208,7 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
     }
     // A peça em foco já tem a ficha.
     if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
-        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb=>None};
+        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb|Prize::Craft(_)=>None};
         let ethereal=matches!(&d.prize,Prize::Gear(g) if g.ethereal);
         let (name,grade)=label(s,item,origin,ethereal,r);
         let text=format!("{name}  /  {grade}");
@@ -851,7 +851,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
     let drop = found?;
     let gear = match &drop.prize {
         Prize::Gear(gear) => gear.clone(),
-        Prize::Orb => return None,
+        Prize::Orb | Prize::Craft(_) => return None,
     };
     let can_scrap = world.can_scrap(drop);
     let scrap = format!("segure E  reciclar +{}", gear.rarity.value());

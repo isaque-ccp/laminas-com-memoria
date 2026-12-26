@@ -943,6 +943,7 @@ impl Session {
                 let trades = gear.is_some_and(Gear::trades_life);
                 self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:false,new:false});
             }
+            Event::OrbGained { .. } => self.save_due = true,
             Event::Scrapped { fragments, .. } => {
                 self.save_due = true;
                 self.toast(format!("Reciclada: +{fragments} fragmentos"));

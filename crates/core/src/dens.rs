@@ -4,10 +4,12 @@
 use crate::blades::{pick_blade, rarity_of};
 use crate::data::EnemyKind;
 use crate::enemy::Enemy;
+use crate::gear::Family;
 use crate::lands::Place;
 use crate::loot::{CharmKind, Prize};
 use crate::map::Marker;
 use crate::math::{Vec2, vec2};
+use crate::orb::OrbKind;
 use crate::wardrobe::draw_wear;
 use crate::workshop::Item;
 use crate::world::{Event, World};
@@ -103,5 +105,11 @@ impl World {
         let rarity = self.lucky_grade(rarity, fortune, events);
         let gear = self.roll_gear(item, rarity);
         self.let_fall(Prize::Gear(gear), at + vec2(0.0, 22.0));
+        for x in [-12.0, 12.0] {
+            let orb = OrbKind::simple(&mut self.orb_luck);
+            self.let_fall(Prize::Craft(orb), at + vec2(x, 5.0));
+        }
+        let essence = OrbKind::Essence(Family::of(realm));
+        self.let_fall(Prize::Craft(essence), at + vec2(0.0, 10.0));
     }
 }

@@ -111,7 +111,7 @@ fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
                 Item::Amulet(k) => charm = Some(k),
                 Item::Wear(..) => {}
             },
-            Prize::Orb => {}
+            Prize::Orb | Prize::Craft(_) => {}
         }
     }
     (
@@ -162,7 +162,8 @@ fn a_den_leaves_three_pieces() {
         for den in 0..3 {
             let mut w = arrived(place);
             prizes(&mut w, den);
-            assert_eq!(w.drops.len(), 3);
+            assert_eq!(w.drops.iter().filter(|d| d.prize.equipment().is_some()).count(), 3);
+            assert_eq!(w.drops.len(), 6);
             let events = pick_up(&mut w);
             let items: Vec<_> = events
                 .iter()
