@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use common::*;
 use laminas_core::data::{ClassId, SwordId};
-use laminas_core::gear::{Affix, AffixKind, GearId, Slot};
+use laminas_core::gear::{Affix, AffixKind, Family, Gear, GearId, Slot};
 use laminas_core::input::Input;
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
@@ -903,4 +903,54 @@ fn a_realm_piece_swapped_after_the_shot_left_does_not_change_it() {
     arm(&mut w, SwordId::FimDeTarde, &[]);
     pinned(&mut w, NONE, 40);
     assert!(w.enemies[0].burning > 0);
+}
+
+/// O dano de dez segundos de golpes leves com uma Vento Raso destes status, e a peça.
+fn ten_seconds(stats: &[(AffixKind, u32)]) -> (i32, Gear) {
+    let mut w = World::arena(data(), ClassId::Ronin, SwordId::VentoRaso, 1);
+    let mut gear = w.roll_gear(Item::Weapon(SwordId::VentoRaso), Rarity::Rare);
+    (gear.effect, gear.extra) = (None, None);
+    gear.affixes = stats.iter().map(|&(kind, value)| Affix { kind, tier: 3, value }).collect();
+    w.collect_gear(gear.clone(), &mut Vec::new());
+    assert!(w.player.equip_gear(0, gear.id));
+    w.player.facing = Dir8::Right;
+    dummy(&mut w, vec2(14.0, 0.0));
+    let start = w.player.pos;
+    let mut total = 0;
+    for _ in 0..600 {
+        (w.enemies[0].hp, w.enemies[0].posture) = (100_000.0, 100_000.0);
+        w.enemies[0].pos = start + vec2(14.0, 0.0);
+        w.player.pos = start;
+        total += hits(&w.step(&LIGHT)).iter().sum::<i32>();
+    }
+    (total, gear)
+}
+
+#[test]
+fn the_damage_per_second_shown_agrees_with_the_fight() {
+    let (sharp, old) = ten_seconds(&[(AffixKind::Edge, 60)]);
+    let (quick, new) = ten_seconds(&[(AffixKind::Haste, 200)]);
+    let shown = laminas_core::gear::compare(&new, Some(&old), &data(), 0.0).pace as f32;
+    let real = (quick as f32 / sharp as f32 - 1.0) * 100.0;
+    assert!(real > 5.0 && (shown - real).abs() < 6.0, "mostra {shown}%, a luta faz {real}%");
+}
+
+#[test]
+fn a_perfect_dodge_gives_back_only_what_it_cost() {
+    for light in [0, 400] {
+        let mut w = World::arena(data(), ClassId::Ronin, SwordId::VentoRaso, 1);
+        let mut gear = w.roll_gear(Item::Wear(Slot::Boot, Family::Venom), Rarity::Rare);
+        gear.affixes = vec![Affix { kind: AffixKind::Light, tier: 5, value: light }];
+        let id = gear.id;
+        w.collect_gear(gear, &mut Vec::new());
+        assert!(w.wear(id));
+        w.player.stamina = 60.0;
+        striking_skeleton(&mut w, 1.0, 3);
+        let mut input = NONE;
+        input.dodge = true;
+        w.step(&input);
+        let events = run(&mut w, NONE, 6);
+        assert!(events.iter().any(|e| matches!(e, Event::PerfectDodge { .. })), "{events:?}");
+        assert!((w.player.stamina - 60.0).abs() < 1.5, "{light}: {}", w.player.stamina);
+    }
 }

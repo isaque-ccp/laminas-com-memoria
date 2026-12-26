@@ -8,6 +8,7 @@ use crate::blades::EDGE;
 use crate::data::{GameData, SwordId};
 use crate::lands::Realm;
 use crate::loot::{LootDef, Rarity};
+use crate::stats::Sheet;
 use crate::math::Rng;
 use crate::workshop::Item;
 
@@ -521,13 +522,19 @@ impl Gear {
         self.origin.map_or(1.0, |realm| ORIGINS[realm as usize])
     }
 
-    /// Dano por segundo do golpe leve, para comparar armas. 0 se não é arma. `worn` é o dano do que
-    /// se veste: ele se soma ao Fio, então pesa em quanto o Fio rende.
-    pub fn pace(&self, data: &GameData, worn: f32) -> f32 {
+    /// Dano por segundo do golpe leve, para comparar armas, com a velocidade e a média dos críticos. 0
+    /// se não é arma. `worn` é o que se veste: soma aos status da arma, então pesa no quanto eles rendem.
+    pub fn pace(&self, data: &GameData, worn: impl Into<Sheet>) -> f32 {
         self.sword().map_or(0.0, |id| {
             let sword = data.sword(id);
-            let edge = 1.0 + worn + self.amount(AffixKind::Edge);
-            sword.base / sword.light_s * self.strength() * edge
+            let mut sheet = worn.into();
+            for a in &self.affixes {
+                sheet.add(a.kind, a.amount());
+            }
+            let edge = 1.0 + sheet.get(AffixKind::Edge);
+            let haste = 1.0 + sheet.get(AffixKind::Haste);
+            let crit = 1.0 + sheet.get(AffixKind::Keen) * (1.0 + sheet.get(AffixKind::Cruel));
+            sword.base / sword.light_s * self.strength() * edge * haste * crit
         })
     }
 }
@@ -555,7 +562,8 @@ pub struct Comparison {
     pub rows: Vec<(AffixKind, u32, u32)>,
 }
 
-pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData, worn: f32) -> Comparison {
+pub fn compare(new: &Gear, old: Option<&Gear>, data: &GameData, worn: impl Into<Sheet>) -> Comparison {
+    let worn = worn.into();
     let now = new.pace(data, worn);
     let before = old.map_or(0.0, |gear| gear.pace(data, worn));
     let pace = if now > 0.0 && before > 0.0 {

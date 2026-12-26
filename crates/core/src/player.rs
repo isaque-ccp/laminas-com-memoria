@@ -892,7 +892,7 @@ impl Player {
             return false;
         }
         self.rewarded = true;
-        self.stamina = (self.stamina + DODGE_COST).min(self.max_stamina);
+        self.stamina = (self.stamina + self.dodge_cost()).min(self.max_stamina);
         self.focus = ticks(FOCUS_S);
         true
     }

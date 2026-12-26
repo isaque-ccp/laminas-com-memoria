@@ -7,6 +7,7 @@ use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Prize, Rarity};
 use laminas_core::map::TILE;
 use laminas_core::player::Player;
+use laminas_core::stats::Sheet as StatSheet;
 use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
@@ -432,6 +433,9 @@ fn stat_lines(all: &mut Vec<Line>, gear: &Gear, rows: &[(AffixKind, u32, u32)], 
             let tenths = change % 10 != 0;
             let change = if tenths { change } else { change / 10 };
             let own = gear.affixes.iter().find(|a| a.kind == kind);
+            let name = data.loot.affixes[kind as usize].name.as_str();
+            // Desfeito o éter, o status fica guardado na peça, sem agir.
+            let asleep = kind == AffixKind::Ward && new > 0 && !gear.ethereal;
             Line {
                 value,
                 delta: compared.then_some(change),
@@ -441,7 +445,11 @@ fn stat_lines(all: &mut Vec<Line>, gear: &Gear, rows: &[(AffixKind, u32, u32)], 
                 tier: own.map(|a| a.tier),
                 sealed: own.is_some() && gear.sealed == Some(kind),
                 side: Some(side),
-                ..line(Tone::Stat, data.loot.affixes[kind as usize].name.clone())
+                ..if asleep {
+                    line(Tone::Empty, format!("{name} (parado)"))
+                } else {
+                    line(Tone::Stat, name)
+                }
             }
         };
         all.extend(of_side().filter(|r| r.1 > 0).map(row));
@@ -505,7 +513,7 @@ pub fn lines(
     against: Option<&Gear>,
     set: Option<usize>,
     data: &GameData,
-    worn: f32,
+    worn: impl Into<StatSheet>,
 ) -> Vec<Line> {
     let grade = hud::full_grade(gear.item, gear.rarity, gear.ethereal);
     let mut all = vec![
@@ -518,7 +526,7 @@ pub fn lines(
         }
     }
     match gear.item {
-        Item::Weapon(_) => weapon_lines(&mut all, gear, against, data, worn),
+        Item::Weapon(_) => weapon_lines(&mut all, gear, against, data, worn.into()),
         Item::Wear(..) | Item::Amulet(_) => wear_lines(&mut all, gear, against, set, data),
     }
     let of = |effect: Effect| data.loot.effects.iter().find(|e| e.kind == effect);
@@ -548,7 +556,7 @@ fn weapon_lines(
     gear: &Gear,
     against: Option<&Gear>,
     data: &GameData,
-    worn: f32,
+    worn: StatSheet,
 ) {
     let change = compare(gear, against, data, worn);
     if let Some(old) = against {
@@ -656,8 +664,8 @@ pub struct Card<'a> {
     pub set: Option<usize>,
     /// A vida e o escudo que esta peça e a comparada trocam.
     pub trade: Option<Trade>,
-    /// O dano do que o jogador veste, que se soma ao da espada.
-    pub damage: f32,
+    /// Os status do que o jogador veste, que se somam aos da arma.
+    pub worn: StatSheet,
     /// Mostra "Nova!" ao lado do grau.
     pub new: bool,
     pub footer: &'a [&'a str],
@@ -785,7 +793,7 @@ struct Block {
 
 /// Todas as linhas da ficha, sem olhar a largura.
 fn whole(card: &Card, data: &GameData) -> Vec<Line> {
-    let mut all = lines(card.gear, card.against, card.set, data, card.damage);
+    let mut all = lines(card.gear, card.against, card.set, data, card.worn);
     if let Some(trade) = card.trade {
         // Antes do efeito, que é sempre o último e tem o texto embaixo.
         let at = all.iter().position(|l| l.tone == Tone::Effect).unwrap_or(all.len());
@@ -900,6 +908,7 @@ fn page(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f3
 }
 
 /// As linhas da página à vista, e a altura que a ficha ocupa.
+#[cfg(test)]
 pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
     let (rows, _, height) = page(card, data, font, area);
     (rows, height)
@@ -1083,7 +1092,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
         against: against.as_ref(),
         set: set_count(&world.player, &gear),
         trade: Trade::of(&world.player, &world.data.loot, &gear, against.as_ref()),
-        damage: world.player.bonus.sheet.get(AffixKind::Edge),
+        worn: world.player.bonus.sheet,
         new: never_owned(&world.player, &gear),
         footer: match (can_scrap, area.x < VIEW_W / 2.0) {
             (false, _) => &["E  pegar"],
@@ -1154,7 +1163,7 @@ pub(crate) mod tests {
             against: Some(&old),
             set: None,
             trade: None,
-            damage: 0.0,
+            worn: Default::default(),
             new: true,
             footer: &["E  pegar", "segure E  reciclar +1000"],
             progress: None,
@@ -1568,7 +1577,7 @@ pub(crate) mod tests {
             }
             shown.extend(rows);
         }
-        let whole = lines(card.gear, card.against, card.set, data, card.damage);
+        let whole = lines(card.gear, card.against, card.set, data, card.worn);
         let rows = |tone| shown.iter().filter(move |r| r.tone == tone);
         let words = told(&shown);
         for line in &whole {
@@ -1635,7 +1644,7 @@ pub(crate) mod tests {
                     against: against.as_ref(),
                     set,
                     trade: trade_of(gear, against.as_ref()),
-                    damage: 0.0,
+                    worn: Default::default(),
                     new: !matches!(gear.item, Item::Wear(..)),
                     footer: if area.x < 160.0 { &one } else { &two },
                     progress: Some(0.5),
@@ -1669,7 +1678,7 @@ pub(crate) mod tests {
                     against,
                     set: Some(4),
                     trade: trade_of(&new, against),
-                    damage: 0.0,
+                    worn: Default::default(),
                     new: true,
                     footer: if area.x > 160.0 && area.w == 145.0 { &two } else { &one },
                     progress: Some(0.5),
@@ -1701,7 +1710,7 @@ pub(crate) mod tests {
             against: Some(&old),
             set: None,
             trade: None,
-            damage: 0.0,
+            worn: Default::default(),
             new: false,
             footer: &["Livre / vale 100 frag."],
             progress: None,
@@ -1723,7 +1732,7 @@ pub(crate) mod tests {
             against: None,
             set: None,
             trade: None,
-            damage: 0.0,
+            worn: Default::default(),
             new: false,
             footer: &["E  pegar"],
             progress: None,

@@ -592,7 +592,7 @@ mod tests {
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
             other.affixes=theirs.clone();
-            let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,damage: 0.0, new:false,footer:&footer,progress:None,page:0};
+            let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,worn: Default::default(), new:false,footer:&footer,progress:None,page:0};
             let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
             let rows=pages.concat();
             assert!(height<=SHEET.h,"{effect:?}: {height}");
@@ -603,7 +603,7 @@ mod tests {
             if gear.sword().is_some() {continue;}
             let set=gear.item.realm().map(|_|3);
             let trade=crate::spoils::tests::trade_of(&gear,against.as_ref());
-            let card=Card{gear:&gear,against:against.as_ref(),set,trade,damage: 0.0, new:false,footer:&footer,progress:None,page:0};
+            let card=Card{gear:&gear,against:against.as_ref(),set,trade,worn: Default::default(), new:false,footer:&footer,progress:None,page:0};
             let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
             let rows=pages.concat();
             assert!(height<=SHEET.h,"{gear:?} vs {against:?}: {height}");

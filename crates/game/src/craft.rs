@@ -178,7 +178,7 @@ pub fn changed_lines(world: &World, data: &GameData, before: &Gear, after: &Gear
         .collect();
     for line in &mut all {
         match line.tone {
-            Tone::Stat => {
+            Tone::Stat | Tone::Empty => {
                 line.delta = None;
                 line.was = line.kind.and_then(|kind| was(kind, before, after));
             }
@@ -341,6 +341,9 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
             let (out, ward) = (out.round(), ward.round());
             if gear.ethereal {
                 odds.head.push("Desfaz a troca:".into());
+                if has(AffixKind::Ward) {
+                    odds.head.push("O Escudo máximo fica parado.".into());
+                }
                 odds.rows = vec![row("Vida que volta", format!("+{out}")), row("Escudo que sai", format!("-{ward}"))];
             } else {
                 odds.head.push("Torna a armadura etérea:".into());
@@ -555,7 +558,7 @@ fn piece(app: &App, world: &World, gear: &Gear, font: &Font) {
         against: None,
         set: spoils::set_count(player, gear),
         trade: Trade::of(player, &app.data.loot, gear, None),
-        damage: player.bonus.sheet.get(AffixKind::Edge),
+        worn: player.bonus.sheet,
         new: false,
         footer: &[],
         progress: None,
@@ -940,7 +943,7 @@ mod tests {
                 against: None,
                 set: Some(4),
                 trade: None,
-                damage: 0.0,
+                worn: Default::default(),
                 new: false,
                 footer: &[],
                 progress: None,

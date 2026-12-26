@@ -160,7 +160,7 @@ fn rate_text(rate: f32) -> String {
 }
 
 /// Quanta vida um inimigo derrotado devolve.
-fn kill_heal(p: &Player) -> f32 {
+pub fn kill_heal(p: &Player) -> f32 {
     let share = p.stat(AffixKind::Thirst) * p.max_hp;
     (p.bonus.thirst + share) * (1.0 + p.stat(AffixKind::Mend))
 }

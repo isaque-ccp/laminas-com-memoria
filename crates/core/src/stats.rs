@@ -28,6 +28,15 @@ impl Sheet {
     }
 }
 
+/// Só o Dano, para comparar armas sem olhar o resto.
+impl From<f32> for Sheet {
+    fn from(edge: f32) -> Sheet {
+        let mut sheet = Sheet::default();
+        sheet.add(AffixKind::Edge, edge);
+        sheet
+    }
+}
+
 /// O maior valor que vale de um status, para os que têm limite.
 pub fn cap(kind: AffixKind) -> Option<f32> {
     match kind {

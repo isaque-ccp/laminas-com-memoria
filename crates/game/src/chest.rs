@@ -5,7 +5,7 @@ use laminas_core::blades::Blade;
 #[cfg(test)]
 use laminas_core::loot::Charm;
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::gear::{AffixKind, Gear};
+use laminas_core::gear::Gear;
 use laminas_core::loot::{CharmKind, Rarity, Reward, Treasure};
 use laminas_core::orb::OrbKind;
 use laminas_core::player::Player;
@@ -352,7 +352,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             against: old.as_ref(),
             set: spoils::set_count(&world.player, &gear),
             trade: Trade::of(&world.player, &world.data.loot, &gear, old.as_ref()),
-            damage: world.player.bonus.sheet.get(AffixKind::Edge),
+            worn: world.player.bonus.sheet,
             // O amuleto novo já é anunciado pela ficha, com o gênero certo.
             new: reward.first,
             footer: &[&footer],
@@ -507,7 +507,7 @@ mod tests {
                 against: old.as_ref(),
                 set,
                 trade: spoils::tests::trade_of(&gear, old.as_ref()),
-                damage: 0.0,
+                worn: Default::default(),
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
@@ -538,7 +538,7 @@ mod tests {
                 against: Some(&old),
                 set: None,
                 trade: None,
-                damage: 0.0,
+                worn: Default::default(),
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
@@ -564,7 +564,7 @@ mod tests {
                 against: old.as_ref(),
                 set,
                 trade: spoils::tests::trade_of(&gear, old.as_ref()),
-                damage: 0.0,
+                worn: Default::default(),
                 new: matches!(gear.item, Item::Amulet(_)),
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,

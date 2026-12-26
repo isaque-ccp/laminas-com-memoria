@@ -482,7 +482,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
             against: None,
             set: None,
             trade: None,
-            damage: player.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),
+            worn: player.bonus.sheet,
             new: false,
             footer: &lines,
             progress: None,
@@ -835,7 +835,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
         let trade=Trade::of(p,&app.data.loot,gear,against.as_ref());
-        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),new:false,footer:&lines,progress:None,page:app.page};
+        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,worn: p.bonus.sheet,new:false,footer:&lines,progress:None,page:app.page};
         sheet(&card,&app.data,font,SHEET);
     }else{
         panel(sprites,175.0,17.0,142.0,127.0);
@@ -936,7 +936,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
                 against: None,
                 set: crate::spoils::set_count(p, gear),
                 trade: Trade::of(p, &app.data.loot, gear, None),
-                damage: p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),
+                worn: p.bonus.sheet,
                 new: false,
                 footer: &lines,
                 progress: None,
@@ -1224,7 +1224,7 @@ mod tests {
                     against: None,
                     set: None,
                     trade: None,
-                    damage: 0.0,
+                    worn: Default::default(),
                     new: false,
                     footer: &lines,
                     progress: None,

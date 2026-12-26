@@ -213,7 +213,7 @@ pub fn totals(p: &Player) -> Vec<Total> {
             all.push(total(label, format!("+{}%", percent(value))));
         }
     }
-    let thirst = b.thirst + p.stat(AffixKind::Thirst) * p.max_hp;
+    let thirst = crate::statbook::kill_heal(p);
     for (label, value) in [("Sede", thirst), ("Véu", b.veil)] {
         if value > 0.0 {
             all.push(total(label, format!("+{}", value.round())));
@@ -612,7 +612,7 @@ fn piece_sheet(
         against,
         set: set_count(p, gear),
         trade: Trade::of(p, &app.data.loot, gear, against),
-        damage: p.bonus.sheet.get(AffixKind::Edge),
+        worn: p.bonus.sheet,
         new: false,
         footer,
         progress: None,
@@ -1201,7 +1201,7 @@ mod tests {
                 gear,
                 against: Some(&old),
                 trade: crate::spoils::tests::trade_of(gear, Some(&old)),
-                damage: 0.0,
+                worn: Default::default(),
                 new: false,
                 set: gear.item.realm().filter(|_| gear.sword().is_none()).map(|_| 4),
                 footer: &[],
