@@ -63,6 +63,7 @@ fn keys_menu(playing: bool, pressed: impl Fn(KeyCode) -> bool) -> Vec<MenuAction
         (Pause, &[KeyCode::Escape]),
         (Gear, &[KeyCode::I]),
         (Map, &[KeyCode::M]),
+        (More, &[KeyCode::V]),
     ];
     let menu: &[(MenuAction, &[KeyCode])] = &[
         (Up, &[KeyCode::W, KeyCode::Up]),
@@ -78,6 +79,7 @@ fn keys_menu(playing: bool, pressed: impl Fn(KeyCode) -> bool) -> Vec<MenuAction
         (Map, &[KeyCode::M]),
         (Erase, &[KeyCode::X, KeyCode::Delete]),
         (Filter,&[KeyCode::F]),(Previous,&[KeyCode::Q]),(Next,&[KeyCode::R]),
+        (More, &[KeyCode::V]),
     ];
     let table = if playing { game } else { menu };
     let hit = |(_, keys): &&(MenuAction, &[KeyCode])| keys.iter().any(|k| pressed(*k));
@@ -242,6 +244,8 @@ fn menu_button(button: Button, playing: bool) -> Option<MenuAction> {
         Button::Select => MenuAction::Inventory,
         Button::Start => MenuAction::Pause,
         Button::RightThumb => MenuAction::Map,
+        // Passa a página de uma ficha: no chão e nos menus.
+        Button::LeftThumb => MenuAction::More,
         _ if playing => return None,
         // Nos menus, LT continua trocando de tela como antes.
         Button::LeftTrigger2 => MenuAction::Map,

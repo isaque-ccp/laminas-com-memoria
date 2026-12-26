@@ -421,7 +421,7 @@ fn slot_hint(world: &World, slot: usize) -> String {
         Some(_) => "F modificadores   ",
         None => "",
     };
-    format!("E {e}   {f}Tab jogo   Esc sair")
+    format!("E {e}   {f}Tab status   Esc sair")
 }
 
 /// O que E faz com a skill sob o cursor da grade, se faz algo.
@@ -1292,7 +1292,7 @@ fn hints() -> Vec<String> {
     .into();
     for e in ["ver skills", "escolher", "trocar"] {
         for f in ["", "F modificar   ", "F modificadores   "] {
-            all.push(format!("E {e}   {f}Tab jogo   Esc sair"));
+            all.push(format!("E {e}   {f}Tab status   Esc sair"));
         }
     }
     for action in [
@@ -1380,6 +1380,7 @@ mod tests {
             Screen::Backpack,
             Screen::Outfit,
             Screen::Skills,
+            Screen::Status,
             Screen::Playing,
         ] {
             app.act(MenuAction::Inventory);

@@ -73,6 +73,13 @@ pub const HANDS: [[(f32, f32); 4]; 3] = [
     [(43.0, 45.0), (23.0, 39.0), (32.0, 36.0), (28.0, 39.0)],
 ];
 
+impl Canvas {
+    /// A fonte, para quem precisa medir nomes fora do desenho.
+    pub fn font(&self) -> &Font {
+        &self.font
+    }
+}
+
 /// Desenha o jogo em 320×180, com o dobro de detalhe, e amplia para a janela.
 pub struct Canvas {
     sprites: Sprites,

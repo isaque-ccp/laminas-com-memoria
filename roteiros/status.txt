@@ -117,3 +117,235 @@ menu confirma
 foto forja-02-melhorada
 menu cima
 foto forja-03-fortuna
+menu volta
+30
+# A aba Status: no nível 1, no 30 e nas sete classes.
+classe ronin
+30
+menu confirma
+30
+status
+2
+foto status-01-nivel-1
+menu baixo
+foto status-02-dano-nivel-1
+menu volta
+classe ronin
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-10-ronin
+menu baixo
+menu baixo
+menu baixo
+foto status-03-velocidade
+menu proxima
+foto status-04-fogo
+menu proxima
+menu proxima
+foto status-05-vida
+menu volta
+classe cavaleiro
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-11-cavaleiro
+menu volta
+classe berserker
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-12-berserker
+menu volta
+classe assassino
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-13-assassino
+menu volta
+classe arqueiro
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-14-arqueiro
+menu volta
+classe mago
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-15-mago
+menu volta
+classe monge
+30
+menu confirma
+30
+tudo
+equipa
+espada 1
+nivel 30
+60
+status
+2
+menu baixo
+foto status-16-monge
+menu volta
+# Pelo Tab: mochila, equipamento, skills e status.
+menu inventario
+menu inventario
+menu inventario
+menu inventario
+2
+foto status-06-pelo-tab
+menu inventario
+30
+# A troca etérea: a vida que sai e o escudo, com o nome da peça.
+classe cavaleiro
+30
+menu confirma
+30
+tudo
+pior guardada
+menu inventario
+menu direita
+menu inventario
+menu baixo
+menu confirma
+menu direita
+menu confirma
+menu volta
+menu volta
+status
+2
+menu proxima
+menu proxima
+menu proxima
+menu proxima
+foto status-07-vida-eterea
+menu baixo
+foto status-08-escudo
+menu volta
+# Os avisos de ponto no jogo.
+classe cavaleiro
+30
+menu confirma
+30
+tudo
+60
+foto status-09-aviso
+# A pior ficha em cada tela: V vira a página.
+classe ronin
+30
+menu confirma
+30
+pior
+200
+foto pior-01-chao-pagina-1
+menu mais
+foto pior-02-chao-pagina-2
+menu mais
+foto pior-03-chao-pagina-3
+classe ronin
+30
+menu confirma
+30
+pior guardada
+menu inventario
+menu direita
+foto pior-04-mochila
+menu inventario
+menu baixo
+foto pior-05-vestida
+menu confirma
+menu direita
+foto pior-06-lista-pagina-1
+menu mais
+foto pior-07-lista-pagina-2
+menu mais
+foto pior-08-lista-pagina-3
+menu volta
+menu mapa
+foto pior-09-forja-pagina-1
+menu mais
+foto pior-09-forja-pagina-2
+menu volta
+classe ronin
+30
+menu confirma
+30
+pior bau
+60
+foto pior-10-bau-pagina-1
+menu mais
+foto pior-11-bau-pagina-2
+menu confirma
+30
+# Uma peça comum de cada tipo, no chão.
+classe ronin
+30
+menu confirma
+30
+peca 3 luva
+200
+foto peca-luva
+classe ronin
+30
+menu confirma
+30
+peca 6 amuleto
+200
+foto peca-amuleto
+classe ronin
+30
+menu confirma
+30
+peca 7 arma
+200
+foto peca-arma

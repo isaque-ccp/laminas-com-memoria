@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use laminas_core::boss::BossMove;
 use laminas_core::data::{ClassId, EnemyKind};
 use laminas_core::flask::FlaskKind;
+use laminas_core::gear::{Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
 use laminas_core::modifier::ModId;
@@ -29,6 +30,12 @@ pub enum Cue {
     Sword(usize),
     /// Deixa no chão uma arma do grau de índice 0 a 6, cada grau num ponto para caberem lado a lado.
     Piece(usize),
+    /// Deixa no chão, ao lado do jogador, uma peça deste grau e deste espaço.
+    PieceAt(usize, Spot),
+    /// Abre a aba Status.
+    Status,
+    /// Veste a pior peça antiga e põe a pior nova no chão, na mochila ou no baú.
+    Worst(Where),
     /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
     Foe {
         x: i32,
@@ -112,6 +119,14 @@ pub enum Cue {
     Rule(u32),
 }
 
+/// Onde a pior ficha aparece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    Floor,
+    Kept,
+    Chest,
+}
+
 /// Pasta das fotos e roteiro, vindos da linha de comando.
 pub struct Capture {
     pub dir: PathBuf,
@@ -182,10 +197,32 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "regra" => Some(Cue::Rule(
                 number(word("a porcentagem")?)?.clamp(0, 100) as u32
             )),
-            "peca" => match number(word("o grau")?)? {
-                n @ 1..=7 => Some(Cue::Piece(n as usize - 1)),
-                _ => return Err(fail("os graus vão de 1 a 7")),
-            },
+            "peca" => {
+                let grade = match number(word("o grau")?)? {
+                    n @ 1..=7 => n as usize - 1,
+                    _ => return Err(fail("os graus vão de 1 a 7")),
+                };
+                Some(match words.next() {
+                    None => Cue::Piece(grade),
+                    Some(spot) => Cue::PieceAt(grade, match spot {
+                        "arma" => Spot::Weapon,
+                        "capacete" => Spot::Slot(Slot::Helm),
+                        "luva" => Spot::Slot(Slot::Glove),
+                        "cinto" => Spot::Slot(Slot::Belt),
+                        "bota" => Spot::Slot(Slot::Boot),
+                        "anel" => Spot::Slot(Slot::Ring),
+                        "amuleto" => Spot::Slot(Slot::Amulet),
+                        other => return Err(fail(&format!("não conheço o espaço \"{other}\""))),
+                    }),
+                })
+            }
+            "status" => Some(Cue::Status),
+            "pior" => Some(Cue::Worst(match words.next() {
+                None => Where::Floor,
+                Some("guardada") => Where::Kept,
+                Some("bau") => Where::Chest,
+                Some(other) => return Err(fail(&format!("não conheço \"{other}\""))),
+            })),
             "alvo" | "ataque" => Some(Cue::Foe {
                 x: number(word("a distância para o lado")?)?,
                 y: number(word("a distância para baixo")?)?,
@@ -353,6 +390,7 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "filtro"=>MenuAction::Filter,
                 "anterior"=>MenuAction::Previous,
                 "proxima"=>MenuAction::Next,
+                "mais" => MenuAction::More,
                 other => return Err(fail(&format!("não conheço \"{other}\""))),
             })),
             _ => None,
@@ -487,6 +525,36 @@ mod tests {
         assert!(parse("eterea 0").is_err());
         assert!(parse("eterea 8").is_err());
         assert!(parse("eterea").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_open_the_status_tab_and_turn_a_page() {
+        let cues = parse("status\nmenu mais").unwrap();
+        assert_eq!(cues, [Cue::Status, Cue::Menu(MenuAction::More)]);
+    }
+
+    #[test]
+    fn a_script_can_drop_a_piece_of_a_chosen_slot() {
+        let cues = parse("peca 1 arma\npeca 7 luva\npeca 3 amuleto\npeca 2").unwrap();
+        let glove = Spot::Slot(Slot::Glove);
+        let amulet = Spot::Slot(Slot::Amulet);
+        let expected = [
+            Cue::PieceAt(0, Spot::Weapon),
+            Cue::PieceAt(6, glove),
+            Cue::PieceAt(2, amulet),
+            Cue::Piece(1),
+        ];
+        assert_eq!(cues, expected);
+        assert!(parse("peca 4 chapeu").unwrap_err().contains("espaço"));
+        assert!(parse("peca 8 luva").is_err());
+    }
+
+    #[test]
+    fn a_script_can_show_the_worst_sheet() {
+        let cues = parse("pior\npior guardada\npior bau").unwrap();
+        let expected = [Where::Floor, Where::Kept, Where::Chest].map(Cue::Worst);
+        assert_eq!(cues, expected);
+        assert!(parse("pior longe").is_err());
     }
 
     #[test]

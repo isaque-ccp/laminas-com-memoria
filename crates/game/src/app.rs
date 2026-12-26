@@ -72,6 +72,8 @@ pub struct App {
     pub work_lesson: Option<usize>,
     /// Na tela das armas: os status da peça em vez da memória.
     pub status_view: bool,
+    /// A página da ficha que se vê nos menus.
+    pub page: usize,
     pub session: Option<Session>,
     pub settings: Settings,
     /// O resumo de cada save, ou nada se ele estiver vazio.
@@ -112,6 +114,7 @@ impl App {
             work_note: String::new(),
             work_lesson: None,
             status_view: false,
+            page: 0,
             session: None,
             settings: Settings::load(&dir),
             saves: [None; SAVES],
@@ -280,6 +283,7 @@ impl App {
         if !screen.runs_world() && let Some(session) = &mut self.session {
             session.world.picking = None;
         }
+        self.page = 0;
         self.screen = screen;
     }
 
@@ -351,6 +355,16 @@ impl App {
         {
             return;
         }
+        // Passar a página não mexe em mais nada; qualquer outro comando volta à primeira.
+        if action == MenuAction::More {
+            // No jogo a página é da peça do chão; nos menus, da tela.
+            match &mut self.session {
+                Some(session) if self.screen == Screen::Playing => session.turn_sheet(),
+                _ => self.page += 1,
+            }
+            return;
+        }
+        self.page = 0;
         if let Screen::Chest(t, _) = &self.screen {
             let Some(session) = &mut self.session else { return };
             let sound = self.chest.act(&mut self.cursor, t, &mut session.world, action);
@@ -375,6 +389,9 @@ impl App {
             return;
         }
         if self.screen == Screen::Skills && self.in_skills(action) {
+            return;
+        }
+        if self.screen == Screen::Status && self.in_status(action) {
             return;
         }
         if matches!(self.screen, Screen::FirstSkill | Screen::FirstMod | Screen::NewMod) {
@@ -883,10 +900,6 @@ impl App {
                 // Quem já está em uma mão passa para a outra.
                 let hand = usize::from(player.equipped[0] == Some(id));
                 player.equip(hand, id).then_some(Sfx::Block)
-            }
-            (None, MenuAction::Confirm) => {
-                let stat = [Stat::Strength, Stat::Vigor, Stat::Stamina][self.cursor - RACK.len()];
-                player.spend_point(stat).then_some(Sfx::Block)
             }
             _ => None,
         };
@@ -1843,9 +1856,17 @@ mod tests {
         assert_eq!(hands(&app), [None, agulha]);
         app.act(MenuAction::Confirm);
         assert_eq!(hands(&app), [agulha, None]);
+        // Cinco filas depois se volta à mesma arma: não há mais atributos aqui.
+        let at = app.cursor;
         for _ in 0..5 {
             app.act(MenuAction::Down);
         }
+        assert_eq!(app.cursor, at);
+        // O ponto se gasta na aba Status, depois do equipamento e das skills.
+        for _ in 0..3 {
+            app.act(MenuAction::Inventory);
+        }
+        assert_eq!(app.screen, Screen::Status);
         app.act(MenuAction::Confirm);
         let player = &app.session.as_ref().unwrap().world.player;
         assert_eq!(player.loadout.slots[0], Some(SkillId::Badalada));

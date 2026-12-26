@@ -1,7 +1,7 @@
 //! A silhueta no chão e a ficha de saque usam o mesmo item e o mesmo grau.
 use std::f32::consts::{PI,TAU};
 use laminas_core::data::GameData;
-use laminas_core::gear::{AffixKind, Effect, Gear, Slot, compare};
+use laminas_core::gear::{Affix, AffixKind, Effect, Family, Gear, Side, Slot, compare};
 use laminas_core::ground::{Focus, RECYCLE_HOLD};
 use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Prize, Rarity};
@@ -11,12 +11,12 @@ use laminas_core::workshop::Item;
 use laminas_core::world::World;
 use macroquad::prelude::*;
 use crate::gauges::{self, Trade, WARD};
-use crate::naming::{self, full_name, gear_name, piece_name};
+use crate::naming::{self, full_name, gear_name, piece_name, short_name};
 use crate::art;
 use crate::aura;
 use crate::camera::{VIEW_H, VIEW_W, corner};
 use crate::font::Font;
-use crate::hud::{self, BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PAPER};
+use crate::hud::{self, BREATH, DARK, EMPTY, FADED, GOLD, LIFE, ORANGE, PAPER, SKY};
 use crate::menus::power_text;
 use crate::session::Session;
 use crate::sprites::{Look, Sheet, Sprites};
@@ -265,14 +265,22 @@ const VALUE_AT: f32 = 60.0;
 pub enum Tone {
     Name,
     Grade,
+    /// Etérea e amaldiçoada.
+    State,
     Set,
     Rival,
+    /// "FORÇA" e "JEITO".
+    Heading,
     Stat,
+    /// Um espaço em que ainda cabe um status.
+    Empty,
     Effect,
-    /// O texto do efeito, que só entra se couber.
+    /// O texto do efeito, embaixo do nome dele.
     Detail,
     /// A vida que a peça troca e o escudo que entra no lugar.
     Trade,
+    /// Em que página se está.
+    More,
 }
 
 /// Uma linha da ficha. `delta` é o ganho (ou a perda) em relação à peça comparada.
@@ -287,6 +295,16 @@ pub struct Line {
     /// O efeito da peça comparada que esta não tem.
     pub lost: Option<String>,
     pub tone: Tone,
+    /// O status da linha, cujo nome pode encolher.
+    pub kind: Option<AffixKind>,
+    /// O tier do status, de 1 a 6.
+    pub tier: Option<u8>,
+    /// O status está selado: nenhum orbe mexe nele.
+    pub sealed: bool,
+    /// De que lado da peça é a linha.
+    pub side: Option<Side>,
+    /// As colunas juntas, para a linha caber inteira.
+    pub tight: bool,
 }
 
 fn line(tone: Tone, text: impl Into<String>) -> Line {
@@ -298,6 +316,11 @@ fn line(tone: Tone, text: impl Into<String>) -> Line {
         unit: "",
         lost: None,
         tone,
+        kind: None,
+        tier: None,
+        sealed: false,
+        side: None,
+        tight: false,
     }
 }
 
@@ -337,42 +360,6 @@ fn realm_color(realm: Realm) -> Color {
     }
 }
 
-/// O nome do status que cabe na ficha estreita.
-pub(crate) fn short_name(kind: AffixKind) -> &'static str {
-    match kind {
-        AffixKind::Edge => "Dano",
-        AffixKind::Fire => "Dano de fogo",
-        AffixKind::Venom => "Dano de veneno",
-        AffixKind::Blood => "Dano de sangue",
-        AffixKind::Skill => "Dano de skill",
-        AffixKind::Weight => "Postura",
-        AffixKind::Life => "Vida máxima",
-        AffixKind::Ward => "Escudo máx.",
-        AffixKind::Mana => "Mana máx.",
-        AffixKind::Breath => "Fôlego",
-        AffixKind::Guard => "Menos dano",
-        AffixKind::Keen => "Crítico",
-        AffixKind::Cruel => "Dano crítico",
-        AffixKind::Haste => "Vel. ataque",
-        AffixKind::Burn => "Queimar",
-        AffixKind::Poison => "Envenenar",
-        AffixKind::Bleed => "Sangrar",
-        AffixKind::Linger => "Duração",
-        AffixKind::Area => "Área",
-        AffixKind::ManaHit => "Mana/acerto",
-        AffixKind::LifeHit => "Vida/acerto",
-        AffixKind::Thirst => "Vida ao matar",
-        AffixKind::Mend => "Cura",
-        AffixKind::FireRes => "Res. fogo",
-        AffixKind::BloodRes => "Res. sangue",
-        AffixKind::VenomRes => "Res. veneno",
-        AffixKind::Rhythm => "Volta fôlego",
-        AffixKind::Light => "Esquiva",
-        AffixKind::Stride => "Andar",
-        AffixKind::Luck => "Sorte",
-    }
-}
-
 /// Um valor em décimos, com vírgula só quando precisa: 130 é "13" e 2 é "0,2".
 fn decimal(tenths: u32) -> String {
     match tenths % 10 {
@@ -381,26 +368,71 @@ fn decimal(tenths: u32) -> String {
     }
 }
 
-/// Uma linha por status de uma das duas peças: o valor na nova e o que muda contra a comparada.
-fn stat_lines(all: &mut Vec<Line>, rows: &[(AffixKind, u32, u32)], compared: bool) {
-    for &(kind, new, old) in rows {
-        let unit = if kind.flat() { "" } else { "%" };
-        let value = if new > 0 {
-            format!("+{}{unit}", decimal(new))
-        } else {
-            "–".into()
-        };
-        let change = new as i32 - old as i32;
-        let tenths = change % 10 != 0;
-        let change = if tenths { change } else { change / 10 };
-        all.push(Line {
-            value,
-            delta: compared.then_some(change),
-            tenths,
-            unit,
-            ..line(Tone::Stat, short_name(kind))
-        });
+pub(crate) fn roman(tier: u8) -> &'static str {
+    ["I", "II", "III", "IV", "V", "VI"][usize::from(tier.clamp(1, 6)) - 1]
+}
+
+/// Quantos espaços vazios só este lado pode usar. Os que sobram servem a qualquer um dos dois.
+fn only_of(gear: &Gear, side: Side) -> usize {
+    let free = gear.rarity.spaces().saturating_sub(gear.affixes.len());
+    let other = match side {
+        Side::Force => Side::Way,
+        Side::Way => Side::Force,
+    };
+    free.saturating_sub(gear.room(other))
+}
+
+fn empty(side: Option<Side>) -> Line {
+    Line {
+        side,
+        ..line(Tone::Empty, "(vazio)")
     }
+}
+
+/// Os status da peça e os que só a comparada tem, separados em Força e Jeito, com o valor na nova e o
+/// que muda. Depois, os espaços vazios.
+fn stat_lines(all: &mut Vec<Line>, gear: &Gear, rows: &[(AffixKind, u32, u32)], data: &GameData, compared: bool) {
+    let free = gear.rarity.spaces().saturating_sub(gear.affixes.len());
+    let mut either = free;
+    for (side, heading) in [(Side::Force, "FORÇA"), (Side::Way, "JEITO")] {
+        let of_side = || rows.iter().filter(move |r| r.0.side() == side);
+        let empties = only_of(gear, side);
+        either = either.saturating_sub(empties);
+        if of_side().next().is_none() && empties == 0 {
+            continue;
+        }
+        all.push(Line {
+            side: Some(side),
+            ..line(Tone::Heading, heading)
+        });
+        let row = |&(kind, new, old): &(AffixKind, u32, u32)| {
+            let unit = if kind.flat() { "" } else { "%" };
+            let value = if new > 0 {
+                format!("+{}{unit}", decimal(new))
+            } else {
+                "–".into()
+            };
+            let change = new as i32 - old as i32;
+            let tenths = change % 10 != 0;
+            let change = if tenths { change } else { change / 10 };
+            let own = gear.affixes.iter().find(|a| a.kind == kind);
+            Line {
+                value,
+                delta: compared.then_some(change),
+                tenths,
+                unit,
+                kind: Some(kind),
+                tier: own.map(|a| a.tier),
+                sealed: own.is_some() && gear.sealed == Some(kind),
+                side: Some(side),
+                ..line(Tone::Stat, data.loot.affixes[kind as usize].name.clone())
+            }
+        };
+        all.extend(of_side().filter(|r| r.1 > 0).map(row));
+        all.extend((0..empties).map(|_| empty(Some(side))));
+        all.extend(of_side().filter(|r| r.1 == 0).map(row));
+    }
+    all.extend((0..either).map(|_| empty(None)));
 }
 
 pub(crate) fn percent_text(value: f32) -> String {
@@ -464,6 +496,11 @@ pub fn lines(
         line(Tone::Name, gear_name(gear, data)),
         line(Tone::Grade, grade),
     ];
+    for (has, state) in [(gear.ethereal, "Etérea"), (gear.cursed, "Amaldiçoada")] {
+        if has {
+            all.push(line(Tone::State, state));
+        }
+    }
     match gear.item {
         Item::Weapon(_) => weapon_lines(&mut all, gear, against, data, worn),
         Item::Wear(..) | Item::Amulet(_) => wear_lines(&mut all, gear, against, set, data),
@@ -483,9 +520,9 @@ pub fn lines(
             lost: lost.get(i).map(|def| def.name.clone()),
             ..line(Tone::Effect, mine.get(i).map_or(none, |def| &def.name))
         });
-    }
-    for def in mine {
-        all.push(line(Tone::Detail, def.text.as_str()));
+        if let Some(def) = mine.get(i) {
+            all.push(line(Tone::Detail, def.text.as_str()));
+        }
     }
     all
 }
@@ -516,7 +553,7 @@ fn weapon_lines(
             ..line(Tone::Stat, "Dano por segundo")
         });
     }
-    stat_lines(all, &change.rows, against.is_some());
+    stat_lines(all, gear, &change.rows, data, against.is_some());
 }
 
 fn wear_lines(
@@ -552,7 +589,7 @@ fn wear_lines(
         ..line(Tone::Stat, wear_power(gear.item, power))
     });
     let change = compare(gear, against, data, 0.0);
-    stat_lines(all, &change.rows, against.is_some());
+    stat_lines(all, gear, &change.rows, data, against.is_some());
 }
 
 /// As duas linhas da troca, com o que muda contra a comparada: ficar com mais vida é ganho.
@@ -595,6 +632,7 @@ pub fn never_owned(player: &Player, gear: &Gear) -> bool {
 }
 
 /// Uma ficha a desenhar. O rodapé e a barra são de quem chama.
+#[derive(Clone, Copy)]
 pub struct Card<'a> {
     pub gear: &'a Gear,
     pub against: Option<&'a Gear>,
@@ -609,6 +647,8 @@ pub struct Card<'a> {
     pub footer: &'a [&'a str],
     /// Quanto da barra de baixo está cheio.
     pub progress: Option<f32>,
+    /// A página à vista, quando a ficha não cabe em uma. Passa da última para a primeira.
+    pub page: usize,
 }
 
 pub(crate) fn mark(line: &Line) -> String {
@@ -631,133 +671,222 @@ pub(crate) fn mark(line: &Line) -> String {
     }
 }
 
-/// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
-pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
-    let mut width = font.width(&line.text);
+/// A largura do cadeado do status selado.
+const SEAL_W: u32 = 7;
+
+/// O espaço entre as colunas de uma linha.
+fn gap(line: &Line) -> u32 {
+    if line.tight { 2 } else { 4 }
+}
+
+/// Onde começam o valor, o tier e o cadeado de uma linha, e onde o último deles acaba.
+fn columns(font: &Font, line: &Line) -> (u32, u32, u32, u32) {
+    let mut end = font.width(&line.text);
+    let mut value = end;
     if !line.value.is_empty() {
         // O valor começa na coluna dele, ou depois de um nome mais largo que ela.
-        width = width.max(VALUE_AT as u32 - 4) + 4 + font.width(&line.value);
+        value = end.max(VALUE_AT as u32 - 4) + if line.tight { 3 } else { 4 };
+        end = value + font.width(&line.value);
     }
+    let mut tier = end;
+    if let Some(n) = line.tier {
+        tier = end + gap(line);
+        end = tier + font.width(roman(n));
+    }
+    let mut seal = end;
+    if line.sealed {
+        seal = end + gap(line) - 1;
+        end = seal + SEAL_W;
+    }
+    (value, tier, seal, end)
+}
+
+/// A largura que uma linha toma, para conferir nos testes que nada sai da ficha.
+pub(crate) fn row_width(font: &Font, line: &Line) -> u32 {
+    let mut width = columns(font, line).3;
     if line.delta.is_some() || line.lost.is_some() {
-        let gap = if width > 0 { 4 } else { 0 };
+        let gap = if width > 0 { gap(line) } else { 0 };
         width += gap + font.width(&mark(line));
     }
     width
 }
 
-/// As linhas já quebradas na largura de `area`, e a altura que a ficha ocupa.
-pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
-    let max = (area.w - 2.0 * SIDE) as u32;
-    let wrap = |from: Line| -> Vec<Line> {
-        if !from.value.is_empty() {
-            return vec![from];
+/// Faz uma linha caber em `max`: as colunas juntas, o nome curto, o que muda na linha de baixo ou o
+/// texto quebrado.
+fn fit(font: &Font, mut from: Line, max: u32) -> Vec<Line> {
+    if row_width(font, &from) <= max {
+        return vec![from];
+    }
+    if let Some(kind) = from.kind {
+        // O nome inteiro vale mais que a folga entre as colunas.
+        for (name, tight) in [(None, true), (Some(short_name(kind)), false), (Some(short_name(kind)), true)] {
+            let mut tried = from.clone();
+            tried.tight = tight;
+            if let Some(name) = name {
+                tried.text = name.to_string();
+            }
+            if row_width(font, &tried) <= max {
+                return vec![tried];
+            }
         }
-        if from.delta.is_some() || from.lost.is_some() {
-            if row_width(font, &from) <= max {
-                return vec![from];
-            }
-            if from.lost.is_some() {
-                let first = Line {
-                    lost: None,
-                    ..from.clone()
-                };
-                let second = Line {
-                    lost: from.lost,
-                    ..line(from.tone, "")
-                };
-                return vec![first, second];
-            }
-            let mark_w = font.width(&mark(&from));
-            let room = max.saturating_sub(mark_w + 4);
-            let mut parts = font.wrap(&from.text, max);
-            if parts.len() == 1 || parts.last().is_some_and(|p| font.width(p) > room) {
-                parts = font.wrap(&from.text, room.max(1));
-            }
-            let last = parts.pop().unwrap_or_default();
-            let mut out: Vec<Line> = parts.into_iter().map(|p| line(from.tone, p)).collect();
-            out.push(Line {
-                text: last,
-                ..from
-            });
-            return out;
-        }
-        let parts = font.wrap(&from.text, max);
-        parts.into_iter().map(|p| line(from.tone, p)).collect()
-    };
-    let (detail, mut main): (Vec<_>, Vec<_>) = lines(card.gear, card.against, card.set, data, card.damage)
+        from.text = short_name(kind).to_string();
+    }
+    if from.delta.is_some() || from.lost.is_some() {
+        let under = Line {
+            delta: from.delta.take(),
+            lost: from.lost.take(),
+            tenths: from.tenths,
+            unit: from.unit,
+            side: from.side,
+            ..line(from.tone, "")
+        };
+        let mut all = fit(font, from, max);
+        all.push(under);
+        return all;
+    }
+    if !from.value.is_empty() {
+        return vec![from];
+    }
+    let parts = font.wrap(&from.text, max);
+    parts
         .into_iter()
-        .partition(|l| l.tone == Tone::Detail);
+        .map(|text| Line {
+            text,
+            ..from.clone()
+        })
+        .collect()
+}
+
+/// Linhas que não se separam na virada da página, e o título do lado delas.
+struct Block {
+    heading: Option<Line>,
+    lines: Vec<Line>,
+}
+
+/// Todas as linhas da ficha, já na largura de `area`, em blocos. O primeiro é o nome.
+fn blocks(card: &Card, data: &GameData, font: &Font, area: Rect) -> Vec<Block> {
+    let max = (area.w - 2.0 * SIDE) as u32;
+    let mut all = lines(card.gear, card.against, card.set, data, card.damage);
     if let Some(trade) = card.trade {
         // Antes do efeito, que é sempre o último e tem o texto embaixo.
-        let at = main.iter().position(|l| l.tone == Tone::Effect).unwrap_or(main.len());
-        main.splice(at..at, trade_lines(trade));
+        let at = all.iter().position(|l| l.tone == Tone::Effect).unwrap_or(all.len());
+        all.splice(at..at, trade_lines(trade));
     }
-    let rows: Vec<Line> = main.into_iter().flat_map(wrap).collect();
-    let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
-    let tall = |n: usize| ((n + footer) as f32 * STEP + PAD).ceil();
-    let detail: Vec<Line> = detail.into_iter().flat_map(wrap).collect();
-    // Conjunto sai primeiro, depois o grau; contra outra peça diferente, o nome dela nunca sai.
-    let same = card
-        .against
-        .is_some_and(|old| same_kind(card.gear.item, old.item));
-    let spare: &[Tone] = if same {
-        &[Tone::Set, Tone::Grade, Tone::Rival]
-    } else {
-        &[Tone::Set, Tone::Grade]
-    };
-    for cut in 0..=spare.len() {
-        // O efeito é sempre o último, então o texto fica embaixo do nome dele.
-        let kept = rows.iter().filter(|row| !spare[..cut].contains(&row.tone));
-        let whole: Vec<Line> = kept.chain(&detail).cloned().collect();
-        let height = tall(whole.len());
-        if height <= area.h {
-            return (whole, height);
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut heading: Option<Line> = None;
+    let mut before = None;
+    for one in all {
+        let tone = one.tone;
+        if one.side.is_none() {
+            heading = None;
+        }
+        // O título fica com o primeiro status dele, o efeito com o começo do texto e as duas linhas
+        // da troca juntas.
+        let joined = matches!(
+            (before, tone),
+            (Some(Tone::Heading), _) | (Some(Tone::Trade), Tone::Trade) | (Some(Tone::Effect), Tone::Detail)
+        );
+        let rows = fit(font, one, max);
+        if tone == Tone::Heading {
+            heading = rows.first().cloned();
+        }
+        match blocks.last_mut() {
+            Some(block) if joined => block.lines.extend(rows),
+            _ => blocks.push(Block {
+                heading: heading.clone().filter(|_| tone != Tone::Heading),
+                lines: rows,
+            }),
+        }
+        before = Some(tone);
+    }
+    blocks
+}
+
+fn footer_rows(card: &Card, font: &Font, area: Rect) -> usize {
+    let max = (area.w - 2.0 * SIDE) as u32;
+    card.footer.iter().map(|f| font.wrap(f, max).len()).sum()
+}
+
+/// As páginas da ficha e o passo das linhas. Quase toda ficha cabe em uma, no passo de sempre ou mais
+/// junto; o resto vira a página, sem calar nada.
+fn pages(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Vec<Line>>, f32) {
+    let blocks = blocks(card, data, font, area);
+    let footer = footer_rows(card, font, area);
+    let whole: Vec<Line> = blocks.iter().flat_map(|b| b.lines.iter().cloned()).collect();
+    for step in [STEP, TIGHT] {
+        if ((whole.len() + footer) as f32 * step + PAD).ceil() <= area.h {
+            return (vec![whole], step);
         }
     }
-    // Com muitos status, ou com a troca de vida por escudo, a ficha cresce: antes de calar o
-    // efeito, saem um a um os status que só a comparada tem, e por último as linhas se juntam.
-    let kept = rows.iter().filter(|row| !spare.contains(&row.tone));
-    let mut whole: Vec<Line> = kept.chain(&detail).cloned().collect();
-    while let Some(at) = whole.iter().rposition(|l| l.tone == Tone::Stat && l.value == "–") {
-        whole.remove(at);
-        let height = tall(whole.len());
-        if height <= area.h {
-            return (whole, height);
+    let fits = ((area.h - PAD) / STEP) as usize;
+    let mut blocks = blocks.into_iter();
+    // O nome se repete em toda página, e a última linha diz em qual se está.
+    let head = blocks.next().map_or_else(Vec::new, |b| b.lines);
+    let room = fits.saturating_sub(footer + head.len() + 1).max(1);
+    let mut bodies: Vec<Vec<Line>> = vec![Vec::new()];
+    for block in blocks {
+        let body = bodies.last_mut().expect("sempre há uma página");
+        if body.len() + block.lines.len() > room && !body.is_empty() {
+            bodies.push(Vec::new());
         }
-    }
-    let snug = |n: usize| ((n + footer) as f32 * TIGHT + PAD).ceil();
-    let height = snug(whole.len());
-    if height <= area.h {
-        return (whole, height);
-    }
-    // Sem o texto do efeito. Os status da peça vêm antes dos que só a comparada tem.
-    for cut in 0..=spare.len() {
-        let kept: Vec<Line> = rows
-            .iter()
-            .filter(|row| !spare[..cut].contains(&row.tone))
-            .filter(|row| row.tone != Tone::Stat || row.value != "–")
-            .cloned()
-            .collect();
-        let height = tall(kept.len());
-        if height <= area.h {
-            return (kept, height);
+        let body = bodies.last_mut().expect("sempre há uma página");
+        // Na página nova, o lado diz de novo o nome dele.
+        if body.is_empty() {
+            body.extend(block.heading);
         }
-        let height = snug(kept.len());
-        if height <= area.h || cut == spare.len() {
-            return (kept, height);
-        }
+        body.extend(block.lines);
     }
-    unreachable!()
+    let count = bodies.len();
+    let pages = bodies
+        .into_iter()
+        .enumerate()
+        .map(|(n, body)| {
+            let more = line(Tone::More, format!("V mais {}/{count}", n + 1));
+            head.iter().cloned().chain(body).chain([more]).collect()
+        })
+        .collect();
+    (pages, STEP)
+}
+
+/// A altura da ficha: a da página mais cheia, para ela não pular na virada.
+fn tall(pages: &[Vec<Line>], step: f32, card: &Card, font: &Font, area: Rect) -> f32 {
+    let longest = pages.iter().map(Vec::len).max().unwrap_or(0);
+    ((longest + footer_rows(card, font, area)) as f32 * step + PAD).ceil()
+}
+
+/// Todas as páginas de uma vez, com a altura da ficha.
+#[cfg(test)]
+pub(crate) fn every_page(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Vec<Line>>, f32) {
+    let (pages, step) = pages(card, data, font, area);
+    let height = tall(&pages, step, card, font, area);
+    (pages, height)
+}
+
+/// A página à vista, o passo das linhas e a altura da ficha, a mesma em todas as páginas.
+fn page(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32, f32) {
+    let (mut pages, step) = pages(card, data, font, area);
+    let height = tall(&pages, step, card, font, area);
+    let at = card.page % pages.len();
+    (pages.swap_remove(at), step, height)
+}
+
+/// As linhas da página à vista, e a altura que a ficha ocupa.
+pub(crate) fn layout(card: &Card, data: &GameData, font: &Font, area: Rect) -> (Vec<Line>, f32) {
+    let (rows, _, height) = page(card, data, font, area);
+    (rows, height)
+}
+
+/// O cadeado de um status selado.
+fn padlock(x: f32, y: f32, color: Color) {
+    draw_rectangle_lines(x + 1.5, y, 4.0, 5.0, 1.4, color);
+    draw_rectangle(x, y + 3.0, SEAL_W as f32, 5.0, color);
+    draw_rectangle(x + 3.0, y + 4.5, 1.0, 2.0, DARK);
 }
 
 /// Desenha a ficha de uma peça no alto de `area`. Devolve a altura usada.
 pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
-    let (rows, height) = layout(card, data, font, area);
+    let (rows, step, height) = page(card, data, font, area);
     let max = (area.w - 2.0 * SIDE) as u32;
-    let footer: usize = card.footer.iter().map(|f| font.wrap(f, max).len()).sum();
-    // Só uma ficha apertada sai mais baixa que as suas linhas no passo de sempre.
-    let loose = ((rows.len() + footer) as f32 * STEP + PAD).ceil();
-    let step = if height < loose { TIGHT } else { STEP };
     let grade = hud::rarity_color(card.gear.rarity);
     let set_color = card.gear.item.realm().map_or(FADED, realm_color);
     let (x, w) = (area.x + SIDE, area.w - 2.0 * SIDE);
@@ -776,23 +905,34 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     } else {
         "Nova!"
     };
+    let mut badged = false;
     let mut y = area.y + 1.0;
     for row in &rows {
         let color = match row.tone {
             Tone::Effect if row.text == "Sem efeito" => FADED,
             Tone::Name | Tone::Grade | Tone::Effect => grade,
+            Tone::State if row.text == "Etérea" => WARD,
+            Tone::State => LIFE,
             Tone::Set => set_color,
             Tone::Rival | Tone::Detail => FADED,
+            Tone::Heading => SKY,
             Tone::Stat => PAPER,
+            Tone::Empty => alpha(FADED, 0.7),
             Tone::Trade => WARD,
+            Tone::More => GOLD,
         };
         if !row.text.is_empty() {
             naming::draw(font, data, &row.text, x, y, color);
         }
+        let (value, tier, seal, _) = columns(font, row);
         if !row.value.is_empty() {
-            // Depois de um nome mais largo que a coluna, o valor anda junto.
-            let at = VALUE_AT.max(font.width(&row.text) as f32 + 4.0);
-            font.draw(&row.value, x + at, y, PAPER);
+            font.draw(&row.value, x + value as f32, y, PAPER);
+        }
+        if let Some(n) = row.tier {
+            font.draw(roman(n), x + tier as f32, y, FADED);
+        }
+        if row.sealed {
+            padlock(x + seal as f32, y + 2.0, GOLD);
         }
         // Seta e cor juntas: a diferença se lê mesmo sem distinguir as cores.
         let change = match row.delta {
@@ -803,14 +943,19 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
         };
         right(&mark(row), y, change);
         // Sem a linha do grau, o aviso vai para a do nome.
-        if row.tone == badge && card.new {
+        if row.tone == badge && card.new && !badged {
             right(new_label, y, GOLD);
+            badged = true;
         }
         y += step;
     }
-    draw_rectangle(x, y + 0.5, w, 0.5, EMPTY);
+    let body = y;
+    let mut y = area.y + height - PAD + 1.0 - footer_rows(card, font, area) as f32 * step;
+    y = y.max(body);
+    // Um pixel abaixo, para o fio não riscar a perna das letras da última linha.
+    draw_rectangle(x, y + 1.5, w, 0.5, EMPTY);
     for text in card.footer {
-        y = font.wrap(text, w as u32).iter().fold(y, |y, part| {
+        y = font.wrap(text, max).iter().fold(y, |y, part| {
             font.draw(part, x, y + 0.5, PAPER);
             y + step
         });
@@ -819,6 +964,37 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
         hud::bar(x, area.y + height - 5.0, w, 4.0, part, GOLD);
     }
     height
+}
+
+/// A pior ficha, para os testes e para as fotos: seis status dos nomes mais largos, efeito extra, selo,
+/// etérea e amaldiçoada, contra outra peça etérea com seis diferentes.
+pub(crate) fn worst(world: &mut World, font: &Font) -> (Gear, Gear) {
+    let mut make = |family, skip: usize, effects: [Effect; 2]| {
+        let item = Item::Wear(Slot::Glove, family);
+        let mut gear = world.roll_gear(item, Rarity::Celestial);
+        gear.affixes = [Side::Force, Side::Way]
+            .into_iter()
+            .flat_map(|side| {
+                let defs = world.data.loot.affixes.iter();
+                let mut defs: Vec<_> = defs.filter(|d| d.kind.side() == side).collect();
+                defs.sort_by_key(|d| std::cmp::Reverse(font.width(&d.name)));
+                defs.into_iter().skip(skip).take(3).map(|d| d.kind)
+            })
+            .map(|kind| Affix {
+                kind,
+                tier: 6,
+                value: if kind.flat() { 180 } else { 300 },
+            })
+            .collect();
+        (gear.effect, gear.extra) = (Some(effects[0]), Some(effects[1]));
+        gear.ethereal = true;
+        gear
+    };
+    let mut new = make(Family::Venom, 0, [Effect::LastThread, Effect::Harvest]);
+    let old = make(Family::Blood, 3, [Effect::SteelBreath, Effect::SecondChance]);
+    new.sealed = Some(new.affixes[0].kind);
+    new.cursed = true;
+    (new, old)
 }
 
 /// Onde a ficha de uma peça do chão pode ficar: à direita, ou à esquerda se o jogador, perto de
@@ -876,6 +1052,7 @@ pub fn focused(s: &Session, font: &Font) -> Option<Rect> {
             (true, false) => &["E  pegar", &scrap],
         },
         progress: held.map(|h| h as f32 / RECYCLE_HOLD as f32),
+        page: s.sheet_page(drop.id),
     };
     let height = layout(&card, &world.data, font, area).1;
     let low = Rect::new(area.x, area.bottom() - height, area.w, height);
@@ -976,8 +1153,8 @@ pub(crate) mod tests {
             (line.value.clone(), line.delta)
         };
         assert_eq!(row("Dano"), ("+7%".into(), Some(3)));
-        assert_eq!(row("Crítico"), ("+3%".into(), Some(3)));
-        assert_eq!(row("Volta fôlego"), ("–".into(), Some(-6)));
+        assert_eq!(row("Chance de crítico"), ("+3%".into(), Some(3)));
+        assert_eq!(row("Volta do fôlego"), ("–".into(), Some(-6)));
         assert!(row("Dano por segundo").1.unwrap() > 0);
     }
 
@@ -1057,9 +1234,9 @@ pub(crate) mod tests {
         assert_eq!((power.delta, power.unit), (Some(9), ""));
         let life = rows.iter().find(|l| l.text == "Vida máxima").expect(&text);
         assert_eq!((life.value.as_str(), life.delta, life.unit), ("+10%", Some(6), "%"));
-        let mend = rows.iter().find(|l| l.text == "Cura").expect(&text);
+        let mend = rows.iter().find(|l| l.text == "Cura recebida").expect(&text);
         assert_eq!((mend.value.as_str(), mark(mend).as_str()), ("+6,5%", "↑ 6,5%"));
-        let guard = rows.iter().find(|l| l.text == "Menos dano").expect(&text);
+        let guard = rows.iter().find(|l| l.text == "Menos dano recebido").expect(&text);
         assert_eq!((guard.value.as_str(), guard.delta, guard.unit), ("–", Some(-2), "%"));
 
         // Poderes fixos dos outros espaços, inclusive 1,5% e diferença 0,5% com vírgula.
@@ -1091,7 +1268,7 @@ pub(crate) mod tests {
         );
         let ring_rows = lines(&ring, Some(&old_ring), Some(1), &data, 0.0);
         assert!(texts_of(&ring_rows).contains("+3% de crítico"));
-        let mana = ring_rows.iter().find(|l| l.text == "Mana máx.").unwrap();
+        let mana = ring_rows.iter().find(|l| l.text == "Mana máxima").unwrap();
         assert_eq!((mana.value.as_str(), mana.unit), ("+3", ""));
         let effect = ring_rows.iter().find(|l| l.tone == Tone::Effect).unwrap();
         assert_eq!((effect.text.as_str(), effect.lost.as_deref()), ("Gota Rubra", Some("Fôlego de Aço")));
@@ -1128,7 +1305,7 @@ pub(crate) mod tests {
             .find(|l| l.text == "-19% de dano recebido")
             .expect(&diff_text);
         assert_eq!(shell_power.delta, None);
-        let breath = diff_rows.iter().find(|l| l.text == "Fôlego").expect(&diff_text);
+        let breath = diff_rows.iter().find(|l| l.text == "Fôlego máximo").expect(&diff_text);
         assert_eq!((breath.value.as_str(), breath.delta, breath.unit), ("+4", Some(-5), ""));
         let eff = diff_rows.iter().find(|l| l.tone == Tone::Effect).expect(&diff_text);
         assert_eq!((eff.text.as_str(), eff.lost.as_deref()), ("Casca Grossa", Some("Segunda Chance")));
@@ -1283,6 +1460,83 @@ pub(crate) mod tests {
         all
     }
 
+    /// Tudo o que uma ficha tem a dizer, para conferir que nenhuma página o calou.
+    fn told(rows: &[Line]) -> String {
+        let all: Vec<String> = rows
+            .iter()
+            .map(|r| format!("{} {} {}", r.text, r.value, mark(r)))
+            .collect();
+        all.join(" ").split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Cada página cabe em `area`, e juntas dizem tudo o que a ficha tem. Devolve quantas são.
+    fn check_pages(card: &Card, data: &GameData, font: &Font, area: Rect) -> usize {
+        let (all, height) = every_page(card, data, font, area);
+        let count = all.len();
+        let mut shown = Vec::new();
+        for (page, rows) in all.into_iter().enumerate() {
+            assert!(height <= area.h, "{:?}: {height} > {} {rows:#?}", card.gear, area.h);
+            let max = area.w - 2.0 * SIDE;
+            let graded = rows.iter().any(|r| r.tone == Tone::Grade);
+            let badge = if graded { Tone::Grade } else { Tone::Name };
+            for row in &rows {
+                let mut used = row_width(font, row);
+                if row.tone == badge && card.new {
+                    used += 4 + font.width("Nova!");
+                }
+                assert!(used as f32 <= max, "{used} > {max}: {row:?} em {:?}", card.gear);
+                let all = format!("{}{}{}", row.text, row.value, mark(row));
+                for c in all.chars() {
+                    assert!(font.has(c), "falta '{c}' em {all}");
+                }
+            }
+            // Toda página diz de que peça é.
+            assert_eq!(rows[0].tone, Tone::Name, "{rows:?}");
+            if count > 1 {
+                let more = rows.last().expect("a página tem linhas");
+                assert_eq!(more.text, format!("V mais {}/{count}", page + 1));
+            }
+            shown.extend(rows);
+        }
+        let whole = lines(card.gear, card.against, card.set, data, card.damage);
+        let rows = |tone| shown.iter().filter(move |r| r.tone == tone);
+        let words = told(&shown);
+        for line in &whole {
+            match line.tone {
+                Tone::Stat => {
+                    let found = rows(Tone::Stat).any(|r| {
+                        let name = r.kind == line.kind && (line.kind.is_some() || r.text == line.text);
+                        name && r.value == line.value && r.tier == line.tier && r.sealed == line.sealed
+                    });
+                    assert!(found, "falta {line:?} em {shown:#?}");
+                    let mark = mark(line);
+                    assert!(words.contains(&mark), "falta {mark} de {line:?}");
+                }
+                Tone::Effect => {
+                    assert!(words.contains(&line.text), "falta o efeito {}", line.text);
+                    if let Some(lost) = &line.lost {
+                        assert!(words.contains(lost.as_str()), "falta o perdido {lost}");
+                    }
+                }
+                Tone::Empty => {
+                    let all = whole.iter().filter(|l| l.tone == Tone::Empty).count();
+                    let found = rows(Tone::Empty).count();
+                    assert_eq!(found, all, "{shown:#?}");
+                }
+                Tone::Name | Tone::Heading | Tone::More => {}
+                Tone::Grade | Tone::State | Tone::Set | Tone::Rival | Tone::Detail | Tone::Trade => {
+                    for word in line.text.split_whitespace() {
+                        assert!(words.contains(word), "falta \"{word}\" de {line:?}");
+                    }
+                }
+            }
+        }
+        if let Some(trade) = card.trade {
+            assert_eq!(rows(Tone::Trade).count(), trade_lines(trade).len());
+        }
+        count
+    }
+
     #[test]
     fn every_possible_sheet_fits() {
         let (data, font) = (data(), for_tests());
@@ -1306,83 +1560,94 @@ pub(crate) mod tests {
             assert!(!area.overlaps(&Rect::new(0.0, 0.0, 163.0, 34.0)));
             for (gear, against) in &pieces {
                 let set = gear.item.realm().filter(|_| gear.item.slot().is_some()).map(|_| 3);
-                let is_new = !matches!(gear.item, Item::Wear(..));
                 let card = Card {
                     gear,
                     against: against.as_ref(),
                     set,
                     trade: trade_of(gear, against.as_ref()),
                     damage: 0.0,
-                    new: is_new,
+                    new: !matches!(gear.item, Item::Wear(..)),
                     footer: if area.x < 160.0 { &one } else { &two },
                     progress: Some(0.5),
+                    page: 0,
                 };
-                let (rows, height) = layout(&card, &data, &font, area);
-                assert!(height <= area.h, "{gear:?} vs {against:?}: {height} > {} rows={rows:?}", area.h);
-                let told = rows.iter().any(|row| row.tone == Tone::Detail);
-                assert_eq!(told, gear.effect.is_some(), "{gear:?} vs {against:?} sem o texto do efeito (area={area:?}, height={height}, rows={rows:#?})");
-                // Contra outra peça diferente, a ficha sempre diz qual.
-                let other = against
-                    .as_ref()
-                    .is_some_and(|old| !same_kind(gear.item, old.item));
-                let named = rows.iter().any(|row| row.tone == Tone::Rival);
-                assert!(named || !other, "{gear:?} vs {against:?} sem dizer contra o quê");
-                let max = area.w - 2.0 * SIDE;
-                let graded = rows.iter().any(|r| r.tone == Tone::Grade);
-                let badge = if graded { Tone::Grade } else { Tone::Name };
-                for row in rows {
-                    let mut used = row_width(&font, &row);
-                    if row.tone == badge && is_new {
-                        used += 4 + font.width("Nova!");
-                    }
-                    assert!(used as f32 <= max, "{used} > {max}: {:?} in {gear:?}", row);
-                    let all = format!("{}{}{}", row.text, row.value, mark(&row));
-                    for c in all.chars() {
-                        assert!(font.has(c), "falta '{c}' em {all}");
-                    }
-                }
+                check_pages(&card, &data, &font, area);
             }
         }
     }
 
     #[test]
-    fn set_is_dropped_before_grade_when_space_is_short() {
-        use laminas_core::gear::{Family, Slot};
+    fn the_worst_sheet_fits_every_screen_and_says_everything() {
         let (data, font) = (data(), for_tests());
-        let (own_aff, _) = widest(&data, Spot::Slot(Slot::Ring));
-        let mut gear = Gear::plain(1, Item::Wear(Slot::Ring, Family::Forge), Rarity::Mythic);
-        gear.affixes = own_aff;
-        gear.effect = Some(Effect::RedDrop);
-        let footer = ["E  pegar"];
-        let card = Card {
-            gear: &gear,
-            against: None,
-            set: Some(3),
-            trade: None,
-            damage: 0.0,
-            new: false,
-            footer: &footer,
-            progress: None,
-        };
-        let (full, full_h) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, 180.0));
-        assert!(full.iter().any(|r| r.tone == Tone::Set));
-        assert!(full.iter().any(|r| r.tone == Tone::Grade));
-        // Uma linha a menos: sai o conjunto, fica o grau.
-        let (no_set, _) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, full_h - 1.0));
-        assert!(!no_set.iter().any(|r| r.tone == Tone::Set));
-        assert!(no_set.iter().any(|r| r.tone == Tone::Grade));
-        // Duas linhas a menos: sai o grau também, fica o texto do efeito.
-        let (no_grade, _) = layout(&card, &data, &font, Rect::new(0.0, 0.0, 136.0, full_h - 11.0));
-        assert!(!no_grade.iter().any(|r| r.tone == Tone::Grade));
-        assert!(no_grade.iter().any(|r| r.tone == Tone::Detail));
+        let (new, old) = worst(&mut world(), &font);
+        let two = ["E  pegar", "segure E  reciclar +1000"];
+        let one = ["← 2000/2000 →   Última usada"];
+        let areas = [
+            place(vec2(160.0, 90.0)),
+            place(vec2(312.0, 90.0)),
+            crate::backpack::SHEET,
+            crate::outfit::SLOT_SHEET,
+            crate::outfit::LIST_SHEET,
+            crate::forge::SHEET,
+            crate::menus::STATUS,
+            crate::chest::SHEET,
+        ];
+        for area in areas {
+            for against in [Some(&old), None] {
+                let card = Card {
+                    gear: &new,
+                    against,
+                    set: Some(4),
+                    trade: trade_of(&new, against),
+                    damage: 0.0,
+                    new: true,
+                    footer: if area.x > 160.0 && area.w == 145.0 { &two } else { &one },
+                    progress: Some(0.5),
+                    page: 0,
+                };
+                let count = check_pages(&card, &data, &font, area);
+                assert!(count <= 4, "{area:?}: {count} páginas");
+                // Depois da última página vem a primeira.
+                let again = Card { page: count, ..card };
+                assert_eq!(layout(&again, &data, &font, area), layout(&card, &data, &font, area));
+            }
+        }
+        let text = told(&lines(&new, Some(&old), Some(4), &data, 0.0));
+        for word in ["Etérea", "Amaldiçoada", "FORÇA", "JEITO", "Último Fio", "Colheita"] {
+            assert!(text.contains(word), "{word}: {text}");
+        }
     }
 
     #[test]
-    fn the_effect_text_shows_when_there_is_room() {
+    fn a_row_tightens_before_it_breaks_in_two() {
         let (data, font) = (data(), for_tests());
-        let mut gear = weapon(1, SwordId::Agulha, Rarity::Mythic, &[]);
-        gear.effect = Some(Effect::Bastion);
-        let footer = ["E  pegar"];
+        let venom = |value| [(AffixKind::Venom, value)];
+        let old = weapon(1, SwordId::Agulha, Rarity::Common, &[]);
+        let mut new = weapon(2, SwordId::Agulha, Rarity::Rare, &venom(300));
+        // O VI é o tier mais largo.
+        new.affixes[0].tier = 6;
+        let card = Card {
+            gear: &new,
+            against: Some(&old),
+            set: None,
+            trade: None,
+            damage: 0.0,
+            new: false,
+            footer: &["Livre / vale 100 frag."],
+            progress: None,
+            page: 0,
+        };
+        let area = crate::backpack::SHEET;
+        let (rows, _) = layout(&card, &data, &font, area);
+        let row = rows.iter().find(|r| r.text == "Dano de veneno").expect("o status na linha dele");
+        assert_eq!((row.value.as_str(), row.delta), ("+30%", Some(30)));
+        assert!(row_width(&font, row) as f32 <= area.w - 2.0 * SIDE);
+    }
+
+    #[test]
+    fn a_sheet_that_fits_has_one_page_and_no_notice() {
+        let (data, font) = (data(), for_tests());
+        let gear = weapon(1, SwordId::Agulha, Rarity::Common, &[(AffixKind::Edge, 40)]);
         let card = Card {
             gear: &gear,
             against: None,
@@ -1390,15 +1655,93 @@ pub(crate) mod tests {
             trade: None,
             damage: 0.0,
             new: false,
-            footer: &footer,
+            footer: &["E  pegar"],
             progress: None,
+            page: 3,
         };
-        let detail = |height: f32| {
-            let area = Rect::new(0.0, 0.0, 136.0, height);
-            let (rows, _) = layout(&card, &data, &font, area);
-            rows.iter().any(|r| r.tone == Tone::Detail)
+        let area = crate::forge::SHEET;
+        assert_eq!(every_page(&card, &data, &font, area).0.len(), 1);
+        let (rows, _) = layout(&card, &data, &font, area);
+        assert!(rows.iter().all(|r| r.tone != Tone::More));
+        let names: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
+        assert_eq!(names, ["Agulha", "comum", "FORÇA", "Dano"]);
+    }
+
+    #[test]
+    fn the_sides_are_apart_with_tiers_empties_and_the_seal() {
+        let data = data();
+        let affix = |kind, tier| Affix {
+            kind,
+            tier,
+            value: 50,
         };
-        assert!(detail(152.0));
-        assert!(!detail(40.0));
+        let sheet = |rarity, affixes: Vec<Affix>| {
+            let mut gear = Gear::plain(1, Item::Weapon(SwordId::Agulha), rarity);
+            gear.affixes = affixes;
+            gear.sealed = Some(AffixKind::Keen);
+            lines(&gear, None, None, &data, 0.0)
+        };
+        let shape = |rows: &[Line]| -> Vec<String> {
+            let body = rows.iter().skip(2);
+            body.map(|r| r.text.clone()).take_while(|t| t != "Sem efeito").collect()
+        };
+        // Três espaços, um em cada lado: o último serve a qualquer um deles.
+        let rows = sheet(
+            Rarity::Rare,
+            vec![affix(AffixKind::Edge, 1), affix(AffixKind::Keen, 6)],
+        );
+        let expected = ["FORÇA", "Dano", "JEITO", "Chance de crítico", "(vazio)"];
+        assert_eq!(shape(&rows), expected);
+        assert_eq!(rows.iter().filter_map(|r| r.tier).collect::<Vec<_>>(), [1, 6]);
+        let sealed: Vec<bool> = rows.iter().filter(|r| r.tier.is_some()).map(|r| r.sealed).collect();
+        assert_eq!(sealed, [false, true]);
+        let numerals: Vec<&str> = (1..=6).map(roman).collect();
+        assert_eq!(numerals, ["I", "II", "III", "IV", "V", "VI"]);
+        // Seis espaços e um lado já cheio: os três que faltam são do outro.
+        let force = [AffixKind::Edge, AffixKind::Fire, AffixKind::Venom].map(|k| affix(k, 2));
+        let rows = sheet(Rarity::Celestial, force.to_vec());
+        let expected = [
+            "FORÇA",
+            "Dano",
+            "Dano de fogo",
+            "Dano de veneno",
+            "JEITO",
+            "(vazio)",
+            "(vazio)",
+            "(vazio)",
+        ];
+        assert_eq!(shape(&rows), expected);
+        // Sem nada: um de cada lado é certo, e o que sobra fica sozinho.
+        let rows = sheet(Rarity::Rare, Vec::new());
+        assert_eq!(shape(&rows), ["FORÇA", "(vazio)", "JEITO", "(vazio)", "(vazio)"]);
+        assert_eq!(rows.iter().filter(|r| r.side.is_none() && r.tone == Tone::Empty).count(), 1);
+    }
+
+    #[test]
+    fn each_effect_comes_with_its_text_and_the_states_are_named() {
+        let data = data();
+        let (new, old) = worst(&mut world(), &for_tests());
+        let rows = lines(&new, Some(&old), None, &data, 0.0);
+        let states: Vec<&str> = rows.iter().filter(|r| r.tone == Tone::State).map(|r| r.text.as_str()).collect();
+        assert_eq!(states, ["Etérea", "Amaldiçoada"]);
+        let at = rows.iter().position(|r| r.tone == Tone::Effect).unwrap();
+        let tail: Vec<(Tone, &str)> = rows[at..].iter().map(|r| (r.tone, r.text.as_str())).collect();
+        let text = |e: Effect| data.loot.effects.iter().find(|d| d.kind == e).unwrap().text.as_str();
+        assert_eq!(
+            tail,
+            [
+                (Tone::Effect, "Último Fio"),
+                (Tone::Detail, text(Effect::LastThread)),
+                (Tone::Effect, "Colheita"),
+                (Tone::Detail, text(Effect::Harvest)),
+            ]
+        );
+        assert_eq!(rows[at].lost.as_deref(), Some("Fôlego de Aço"));
+        // Os status que só a comparada tem também entram, do lado deles.
+        for affix in &old.affixes {
+            let gone = rows.iter().find(|r| r.kind == Some(affix.kind)).unwrap();
+            assert_eq!(gone.value, "–");
+            assert_eq!(gone.side, Some(affix.kind.side()));
+        }
     }
 }

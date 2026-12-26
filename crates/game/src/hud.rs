@@ -377,8 +377,8 @@ fn vitals(session: &Session, font: &Font, sprites: &Sprites) {
     }
     match player.points {
         0 => {}
-        1 => write("Tab: 1 ponto", GOLD),
-        n => write(&format!("Tab: {n} pontos"), GOLD),
+        1 => write("1 ponto: Tab, Status", GOLD),
+        n => write(&format!("{n} pontos: Tab, Status"), GOLD),
     }
     if player.class == ClassId::Knight {
         for i in 0..3 {

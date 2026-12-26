@@ -169,7 +169,7 @@ mod tests {
     use laminas_core::world::World;
 
     use super::*;
-    use crate::spoils::{Card, Tone, layout, row_width};
+    use crate::spoils::{Card, Tone, row_width};
 
     #[test]
     fn the_nearest_piece_is_the_next_one_or_the_one_before() {
@@ -271,10 +271,12 @@ mod tests {
                     new: false,
                     footer: &lines,
                     progress: None,
+                    page: 0,
                 };
-                let (rows, height) = layout(&card, &data, &font, SHEET);
+                let (pages, height) = crate::spoils::every_page(&card, &data, &font, SHEET);
+                let rows = pages.concat();
                 assert!(height <= SHEET.h, "{effect:?}: {height}");
-                // Na Forja o texto do efeito sempre cabe.
+                // Na Forja o texto do efeito aparece, na primeira página ou na seguinte.
                 assert!(rows.iter().any(|r| r.tone == Tone::Detail), "{effect:?}");
                 for row in &rows {
                     assert!(row_width(&font, row) <= max, "{}", row.text);
@@ -303,8 +305,10 @@ mod tests {
                 new: false,
                 footer: &lines,
                 progress: None,
+                page: 0,
             };
-            let (rows, height) = layout(&card, &data, &font, SHEET);
+            let (pages, height) = crate::spoils::every_page(&card, &data, &font, SHEET);
+            let rows = pages.concat();
             assert!(height <= SHEET.h, "{gear:?}: {height}");
             assert_eq!(
                 rows.iter().any(|r| r.tone == Tone::Detail),

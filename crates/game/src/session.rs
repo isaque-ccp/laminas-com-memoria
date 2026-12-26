@@ -232,6 +232,8 @@ pub struct Session {
     /// Quando o escudo e os frascos piscaram pela última vez na HUD.
     pub pulses: Pulses,
     pub reveals: Vec<Reveal>,
+    /// A peça do chão cuja ficha foi virada, e a página em que ficou.
+    turned: (u32, usize),
     /// O maior grau do que caiu neste passo: peças juntas tocam um som só.
     chime: Option<Rarity>,
     /// Para quem cuida de som, arquivos e telas. Quem lê esvazia.
@@ -266,6 +268,7 @@ impl Session {
             skill_hint: None,
             pulses: Pulses::default(),
             reveals:Vec::new(),chime:None,
+            turned: (0, 0),
             sounds: Vec::new(),
             save_due: false,
             moment: None,
@@ -277,6 +280,21 @@ impl Session {
             victory_in: None,
             boon_in: 0,
             taught: false,
+        }
+    }
+
+    /// Vira a página da ficha da peça do chão em foco.
+    pub fn turn_sheet(&mut self) {
+        if let Some(id) = crate::spoils::in_focus(&self.world) {
+            self.turned = (id, self.sheet_page(id) + 1);
+        }
+    }
+
+    /// Em que página está a ficha da peça `id`: outra peça começa da primeira.
+    pub fn sheet_page(&self, id: u32) -> usize {
+        match self.turned {
+            (turned, page) if turned == id => page,
+            _ => 0,
         }
     }
 
@@ -765,7 +783,7 @@ impl Session {
             }
             Event::PlayerHurt { .. } => self.frozen = HIT_STOP,
             Event::LevelUp(level) => {
-                self.toast(format!("Nível {level}! Você tem pontos no inventário"));
+                self.toast(format!("Nível {level}! Gaste o ponto na aba Status"));
                 self.save_due = true;
             }
             Event::SwordLevel { id, level } => {

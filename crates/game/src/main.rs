@@ -34,6 +34,7 @@ mod session;
 mod skillbook;
 mod spoils;
 mod sprites;
+mod statbook;
 mod wraps;
 mod storage;
 mod texts;
@@ -46,9 +47,10 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::{EnemyKind, GameData, SwordId};
 use laminas_core::enemy::EnemyState;
 use laminas_core::flask::FlaskKind;
+use laminas_core::gear::{Family, Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::{Lands, Place, Realm};
-use laminas_core::loot::{Charm, CharmKind, Prize, Rarity};
+use laminas_core::loot::{Charm, CharmKind, Prize, Rarity, Reward, Treasure};
 use laminas_core::map::{Map, TILE};
 use laminas_core::modifier::ModId;
 use laminas_core::rules::MAX_KI;
@@ -59,7 +61,7 @@ use macroquad::prelude::*;
 use app::App;
 use audio::Audio;
 use camera::{VIEW_H, VIEW_W};
-use capture::{Capture, Cue};
+use capture::{Capture, Cue, Where};
 use controls::{Latch, Pad, merge, read_input, read_menu, steps_for};
 use font::Font;
 use render::Canvas;
@@ -301,7 +303,7 @@ async fn play_script(
                 if let Some(session) = &mut app.session {
                     let treasure = chest::sample(&mut session.world);
                     app.screen = Screen::Chest(treasure, app.clock);
-                    app.cursor = 0;
+                    (app.cursor, app.page) = (0, 0);
                     app.chest = Default::default();
                 }
             }
@@ -609,6 +611,59 @@ async fn play_script(
                     let gear = world.roll_gear(Item::Weapon(SwordId::ALL[n]), Rarity::ALL[n]);
                     let gap = laminas_core::math::vec2((n as f32 - 3.0) * 40.0, 48.0);
                     world.let_fall(Prize::Gear(gear), world.player.pos + gap);
+                }
+            }
+            Cue::Status => {
+                app.screen = Screen::Status;
+                (app.cursor, app.page) = (0, 0);
+            }
+            Cue::PieceAt(grade, spot) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let item = match spot {
+                        Spot::Weapon => Item::Weapon(SwordId::ALL[grade]),
+                        Spot::Slot(Slot::Amulet) => Item::Amulet(CharmKind::ALL[grade]),
+                        Spot::Slot(slot) => Item::Wear(slot, Family::ALL[grade % Family::ALL.len()]),
+                    };
+                    let gear = world.roll_gear(item, Rarity::ALL[grade]);
+                    let gap = laminas_core::math::vec2(16.0, 8.0);
+                    world.let_fall(Prize::Gear(gear), world.player.pos + gap);
+                }
+            }
+            Cue::Worst(place) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    let (new, old) = spoils::worst(world, canvas.font());
+                    let worn = old.id;
+                    world.collect_gear(old, &mut Vec::new());
+                    world.wear(worn);
+                    let (id, item, rarity) = (new.id, new.item, new.rarity);
+                    match place {
+                        Where::Floor => {
+                            let gap = laminas_core::math::vec2(16.0, 8.0);
+                            world.let_fall(Prize::Gear(new), world.player.pos + gap);
+                        }
+                        Where::Kept => world.collect_gear(new, &mut Vec::new()),
+                        Where::Chest => {
+                            world.collect_gear(new, &mut Vec::new());
+                            let reward = Reward {
+                                piece: id,
+                                item,
+                                rarity,
+                                lucky: false,
+                                first: false,
+                            };
+                            let treasure = Treasure {
+                                boss: EnemyKind::Bragar,
+                                rewards: vec![reward],
+                                fragments: 22,
+                                orbs: Vec::new(),
+                            };
+                            app.screen = Screen::Chest(treasure, app.clock);
+                            (app.cursor, app.page) = (0, 0);
+                            app.chest = Default::default();
+                        }
+                    }
                 }
             }
             Cue::Foe { x, y, strikes } => {

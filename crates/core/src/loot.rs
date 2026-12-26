@@ -203,7 +203,7 @@ impl Gear {
 
 impl Bonus {
     /// O que a peça dá e não é status.
-    fn add_piece(&mut self, gear: &Gear, loot: &LootDef) {
+    pub(crate) fn add_piece(&mut self, gear: &Gear, loot: &LootDef) {
         match gear.item {
             Item::Wear(Slot::Helm, _) | Item::Amulet(CharmKind::Heart) => {
                 self.hp += gear.power(loot);

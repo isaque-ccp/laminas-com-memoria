@@ -15,6 +15,8 @@ pub enum MenuAction {
     Pause,
     Map,
     Filter, Previous, Next, Gear,
+    /// Passa a página de uma ficha que não coube.
+    More,
     /// Apagar um save ou reciclar peças.
     Erase,
 }
@@ -49,6 +51,8 @@ pub enum Screen {
     Outfit,
     /// A aba de skills, depois do equipamento.
     Skills,
+    /// A aba dos status, onde se gastam os pontos.
+    Status,
     /// As escolhas em tela cheia: na criação, ou quando o personagem deve uma.
     FirstSkill,
     FirstMod,
@@ -105,11 +109,10 @@ pub const RACK: [SwordId; SwordId::ALL.len()] = [
     SwordId::CaminhoLongo,
     SwordId::MaosVazias,
 ];
-/// Onde cada fila começa e quantas casas ela tem. As três últimas são os atributos.
-pub const SHELVES: [(usize, usize); 8] =
-    [(0, 5), (5, 4), (9, 4), (13, 4), (17, 5), (22, 1), (23, 1), (24, 1)];
-/// As armas e os três atributos.
-pub const INVENTORY_ROWS: usize = RACK.len() + 3;
+/// Onde cada fila começa e quantas casas ela tem.
+pub const SHELVES: [(usize, usize); 5] = [(0, 5), (5, 4), (9, 4), (13, 4), (17, 5)];
+/// Só as armas: os atributos ficam na aba Status.
+pub const INVENTORY_ROWS: usize = RACK.len();
 
 /// A fila e a casa do cursor no inventário.
 pub fn shelf_of(cursor: usize) -> (usize, usize) {
@@ -163,6 +166,7 @@ impl Screen {
             Screen::Inventory => INVENTORY_ROWS,
             Screen::Outfit => crate::outfit::SPOTS.len(),
             Screen::Skills => 3,
+            Screen::Status => crate::statbook::ROWS,
             // As telas de escolha contam as próprias opções, em `skillbook.rs`.
             Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => 1,
             Screen::Workshop => 5,
@@ -204,6 +208,7 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         (Screen::Inventory, Inventory) => Screen::Outfit,
         (Screen::Outfit, Map) => Screen::Workshop,
         (Screen::Outfit, Inventory) => Screen::Skills,
+        (Screen::Skills, Inventory) => Screen::Status,
         (Screen::Workshop, Back | Pause | Inventory) => Screen::Playing,
         (Screen::Recycle, Confirm | Back | Pause) => Screen::Workshop,
         (Screen::Chest(..), Confirm | Back) => Screen::Playing,
@@ -216,7 +221,8 @@ pub fn next(screen: &Screen, action: MenuAction, ctx: &MenuCtx) -> Screen {
         | (Screen::Inventory, Back | Pause)
         | (Screen::Map, Back | Map | Pause | Confirm)
         | (Screen::Outfit, Back | Pause)
-        | (Screen::Skills, Back | Inventory | Pause)
+        | (Screen::Skills, Back | Pause)
+        | (Screen::Status, Back | Inventory | Pause)
         | (Screen::Starter, Confirm | Back)
         | (Screen::Boon(_), Confirm)
         | (Screen::Door(_), Confirm | Back)
@@ -240,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn the_arrows_reach_every_weapon_and_every_stat() {
+    fn the_arrows_reach_every_weapon() {
         for id in SwordId::ALL {
             assert_eq!(RACK.iter().filter(|r| **r == id).count(), 1, "{id:?}");
         }
@@ -325,7 +331,8 @@ mod tests {
     #[test]
     fn the_same_key_walks_through_both_inventory_pages() {
         let mut screen = Screen::Playing;
-        for page in [Screen::Backpack, Screen::Outfit, Screen::Skills, Screen::Playing] {
+        let pages = [Screen::Backpack, Screen::Outfit, Screen::Skills, Screen::Status, Screen::Playing];
+        for page in pages {
             screen = next(&screen, MenuAction::Inventory, &at(0, true));
             assert_eq!(screen, page);
         }

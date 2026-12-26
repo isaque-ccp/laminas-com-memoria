@@ -293,7 +293,7 @@ mod tests {
     use laminas_core::world::World;
 
     use super::*;
-    use crate::spoils::{Card, layout, row_width};
+    use crate::spoils::{Card, row_width};
 
     #[test]
     fn pieces_go_from_best_to_worst_and_one_of_each_weapon_is_never_marked() {
@@ -592,8 +592,9 @@ mod tests {
             gear.effect=Some(effect);
             let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
             other.affixes=theirs.clone();
-            let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,damage: 0.0, new:false,footer:&footer,progress:None};
-            let (rows,height)=layout(&card,&data,&font,SHEET);
+            let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,damage: 0.0, new:false,footer:&footer,progress:None,page:0};
+            let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
+            let rows=pages.concat();
             assert!(height<=SHEET.h,"{effect:?}: {height}");
             for row in &rows {assert!(row_width(&font,row)<=max,"{}",row.text);}
         }
@@ -602,8 +603,9 @@ mod tests {
             if gear.sword().is_some() {continue;}
             let set=gear.item.realm().map(|_|3);
             let trade=crate::spoils::tests::trade_of(&gear,against.as_ref());
-            let card=Card{gear:&gear,against:against.as_ref(),set,trade,damage: 0.0, new:false,footer:&footer,progress:None};
-            let (rows,height)=layout(&card,&data,&font,SHEET);
+            let card=Card{gear:&gear,against:against.as_ref(),set,trade,damage: 0.0, new:false,footer:&footer,progress:None,page:0};
+            let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
+            let rows=pages.concat();
             assert!(height<=SHEET.h,"{gear:?} vs {against:?}: {height}");
             for row in &rows {
                 assert!(row_width(&font,row)<=max,"{:?} em {gear:?}",row);

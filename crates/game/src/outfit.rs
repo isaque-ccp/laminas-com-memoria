@@ -83,14 +83,14 @@ const RIGHT: Rect = Rect {
     h: 152.0,
 };
 /// A ficha do espaço escolhido.
-const SLOT_SHEET: Rect = Rect {
+pub(crate) const SLOT_SHEET: Rect = Rect {
     x: 163.0,
     y: 15.0,
     w: 154.0,
     h: 148.0,
 };
 /// A ficha na lista, embaixo da fila de ícones.
-const LIST_SHEET: Rect = Rect {
+pub(crate) const LIST_SHEET: Rect = Rect {
     x: 163.0,
     y: 41.0,
     w: 154.0,
@@ -616,6 +616,7 @@ fn piece_sheet(
         new: false,
         footer,
         progress: None,
+        page: app.page,
     };
     let height = sheet(&card, &app.data, font, area);
     if let Item::Amulet(kind) = gear.item {
@@ -1205,6 +1206,7 @@ mod tests {
                 set: gear.item.realm().filter(|_| gear.sword().is_none()).map(|_| 4),
                 footer: &[],
                 progress: None,
+                page: 0,
             };
             let (rows, height) = layout(&card, &data, &font, LIST_SHEET);
             assert!(height <= LIST_SHEET.h, "{:?}: {height}", gear.item);

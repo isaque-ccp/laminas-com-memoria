@@ -1,7 +1,7 @@
 //! O nome das armas do viajante, que dizem em que reino a peça nasceu.
 
 use laminas_core::data::{GameData, SwordId};
-use laminas_core::gear::{Gear, Slot};
+use laminas_core::gear::{AffixKind, Gear, Slot};
 use laminas_core::lands::Realm;
 use laminas_core::workshop::Item;
 use macroquad::prelude::Color;
@@ -59,6 +59,52 @@ pub fn realm_span(text: &str, data: &GameData) -> Option<(usize, usize, Realm)> 
                 .find(|&r| text[from..].starts_with(suffix(r)))?;
             Some((from, from + suffix(realm).len(), realm))
         })
+}
+
+/// O nome de um status onde há `width` pixels: o de `data/loot.ron` e, se ele não couber, o curto.
+pub fn stat_label(kind: AffixKind, data: &GameData, font: &Font, width: u32) -> String {
+    let full = &data.loot.affixes[kind as usize].name;
+    if font.width(full) <= width {
+        full.clone()
+    } else {
+        short_name(kind).to_string()
+    }
+}
+
+/// O nome do status que cabe na ficha estreita.
+pub(crate) fn short_name(kind: AffixKind) -> &'static str {
+    match kind {
+        AffixKind::Edge => "Dano",
+        AffixKind::Fire => "Dano de fogo",
+        AffixKind::Venom => "Dano de veneno",
+        AffixKind::Blood => "Dano de sangue",
+        AffixKind::Skill => "Dano de skill",
+        AffixKind::Weight => "Postura",
+        AffixKind::Life => "Vida máxima",
+        AffixKind::Ward => "Escudo máx.",
+        AffixKind::Mana => "Mana máx.",
+        AffixKind::Breath => "Fôlego",
+        AffixKind::Guard => "Menos dano",
+        AffixKind::Keen => "Crítico",
+        AffixKind::Cruel => "Dano crítico",
+        AffixKind::Haste => "Vel. ataque",
+        AffixKind::Burn => "Queimar",
+        AffixKind::Poison => "Envenenar",
+        AffixKind::Bleed => "Sangrar",
+        AffixKind::Linger => "Duração",
+        AffixKind::Area => "Área",
+        AffixKind::ManaHit => "Mana/acerto",
+        AffixKind::LifeHit => "Vida/acerto",
+        AffixKind::Thirst => "Vida ao matar",
+        AffixKind::Mend => "Cura",
+        AffixKind::FireRes => "Res. fogo",
+        AffixKind::BloodRes => "Res. sangue",
+        AffixKind::VenomRes => "Res. veneno",
+        AffixKind::Rhythm => "Volta fôlego",
+        AffixKind::Light => "Esquiva",
+        AffixKind::Stride => "Andar",
+        AffixKind::Luck => "Sorte",
+    }
 }
 
 /// Escreve uma linha, com o reino de uma arma do viajante na cor dele.

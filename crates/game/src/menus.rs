@@ -57,6 +57,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         Screen::Skills | Screen::FirstSkill | Screen::FirstMod | Screen::NewMod => {
             crate::skillbook::draw(app, font, sprites)
         }
+        Screen::Status => crate::statbook::draw(app, font, sprites),
         Screen::Workshop | Screen::Recycle => workshop(app, font, sprites),
         Screen::Chest(t, start) => {
             crate::chest::draw(app, font, sprites, t, app.clock.wrapping_sub(*start))
@@ -405,9 +406,9 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         let (row, col) = shelf_of(i);
         let at = Rect::new(
             8.0 + col as f32 * 22.4,
-            17.0 + row as f32 * 18.2,
+            17.0 + row as f32 * 26.0,
             20.4,
-            17.4,
+            22.0,
         );
         if col == 0 {
             // A cor do reino, na ponta da fila.
@@ -440,53 +441,7 @@ fn inventory(app: &App, font: &Font, sprites: &Sprites) {
         }
     }
 
-    let points = if player.points == 1 {
-        "1 ponto livre".to_string()
-    } else {
-        format!("{} pontos livres", player.points)
-    };
-    font.draw(
-        &points,
-        8.0,
-        106.0,
-        if player.points > 0 { GOLD } else { FADED },
-    );
-    let stats = [
-        ("Força", player.strength),
-        ("Vigor", player.vigor),
-        ("Fôlego", player.endurance),
-    ];
-    for (i, (name, value)) in stats.into_iter().enumerate() {
-        // Cinco filas de armas em cima e as contas por grau embaixo deixam as linhas juntas.
-        let y = 118.0 + i as f32 * 10.5;
-        let chosen = app.cursor == RACK.len() + i;
-        if chosen {
-            draw_rectangle(5.0, y, 114.0, 10.5, EMPTY);
-        }
-        font.draw(name, 20.0, y - 1.0, row_color(chosen, true));
-        font.draw(&value.to_string(), 110.0, y - 1.0, PAPER);
-    }
-
-    match app.cursor {
-        i if i < RACK.len() => details(app, font, sprites, RACK[i]),
-        i => {
-            let text = [
-                "Força: cada ponto aumenta o dano em 4%.",
-                "Vigor: cada ponto dá mais 8 de vida.",
-                "Fôlego: cada ponto dá mais 6 de fôlego para esquivar e dar golpes pesados.",
-            ][i - RACK.len()];
-            font.paragraph(text, 132.0, 20.0, 180, PAPER);
-            hint(font, "Enter gastar um ponto   Tab equipamento   Esc fechar");
-        }
-    }
-}
-
-fn row_color(chosen: bool, available: bool) -> Color {
-    match (chosen, available) {
-        (true, true) => GOLD,
-        (false, true) => PAPER,
-        _ => FADED,
-    }
+    details(app, font, sprites, RACK[app.cursor.min(RACK.len() - 1)]);
 }
 
 /// Largura dos textos da espada no inventário.
@@ -530,6 +485,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
             new: false,
             footer: &lines,
             progress: None,
+            page: app.page,
         };
         sheet(&card, &app.data, font, STATUS);
         hint(font, &keys);
@@ -581,7 +537,7 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
 }
 
 /// Onde a ficha da peça em uso aparece, no lugar da memória.
-const STATUS: Rect = Rect {
+pub(crate) const STATUS: Rect = Rect {
     x: 128.0,
     y: 17.0,
     w: 187.0,
@@ -617,7 +573,7 @@ pub(crate) fn weapon_lesson(player: &Player, data: &GameData, id: SwordId) -> (S
 /// Os comandos da arma escolhida. Quem já está na primeira mão vai para a segunda.
 fn weapon_hint(in_first: bool, status: bool) -> String {
     let hand = if in_first { "E mão 2" } else { "E mão 1" };
-    let view = if status { "F memória" } else { "F status" };
+    let view = if status { "F memória" } else { "F ficha" };
     format!("{hand}   X cópias   {view}   Tab equipamento")
 }
 
@@ -878,7 +834,7 @@ fn backpack(app:&App,font:&Font,sprites:&Sprites) {
         let foot=status(p,&bag.marked,piece);
         let lines=[foot.as_str()];
         let trade=Trade::of(p,&app.data.loot,gear,against.as_ref());
-        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),new:false,footer:&lines,progress:None};
+        let card=Card{gear,against:against.as_ref(),set:crate::spoils::set_count(p,gear),trade,damage:p.bonus.sheet.get(laminas_core::gear::AffixKind::Edge),new:false,footer:&lines,progress:None,page:app.page};
         sheet(&card,&app.data,font,SHEET);
     }else{
         panel(sprites,175.0,17.0,142.0,127.0);
@@ -983,6 +939,7 @@ fn workshop(app: &App, font: &Font, sprites: &Sprites) {
                 new: false,
                 footer: &lines,
                 progress: None,
+                page: app.page,
             };
             sheet(&card, &app.data, font, forge::SHEET);
         }
@@ -1269,6 +1226,7 @@ mod tests {
                     new: false,
                     footer: &lines,
                     progress: None,
+                    page: 0,
                 };
                 let (rows, height) = layout(&card, &data, &font, STATUS);
                 assert!(height <= STATUS.h, "{effect:?}: {height}");

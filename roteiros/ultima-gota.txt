@@ -63,7 +63,10 @@ menu cima
 menu cima
 menu cima
 foto 11-inventario
-menu baixo
+menu volta
+# Os atributos ficam na aba Status.
+status
+2
 foto 12-atributos
 menu volta
 # O mesmo golpe no chão do Jardim

@@ -59,12 +59,10 @@ foto 16-pedra
 tudo
 menu inventario
 foto 17-inventario
-menu baixo
-menu baixo
-menu baixo
-menu baixo
-menu baixo
-menu baixo
+menu volta
+# Os atributos ficam na aba Status.
+status
+2
 foto 18-atributos
 menu volta
 5

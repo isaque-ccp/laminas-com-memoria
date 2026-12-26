@@ -5,7 +5,7 @@ use crate::boon::Boon;
 use crate::data::{GameData, SwordId};
 use crate::gear::{AffixKind, GearId, Slot};
 use crate::lands::Realm;
-use crate::loot::{PAIR_DAMAGE, PAIR_SHIELD, PAIR_STAMINA};
+use crate::loot::{Bonus, PAIR_DAMAGE, PAIR_SHIELD, PAIR_STAMINA};
 use crate::player::{MAX_LIGHT, MAX_SHIELD, Player};
 
 /// Os 30 status somados, na medida do combate: 0,13 é 13%. Mana e fôlego são pontos.
@@ -125,5 +125,22 @@ impl Player {
             }
         }
         found
+    }
+
+    /// O que cada peça vestida e cada bônus soma fora dos status, como a vida em pontos: `of` escolhe
+    /// qual parte do bônus. A ficha de status dá nome a cada parcela.
+    pub fn point_sources(&self, data: &GameData, of: fn(&Bonus) -> f32) -> Vec<(Source, f32)> {
+        let worn = Slot::ALL.into_iter().filter_map(|s| self.worn(s));
+        let pieces = worn.map(|gear| {
+            let mut bonus = Bonus::default();
+            bonus.add_piece(gear, &data.loot);
+            (Source::Power(gear.id), of(&bonus))
+        });
+        let boons = self.boons.iter().map(|&boon| {
+            let mut bonus = Bonus::default();
+            boon.add_to(&mut bonus);
+            (Source::Boon(boon), of(&bonus))
+        });
+        pieces.chain(boons).filter(|p| p.1 != 0.0).collect()
     }
 }

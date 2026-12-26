@@ -28,7 +28,7 @@ const GAP: f32 = 40.0;
 const ROW: f32 = 23.0;
 /// As auras são feitas para o chão; aqui encolhem para não cobrir o título nem a ficha.
 const AURA: f32 = 0.62;
-const SHEET: Rect = Rect {
+pub(crate) const SHEET: Rect = Rect {
     x: 20.0,
     y: 36.0,
     w: 280.0,
@@ -314,6 +314,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites, t: &Treasure, age: u32) {
             new: reward.first,
             footer: &[&footer],
             progress: None,
+            page: app.page,
         };
         spoils::sheet(&card, &app.data, font, SHEET);
     }
@@ -462,8 +463,11 @@ mod tests {
                 new: true,
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
+                page: 0,
             };
-            let (rows, height) = spoils::layout(&card, &data, &font, SHEET);
+            // Com a ficha em mais de uma página, o que se confere vale para todas juntas.
+            let (pages, height) = spoils::every_page(&card, &data, &font, SHEET);
+            let rows = pages.concat();
             for tone in [spoils::Tone::Rival, spoils::Tone::Detail] {
                 assert!(rows.iter().any(|row| row.tone == tone), "falta {tone:?}");
             }
@@ -485,8 +489,10 @@ mod tests {
                 new: matches!(gear.item, Item::Amulet(_)),
                 footer: &["Fortuna!   Guardar (a primeira fica)"],
                 progress: None,
+                page: 0,
             };
-            let (rows, height) = spoils::layout(&card, &data, &font, SHEET);
+            let (pages, height) = spoils::every_page(&card, &data, &font, SHEET);
+            let rows = pages.concat();
             assert!(SHEET.y + height <= VIEW_H - 11.0, "{gear:?} vs {old:?}: {height}");
             assert_eq!(
                 rows.iter().any(|r| r.tone == spoils::Tone::Detail),
