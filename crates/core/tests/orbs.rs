@@ -714,11 +714,13 @@ fn the_sheet_promises_what_wearing_a_piece_with_a_dormant_ward_gives() {
         let new = belts[1].clone();
         let [old, fresh] = belts;
         give(&mut w, old);
+        // A ficha compara com o espaço vazio, esteja ou não ocupado agora.
         let (life, ward) = w.player.trade_with(&new, &w.data.loot);
+        w.take_off(Slot::Belt);
         let before = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
         give(&mut w, fresh);
         let after = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
-        assert!((after.0 - before.0 - life).abs() < 0.05, "{life}");
-        assert!((after.1 - before.1 - ward).abs() < 0.05, "{ward}");
+        assert!((after.0 - before.0 - life).abs() < 0.05, "vida: {before:?} {after:?} {life} {old_ethereal}");
+        assert!((after.1 - before.1 - ward).abs() < 0.05, "escudo: {before:?} {after:?} {ward} {old_ethereal}");
     }
 }
