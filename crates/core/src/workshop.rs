@@ -190,6 +190,7 @@ impl Player {
             }
         }
         self.relic_follows(before);
+        self.refresh_pools();
     }
 
     pub const COPY_COST: u32 = 5;

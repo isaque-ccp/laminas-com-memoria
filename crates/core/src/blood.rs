@@ -1,6 +1,7 @@
 //! O sangue no chão do Jardim: as poças que os caídos deixam e os espinhos de Akane.
 
 use crate::combat::Shape;
+use crate::gear::AffixKind;
 use crate::map::Map;
 use crate::math::{Vec2, ticks, vec2};
 use crate::player::PLAYER_RADIUS;
@@ -33,6 +34,17 @@ pub enum Burst {
     Fire,
     /// O veneno dos frascos e de Murasaki, que deixa uma poça verde.
     Venom,
+}
+
+impl Burst {
+    /// A resistência que reduz o dano deste círculo.
+    pub(crate) fn resist(self) -> AffixKind {
+        match self {
+            Burst::Blood => AffixKind::BloodRes,
+            Burst::Fire => AffixKind::FireRes,
+            Burst::Venom => AffixKind::VenomRes,
+        }
+    }
 }
 
 /// Um círculo de espinhos ou de fogo: primeiro a marca no chão, depois a subida.
@@ -186,7 +198,13 @@ impl World {
                     if self.player.fresh_dodge() {
                         escaped = true;
                     } else if !self.player.invulnerable() {
-                        pierce(&mut self.player, thorn.damage, gap.normalized(), events);
+                        pierce(
+                            &mut self.player,
+                            thorn.damage,
+                            gap.normalized(),
+                            Some(thorn.kind.resist()),
+                            events,
+                        );
                         if thorn.kind == Burst::Venom {
                             self.player.take_venom(SPLASH, events);
                         }

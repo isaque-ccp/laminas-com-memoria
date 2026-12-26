@@ -104,10 +104,17 @@ impl Player {
             let slots = Slot::ALL.into_iter().filter(move |s| *s != slot);
             slots.filter_map(|s| self.worn(s))
         };
+        // Fora de uma peça etérea, o escudo máximo dorme.
+        let awake = |g: &Gear| if g.ethereal { g.amount(AffixKind::Ward) } else { 0.0 };
+        let ward_without = 1.0 + self.stat(AffixKind::Ward) - old.map_or(0.0, awake);
+        let ward_with = ward_without + awake(gear);
         let without = trade_of(bare * grow, others());
         let whole = (bare + gear.life(loot)) * (grow + gear.amount(AffixKind::Life));
         let with = trade_of(whole, others().chain([gear]));
-        (with.0 - without.0, with.1 - without.1)
+        (
+            with.0 - without.0,
+            with.1 * ward_with - without.1 * ward_without,
+        )
     }
 
     pub(crate) fn ethereal_body(&self) -> bool {
@@ -130,6 +137,7 @@ impl Player {
     pub(crate) fn retrade(&mut self) {
         let whole = self.life_whole();
         let (out, shield) = trade_of(whole, Slot::ALL.into_iter().filter_map(|s| self.worn(s)));
+        let shield = shield * (1.0 + self.stat(AffixKind::Ward));
         self.max_hp = whole - out;
         self.warding.traded = out;
         self.max_ward = shield;

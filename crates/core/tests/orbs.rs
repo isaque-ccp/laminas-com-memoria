@@ -697,3 +697,28 @@ fn removing_crit_from_the_held_weapon_does_not_cancel_a_critical_swing() {
     }
     panic!("nenhum golpe crítico em 200 ataques");
 }
+
+#[test]
+fn the_sheet_promises_what_wearing_a_piece_with_a_dormant_ward_gives() {
+    for (old_ethereal, new_ethereal) in [(true, false), (false, true), (true, true)] {
+        let mut w = arena(SWORD);
+        // O elmo etéreo deixa escudo em jogo, para o escudo máximo ter o que multiplicar.
+        let mut helm = piece(&mut w, Item::Wear(Slot::Helm, Family::Blood), Rarity::Rare, &[Ward]);
+        helm.ethereal = true;
+        give(&mut w, helm);
+        let belts = [old_ethereal, new_ethereal].map(|ethereal| {
+            let mut g = piece(&mut w, Item::Wear(Slot::Belt, Family::Blood), Rarity::Rare, &[Ward]);
+            g.ethereal = ethereal;
+            g
+        });
+        let new = belts[1].clone();
+        let [old, fresh] = belts;
+        give(&mut w, old);
+        let (life, ward) = w.player.trade_with(&new, &w.data.loot);
+        let before = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
+        give(&mut w, fresh);
+        let after = (w.player.life_whole() - w.player.max_hp, w.player.max_ward);
+        assert!((after.0 - before.0 - life).abs() < 0.05, "{life}");
+        assert!((after.1 - before.1 - ward).abs() < 0.05, "{ward}");
+    }
+}

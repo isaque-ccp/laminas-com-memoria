@@ -12,7 +12,7 @@ use crate::map::Map;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
 use crate::player::{
     Action, AttackState, BLOCK_COST, GLINT_FROM_S, GLINT_TO_S, Move, PLAYER_HALF, PLAYER_RADIUS,
-    Player, WALK_SPEED, on_glint,
+    Player, on_glint,
 };
 use crate::soul::{Gift, MAX_CANDLES, MAX_STRING};
 use crate::strike::{Blow, blow_of, brand, land};
@@ -233,7 +233,7 @@ impl Player {
             SwordKind::Bow => {
                 if stick != Vec2::ZERO {
                     self.walking = true;
-                    let step = stick * (WALK_SPEED * DRAW_STRIDE / TICK_RATE);
+                    let step = stick * (self.walk_speed(None) * DRAW_STRIDE / TICK_RATE);
                     self.pos = map.slide(self.pos, PLAYER_HALF, step);
                 }
                 if held == self.glint_from() {
@@ -401,7 +401,8 @@ impl World {
         self.waves = waves;
         self.player.heal(won.life, events);
         for Struck { hit, sword, first } in won.struck {
-            self.player.landed_hit(first.map(|(light_s, _)| light_s));
+            self.player
+                .landed_hit(first.map(|(light_s, _)| (sword, light_s)), events);
             if let Some((_, spent)) = first {
                 let soul = &mut self.player.soul;
                 match sword {
@@ -712,7 +713,7 @@ impl World {
             }
         }
         if !landed.is_empty() {
-            self.player.landed_hit(None);
+            self.player.landed_hit(None, events);
         }
         self.pull_thread(&landed, id, events);
     }

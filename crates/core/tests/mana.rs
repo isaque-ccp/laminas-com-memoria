@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use laminas_core::branch::Branch;
 use laminas_core::data::{ClassId, SwordId};
-use laminas_core::gear::{Family, Slot};
+use laminas_core::gear::{AffixKind, Family, Slot};
 use laminas_core::input::Input;
 use laminas_core::loot::Rarity;
 use laminas_core::mana::{MANA_PER_S, REF_LIGHT_S};
@@ -500,7 +500,8 @@ fn putting_on_and_taking_off_a_piece_fills_nothing() {
     assert!(w.player.equip_gear(0, edge));
     assert!(w.take_off(Slot::Helm));
     assert!(w.player.equip(1, SwordId::VentoRaso));
-    assert_eq!((w.player.mana, w.player.max_mana), (12.0, 100.0));
+    let expected_max = 100.0 + w.player.stat(AffixKind::Mana);
+    assert_eq!((w.player.mana, w.player.max_mana), (12.0, expected_max));
 }
 
 #[test]

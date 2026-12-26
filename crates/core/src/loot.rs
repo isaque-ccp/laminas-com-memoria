@@ -253,6 +253,7 @@ impl Player {
         let breath = |bonus: &Bonus| bonus.sheet.get(AffixKind::Breath);
         self.max_stamina += breath(&self.bonus) - breath(&before);
         self.stamina = self.stamina.min(self.max_stamina);
+        self.remana();
     }
 }
 

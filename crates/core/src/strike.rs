@@ -9,7 +9,7 @@ use crate::math::Vec2;
 use crate::player::{Action, AttackState, FOCUS_POWER, GuardResult, Move, Player, resolve_guard};
 use crate::rules::{Landing, Strike};
 use crate::lands::Realm;
-use crate::trick::Shot;
+use crate::trick::{Shot, ShotKind};
 use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Echo, Event};
 
 /// O crescente do duelista, devolvido.
@@ -271,6 +271,7 @@ pub(crate) fn receive(
     player: &mut Player,
     enemy: &mut Enemy,
     def: &EnemyDef,
+    resist: Option<AffixKind>,
     data: &GameData,
     events: &mut Vec<Event>,
 ) {
@@ -290,7 +291,7 @@ pub(crate) fn receive(
         }
         enemy.root(def);
         events.push(Event::Rooted { pos: enemy.pos });
-        player.landed_hit(None);
+        player.landed_hit(None, events);
         if id == SwordId::EspinhoDaRainha {
             player.soul.grow_rose();
         }
@@ -304,7 +305,7 @@ pub(crate) fn receive(
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, def.damage));
     match (guard, sword) {
         (GuardResult::Blocked { taken }, _) => {
-            blocked(player, (def.damage, taken), enemy.dir, events);
+            blocked(player, (def.damage, taken), enemy.dir, resist, events);
         }
         (GuardResult::Parried, _) => {
             parried(player, events);
@@ -328,31 +329,43 @@ pub(crate) fn receive(
             if struck && let Action::Attack(attack) = &mut player.action {
                 attack.landed = true;
             }
-            player.landed_hit(struck.then_some(sword.light_s));
+            player.landed_hit(struck.then_some((sword.id, sword.light_s)), events);
             player.remember(sword.id, Move::Counter, true);
         }
-        _ if player.unstoppable() => player.endure(def.damage, events),
-        _ => player.hurt(def.damage, enemy.dir, events),
+        _ if player.unstoppable() => player.endure(def.damage, resist, events),
+        _ => player.hurt(def.damage, enemy.dir, resist, events),
     }
 }
 
 /// Algo que sobe do chão: não há lâmina para aparar.
-pub(crate) fn pierce(player: &mut Player, damage: f32, dir: Vec2, events: &mut Vec<Event>) {
+pub(crate) fn pierce(
+    player: &mut Player,
+    damage: f32,
+    dir: Vec2,
+    resist: Option<AffixKind>,
+    events: &mut Vec<Event>,
+) {
     if player.unstoppable() {
-        player.endure(damage, events);
+        player.endure(damage, resist, events);
     } else {
-        player.hurt(damage, dir, events);
+        player.hurt(damage, dir, resist, events);
     }
 }
 
 /// O bloqueio segurou um golpe de `incoming` de dano e deixou passar `taken`.
-fn blocked(player: &mut Player, (incoming, taken): (f32, f32), dir: Vec2, events: &mut Vec<Event>) {
+fn blocked(
+    player: &mut Player,
+    (incoming, taken): (f32, f32),
+    dir: Vec2,
+    resist: Option<AffixKind>,
+    events: &mut Vec<Event>,
+) {
     events.push(Event::Blocked);
     if player.sword() == Some(SwordId::Juramento) {
         player.soul.swear(incoming);
     }
     player.defended(events);
-    player.chip(taken, dir, events);
+    player.chip(taken, dir, resist, events);
 }
 
 fn parried(player: &mut Player, events: &mut Vec<Event>) {
@@ -381,10 +394,14 @@ pub(crate) fn take_shot(
         .sword()
         .map(|id| data.sword(id))
         .filter(|_| facing_it);
+    let resist = match shot.kind {
+        ShotKind::Lance => Some(AffixKind::BloodRes),
+        ShotKind::Crescent => None,
+    };
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, shot.damage));
     match (guard, sword) {
         (GuardResult::Blocked { taken }, _) => {
-            blocked(player, (shot.damage, taken), shot.dir, events);
+            blocked(player, (shot.damage, taken), shot.dir, resist, events);
             return false;
         }
         (GuardResult::Parried, _) => parried(player, events),
@@ -394,11 +411,11 @@ pub(crate) fn take_shot(
             player.counter(sword, toward, None);
         }
         _ if player.unstoppable() => {
-            player.endure(shot.damage, events);
+            player.endure(shot.damage, resist, events);
             return false;
         }
         _ => {
-            player.hurt(shot.damage, shot.dir, events);
+            player.hurt(shot.damage, shot.dir, resist, events);
             return false;
         }
     }

@@ -355,7 +355,8 @@ impl World {
         }
         self.player.relic.take_bastion(blow.stamp);
         let counted = wave.bites > 0;
-        self.player.landed_hit((!counted).then_some(light_s));
+        self.player
+            .landed_hit((!counted).then_some((blow.sword, light_s)), events);
         self.pull_thread(&[hit], blow.sword, events);
         true
     }

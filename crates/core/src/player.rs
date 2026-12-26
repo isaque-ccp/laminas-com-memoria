@@ -579,6 +579,8 @@ pub struct Player {
     /// A mana das skills e a reserva da classe.
     pub mana: f32,
     pub max_mana: f32,
+    /// Mana máxima que as peças e a arma na mão somam agora.
+    pub(crate) mana_bonus: f32,
     pub flasks: [Flask; 2],
     pub(crate) sips: [Sip; 2],
     /// O escudo de energia e o quanto ele guarda.
@@ -662,6 +664,7 @@ impl Player {
             // Quem cria o mundo põe a reserva da classe.
             mana: 0.0,
             max_mana: 0.0,
+            mana_bonus: 0.0,
             flasks: [Flask::full(); 2],
             sips: Default::default(),
             ward: 0.0,
@@ -738,6 +741,7 @@ impl Player {
         }
         self.soul.thrown = false;
         self.relic_follows(before);
+        self.refresh_pools();
         true
     }
 
@@ -749,7 +753,14 @@ impl Player {
             .find(|&slot| self.equipped[slot].is_none())
         {
             self.equipped[slot] = Some(id);
+            self.refresh_pools();
         }
+    }
+
+    /// Refaz a mana e o escudo máximos quando muda a arma na mão. Nunca enche nada.
+    pub(crate) fn refresh_pools(&mut self) {
+        self.retrade();
+        self.remana();
     }
 
     /// Descansa em uma fogueira.
@@ -905,6 +916,7 @@ impl Player {
         self.active = other;
         self.soul.thrown = false;
         self.end_relic();
+        self.refresh_pools();
         if matches!(self.action, Action::Dodge { .. }) {
             return;
         }
@@ -1166,6 +1178,11 @@ impl Player {
         self.begin(attack);
     }
 
+    /// Velocidade de andar em pixels por segundo, com a arma na mão e o status de passo.
+    pub(crate) fn walk_speed(&self, sword: Option<SwordId>) -> f32 {
+        WALK_SPEED * self.soul.stride(sword) * (1.0 + self.stat(AffixKind::Stride))
+    }
+
     fn advance_action(
         &mut self,
         input: &Input,
@@ -1179,7 +1196,7 @@ impl Player {
             Action::Free => {
                 if stick != Vec2::ZERO {
                     self.walking = true;
-                    let speed = WALK_SPEED * self.soul.stride(sword.map(|s| s.id)) / TICK_RATE;
+                    let speed = self.walk_speed(sword.map(|s| s.id)) / TICK_RATE;
                     self.pos = map.slide(self.pos, PLAYER_HALF, stick * speed);
                     self.face(stick);
                 }
@@ -1292,10 +1309,7 @@ impl Player {
                 let (done, kind) = (*t >= DRINK_STEPS, *kind);
                 if stick != Vec2::ZERO {
                     self.walking = true;
-                    let speed = WALK_SPEED
-                        * self.soul.stride(sword.map(|s| s.id))
-                        * DRINK_SPEED
-                        / TICK_RATE;
+                    let speed = self.walk_speed(sword.map(|s| s.id)) * DRINK_SPEED / TICK_RATE;
                     self.pos = map.slide(self.pos, PLAYER_HALF, stick * speed);
                     self.face(stick);
                 }
@@ -1313,16 +1327,25 @@ impl Player {
         }
     }
 
-    /// Conta um acerto, que gasta o fio da esquiva perfeita. `light_s` é o tempo do leve da arma, para a
-    /// mana: só vem uma vez por ataque, e nunca de uma skill.
-    pub(crate) fn landed_hit(&mut self, light_s: Option<f32>) {
+    /// Conta um acerto, que gasta o fio da esquiva perfeita. `weapon` traz a arma e o tempo do leve
+    /// dela, para a mana e a vida por acerto: só vêm uma vez por ataque, e nunca de uma skill.
+    pub(crate) fn landed_hit(&mut self, weapon: Option<(SwordId, f32)>, events: &mut Vec<Event>) {
         self.since_hit = 0;
         self.focus = 0;
         if self.class == ClassId::Ronin {
             self.streak = (self.streak + 1).min(MAX_STREAK);
         }
-        if let Some(light_s) = light_s {
-            self.mana_from_blow(light_s);
+        if let Some((sword, light_s)) = weapon {
+            let sheet = match &self.action {
+                Action::Attack(a) if a.sword == sword => {
+                    let bonus = a.outfit.as_deref().copied().unwrap_or(self.bonus);
+                    self.with_weapon(bonus.sheet, Some(sword))
+                }
+                _ => self.with_weapon(self.bonus.sheet, Some(sword)),
+            };
+            self.mana_from_blow(light_s, sheet.get(AffixKind::ManaHit));
+            let life = self.max_hp * sheet.get(AffixKind::LifeHit) * light_s;
+            self.heal(life, events);
         }
     }
 
@@ -1400,15 +1423,26 @@ impl Player {
     }
 
     /// Perde vida sem ser interrompido, atrás do bloqueio.
-    pub(crate) fn chip(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
-        let amount = self.softened(amount, events);
+    pub(crate) fn chip(
+        &mut self,
+        amount: f32,
+        dir: Vec2,
+        resist: Option<AffixKind>,
+        events: &mut Vec<Event>,
+    ) {
+        let amount = self.softened(amount, resist, events);
         self.push = Push::new(dir, HURT_PUSH / 2.0);
         self.lose_hp(amount, events);
     }
 
     /// Leva um golpe sem parar o que está fazendo.
-    pub(crate) fn endure(&mut self, amount: f32, events: &mut Vec<Event>) {
-        let amount = self.softened(amount, events);
+    pub(crate) fn endure(
+        &mut self,
+        amount: f32,
+        resist: Option<AffixKind>,
+        events: &mut Vec<Event>,
+    ) {
+        let amount = self.softened(amount, resist, events);
         self.safe = ticks(HURT_SAFE_S);
         self.rule_hurt();
         events.push(Event::Endured {
@@ -1461,10 +1495,15 @@ impl Player {
         }
     }
 
-    /// O que sobra de um golpe depois da Costela antiga, da Guarda e da Casca Grossa. O limite é do
-    /// que vale sempre; a Casca tira do que sobra.
-    fn softened(&mut self, amount: f32, events: &mut Vec<Event>) -> f32 {
-        self.thick_hide(amount * (1.0 - self.stat(AffixKind::Guard)), events)
+    /// O que sobra de um golpe depois da Costela antiga, da Guarda, da resistência do tipo e da
+    /// Casca Grossa. A resistência multiplica depois da Guarda; a Casca tira do que sobra.
+    fn softened(&mut self, amount: f32, resist: Option<AffixKind>, events: &mut Vec<Event>) -> f32 {
+        let after_guard = amount * (1.0 - self.stat(AffixKind::Guard));
+        let after_res = match resist {
+            Some(kind) => after_guard * (1.0 - self.stat(kind)),
+            None => after_guard,
+        };
+        self.thick_hide(after_res, events)
     }
 
     fn lose_hp(&mut self, amount: f32, events: &mut Vec<Event>) {
@@ -1485,8 +1524,14 @@ impl Player {
     }
 
     /// Recebe um golpe vindo da direção `dir`. Quem chama confere a invencibilidade.
-    pub(crate) fn hurt(&mut self, amount: f32, dir: Vec2, events: &mut Vec<Event>) {
-        let amount = self.softened(amount, events);
+    pub(crate) fn hurt(
+        &mut self,
+        amount: f32,
+        dir: Vec2,
+        resist: Option<AffixKind>,
+        events: &mut Vec<Event>,
+    ) {
+        let amount = self.softened(amount, resist, events);
         self.push = Push::new(dir, HURT_PUSH);
         self.safe = ticks(HURT_SAFE_S);
         self.break_drink(events);

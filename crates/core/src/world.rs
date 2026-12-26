@@ -11,7 +11,7 @@ use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
 use crate::flask::{FlaskKind, quarters_for};
-use crate::gear::Effect;
+use crate::gear::{AffixKind, Effect};
 use crate::ground::Picking;
 use crate::input::Input;
 use crate::lands::{Lands, Place, Realm, arrival, castle_fire};
@@ -1178,9 +1178,10 @@ impl World {
         // O segundo corte das adagas não conta de novo.
         let counted = if attack.again() { 0 } else { landed.len() };
         for n in 0..counted {
-            // A mana vem uma vez por ataque, acerte quantos alvos e quantas vezes acertar.
+            // A mana e a vida por acerto vêm uma vez por ataque, acerte quantos alvos acertar.
             let feeds = n == 0 && !attack.landed && !blow.skill;
-            self.player.landed_hit(feeds.then_some(sword.light_s));
+            self.player
+                .landed_hit(feeds.then_some((sword.id, sword.light_s)), events);
             self.player
                 .remember(sword.id, attack.mv, n == 0 && attack.hit.is_empty());
         }
@@ -1327,7 +1328,7 @@ impl World {
             let def = self.data.foe(enemy);
             let warned = matches!(enemy.state, EnemyState::Windup { .. });
             let flying = enemy.height().is_some();
-            let touching = if arenas.contains(&enemy.kind) {
+            let (touching, resist) = if arenas.contains(&enemy.kind) {
                 // Fora da luta, o chefe só espera.
                 let Some(boss) = self.boss.as_mut().filter(|b| b.kind == enemy.kind) else {
                     continue;
@@ -1350,7 +1351,12 @@ impl World {
                 if did.quake {
                     events.push(Event::Quake { pos: enemy.pos });
                 }
-                did.touching
+                let resist = match boss.move_ {
+                    BossMove::Dive => Some(AffixKind::BloodRes),
+                    BossMove::Breath => Some(AffixKind::VenomRes),
+                    _ => None,
+                };
+                (did.touching, resist)
             } else {
                 let (before, hidden) = (enemy.attacking(), enemy.submerged);
                 let may_attack = attackers < MAX_ATTACKERS && !(def.circles && pouncing > 0);
@@ -1383,7 +1389,9 @@ impl World {
                     }
                     _ => {}
                 }
-                touching
+                let resist = (enemy.kind == EnemyKind::Toad && enemy.special)
+                    .then_some(AffixKind::VenomRes);
+                (touching, resist)
             };
             if warned && matches!(enemy.state, EnemyState::Strike { .. }) {
                 let (pos, kind) = (enemy.pos, enemy.kind);
@@ -1437,7 +1445,7 @@ impl World {
                 enemy.landed = true;
                 // Com o escudo: o golpe que ele segura também envenena e é bebido.
                 let before = self.player.pool();
-                receive(&mut self.player, enemy, def, &self.data, events);
+                receive(&mut self.player, enemy, def, resist, &self.data, events);
                 let taken = before - self.player.pool();
                 if enemy.kind == EnemyKind::Murasaki && bites && taken > 0.0 {
                     let bite = self.data.murasaki.bite_venom;
@@ -1465,7 +1473,7 @@ impl World {
             if self.player.fresh_dodge() {
                 escaped = true;
             } else if !self.player.invulnerable() {
-                pierce(&mut self.player, crushed, Vec2::ZERO, events);
+                pierce(&mut self.player, crushed, Vec2::ZERO, None, events);
             }
         }
         for at in brood {

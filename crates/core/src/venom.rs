@@ -2,6 +2,7 @@
 
 use crate::combat::Shape;
 use crate::data::EnemyKind;
+use crate::gear::AffixKind;
 use crate::map::Marker;
 use crate::math::{TICK_RATE, Vec2, ticks};
 use crate::player::{Action, PLAYER_RADIUS, Player};
@@ -63,6 +64,7 @@ impl Player {
         if self.ethereal_body() {
             return;
         }
+        let amount = amount * (1.0 - self.stat(AffixKind::VenomRes));
         if self.sick {
             // Mais veneno faz o tempo recomeçar.
             self.venom = (self.venom + amount).min(1.0);
@@ -82,7 +84,8 @@ impl Player {
     /// O tempo do veneno, fora do verde. Nunca mata: para em 1 de vida.
     fn wear_venom(&mut self, in_green: bool) {
         if self.sick && self.hp > 1.0 {
-            self.hp = (self.hp - self.life_whole() * DRAIN / TICK_RATE).max(1.0);
+            let drain = DRAIN * (1.0 - self.stat(AffixKind::VenomRes));
+            self.hp = (self.hp - self.life_whole() * drain / TICK_RATE).max(1.0);
         }
         if in_green || self.venom <= 0.0 {
             return;

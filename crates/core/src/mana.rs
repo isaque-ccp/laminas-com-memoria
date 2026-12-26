@@ -2,6 +2,7 @@
 
 use crate::data::{GameData, SwordDef};
 use crate::enemy::EnemyState;
+use crate::gear::AffixKind;
 use crate::math::{TICK_RATE, ticks};
 use crate::player::{Action, Player};
 use crate::world::World;
@@ -58,9 +59,20 @@ impl Player {
         self.gain_mana(MANA_PER_S / TICK_RATE);
     }
 
-    /// Um ataque de arma acertou alguém. `light_s` é o tempo do leve dela.
-    pub(crate) fn mana_from_blow(&mut self, light_s: f32) {
-        self.gain_mana(MANA_PER_LIGHT_S * light_s);
+    /// Um ataque de arma acertou alguém. `light_s` é o tempo do leve dela e `bonus`, a mana por
+    /// acerto já somada.
+    pub(crate) fn mana_from_blow(&mut self, light_s: f32, bonus: f32) {
+        self.gain_mana(MANA_PER_LIGHT_S * light_s * (1.0 + bonus));
+    }
+
+    /// Refaz a mana máxima depois de mudar uma peça ou a arma na mão. Nunca enche a mana.
+    pub(crate) fn remana(&mut self) {
+        let base = self.max_mana - self.mana_bonus;
+        // Arredondar impede que trocar de arma ou de peça acumule erro de conta.
+        let base = (base * 64.0).round() / 64.0;
+        self.mana_bonus = self.stat(AffixKind::Mana);
+        self.max_mana = base + self.mana_bonus;
+        self.mana = self.mana.min(self.max_mana);
     }
 
     pub(crate) fn fill_mana(&mut self) {

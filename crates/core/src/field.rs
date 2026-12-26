@@ -496,7 +496,7 @@ impl World {
         self.player.relic = player.relic;
         for (hit, sword) in landed {
             // Estes cortes vêm todos de skills, até o devolvido e os estilhaços: não rendem mana.
-            self.player.landed_hit(None);
+            self.player.landed_hit(None, events);
             self.pull_thread(&[hit], sword, events);
         }
     }

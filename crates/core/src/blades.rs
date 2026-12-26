@@ -82,6 +82,7 @@ impl Player {
         if done {
             self.in_use[sword as usize] = Some(id);
             self.relic_follows(before);
+            self.refresh_pools();
         }
         done
     }
