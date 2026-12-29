@@ -1,0 +1,15 @@
+# O sopro de Murasaki. Rode com --treino murasaki.
+200
+30 cima
+golpe sopro
+40
+foto 01-aviso
+22
+foto 02-sopro
+18
+foto 03-sopro
+18
+foto 04-sopro
+morre
+150
+foto 05-porta

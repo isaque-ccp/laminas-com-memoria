@@ -2,8 +2,15 @@
 
 use std::path::PathBuf;
 
-use laminas_core::data::EnemyKind;
+use laminas_core::boss::BossMove;
+use laminas_core::data::{ClassId, EnemyKind};
+use laminas_core::flask::FlaskKind;
+use laminas_core::gear::{Family, Slot, Spot};
 use laminas_core::input::Input;
+use laminas_core::lands::Place;
+use laminas_core::modifier::ModId;
+use laminas_core::orb::OrbKind;
+use laminas_core::skill::SkillId;
 
 use crate::screens::MenuAction;
 
@@ -16,10 +23,30 @@ pub enum Cue {
     Menu(MenuAction),
     /// Leva o jogador a um bloco do mapa.
     Place(i32, i32),
+    /// Passa pela porta que leva a este lugar.
+    Travel(Place),
     /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
     Everything,
-    /// Põe na mão a espada de número 1 a 6 e enche o que ela guarda.
+    /// Põe na mão a espada de número 1 a 8 e enche o que ela guarda.
     Sword(usize),
+    /// Deixa no chão uma arma do grau de índice 0 a 6, cada grau num ponto para caberem lado a lado.
+    Piece(usize),
+    /// Deixa no chão, ao lado do jogador, uma peça deste grau e deste espaço.
+    PieceAt(usize, Spot),
+    /// Abre a aba Status.
+    Status,
+    /// Abre a aba Árvore.
+    Tree,
+    /// Abre o painel/escolha de ascendência.
+    Ascent,
+    /// Dá `n` pontos para gastar na árvore.
+    Points(u32),
+    /// Põe orbes na bolsa, ou um no chão, ao lado do jogador.
+    Orb(OrbKind, u32, bool),
+    /// Abre a tela de criar, na peça de agora ou em uma nova deste grau e deste espaço.
+    Craft(Option<(usize, Spot)>),
+    /// Veste a pior peça antiga e põe a pior nova no chão, na mochila ou no baú.
+    Worst(Where),
     /// Cria um esqueleto a tantos pixels do jogador: parado, ou no meio de um golpe.
     Foe {
         x: i32,
@@ -37,10 +64,79 @@ pub enum Cue {
         x: i32,
         y: i32,
     },
+    /// Faz o chefe da luta começar um golpe agora.
+    Order(BossMove),
+    /// Derrama tantas poças em volta do jogador.
+    Pools(i32),
+    /// Deixa o chefe da luta com esta porcentagem da vida.
+    Wound(i32),
+    /// Murasaki já caiu.
+    Slain,
+    /// Enche o medidor de veneno até esta porcentagem.
+    Sick(i32),
+    /// Abre o portal do Jardim, como se Bragar já tivesse caído.
+    /// Akane já caiu uma vez, e pode ser chamada de novo.
+    Beaten,
+    /// Enche a bolsa de amuletos, ou deixa alguns no chão em volta.
+    Charms,
+    Loot,
+    /// Enche a mochila de peças de todos os espaços e veste o conjunto da Forja e um anel.
+    Outfit,
+    /// Ensina várias skills, dá quatro modificadores e encaixa alguns.
+    Skills,
+    /// Deixa o personagem devendo um modificador, como um baú de covil.
+    Owed,
+    /// Deixa o personagem como um antigo: sem skill e sem modificador.
+    Forget,
+    /// Enche a mochila de espadas de todos os graus, com fragmentos para a Forja.
+    Bag,
+    Portal,
     /// Mostra a tela final.
     Finish,
+    /// Abre um baú de chefe com sete peças.
+    Chest,
     /// Joga em tempo real por alguns segundos e mede os quadros.
     Measure(u32),
+    /// Vence os guardas de todos os castelos.
+    Vassals,
+    /// Derruba o campeão deste covil.
+    Den(u8),
+    /// O jogador cai.
+    Fall,
+    /// Equipa uma skill (ou esvazia) no espaço 0..3, ensinando se preciso.
+    Skill(usize, Option<SkillId>),
+    /// Encaixa um modificador no espaço 0..3.
+    Fit(usize, ModId),
+    /// Deixa a mana nesta porcentagem da reserva.
+    Mana(u32),
+    /// Aperta o botão de um frasco. Com a barra cheia, ela cai antes para o gole valer.
+    Flask(FlaskKind),
+    /// Deixa o escudo nesta porcentagem. Sem escudo nenhum, veste antes um conjunto etéreo.
+    Ward(u32),
+    /// Deixa no chão uma peça etérea do grau de índice 0 a 6.
+    Ethereal(usize),
+    /// Ajusta o nível do jogador.
+    Level(u32),
+    /// Leva o jogador ao lado do ferreiro.
+    Smith,
+    /// Começa um jogo novo com esta classe.
+    Class(ClassId),
+    /// Deixa no chão, ao lado do jogador, a arma do viajante de índice 0 a 4 nascida no lugar de
+    /// índice 0 a 3: ferreiro, Forja, Sangue e Veneno.
+    Born(usize, usize),
+    /// Dá as cinco armas do viajante, cada uma nascida no ferreiro e nos três reinos.
+    Travelers,
+    /// Acende a marca da regra de classe nesta porcentagem, para as fotos.
+    Rule(u32),
+}
+
+/// Onde a pior ficha aparece.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Where {
+    Floor,
+    Kept,
+    Chest,
+    Craft,
 }
 
 /// Pasta das fotos e roteiro, vindos da linha de comando.
@@ -69,6 +165,38 @@ impl Capture {
     }
 }
 
+fn spot_of(name: &str) -> Result<Spot, String> {
+    Ok(match name {
+        "arma" => Spot::Weapon,
+        "capacete" => Spot::Slot(Slot::Helm),
+        "luva" => Spot::Slot(Slot::Glove),
+        "cinto" => Spot::Slot(Slot::Belt),
+        "bota" => Spot::Slot(Slot::Boot),
+        "anel" => Spot::Slot(Slot::Ring),
+        "amuleto" => Spot::Slot(Slot::Amulet),
+        other => return Err(format!("não conheço o espaço \"{other}\"")),
+    })
+}
+
+fn orb_of(name: &str) -> Result<OrbKind, String> {
+    Ok(match name {
+        "acaso" => OrbKind::Chance,
+        "acrescimo" => OrbKind::Growth,
+        "medida" => OrbKind::Measure,
+        "vazio" => OrbKind::Void,
+        "eter" => OrbKind::Ether,
+        "tempera" => OrbKind::Temper,
+        "selo" => OrbKind::Seal,
+        "alma" => OrbKind::Soul,
+        "maldito" => OrbKind::Curse,
+        "andarilho" => OrbKind::Essence(Family::Wanderer),
+        "forja" => OrbKind::Essence(Family::Forge),
+        "sangue" => OrbKind::Essence(Family::Blood),
+        "veneno" => OrbKind::Essence(Family::Venom),
+        other => return Err(format!("não conheço o orbe \"{other}\"")),
+    })
+}
+
 pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
     let mut cues = Vec::new();
     for (i, line) in text.lines().enumerate() {
@@ -84,9 +212,77 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "foto" => Some(Cue::Photo(word("o nome da foto")?.into())),
             "tudo" => Some(Cue::Everything),
             "espada" => match number(word("o número da espada")?)? {
-                n @ 1..=6 => Some(Cue::Sword(n as usize - 1)),
-                _ => return Err(fail("as espadas vão de 1 a 6")),
+                n @ 1..=22 => Some(Cue::Sword(n as usize - 1)),
+                _ => return Err(fail("as armas vão de 1 a 22")),
             },
+            "classe" => Some(Cue::Class(match word("a classe")? {
+                "ronin" => ClassId::Ronin,
+                "cavaleiro" => ClassId::Knight,
+                "berserker" => ClassId::Berserker,
+                "assassino" => ClassId::Assassin,
+                "arqueiro" => ClassId::Archer,
+                "mago" => ClassId::Mage,
+                "monge" => ClassId::Monk,
+                other => return Err(fail(&format!("não conheço a classe \"{other}\""))),
+            })),
+            "viajante" => Some(Cue::Travelers),
+            "ferreiro" => Some(Cue::Smith),
+            "solta" => {
+                let weapon = match number(word("a arma")?)? {
+                    n @ 1..=5 => n as usize - 1,
+                    _ => return Err(fail("as armas do viajante vão de 1 a 5")),
+                };
+                let birth = match number(word("o lugar")?)? {
+                    n @ 0..=3 => n as usize,
+                    _ => return Err(fail("os lugares vão de 0 a 3")),
+                };
+                Some(Cue::Born(weapon, birth))
+            }
+            "regra" => Some(Cue::Rule(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
+            "peca" => {
+                let grade = match number(word("o grau")?)? {
+                    n @ 1..=7 => n as usize - 1,
+                    _ => return Err(fail("os graus vão de 1 a 7")),
+                };
+                Some(match words.next() {
+                    None => Cue::Piece(grade),
+                    Some(spot) => Cue::PieceAt(grade, spot_of(spot).map_err(|e| fail(&e))?),
+                })
+            }
+            "orbe" => {
+                let kind = orb_of(word("o nome do orbe")?).map_err(|e| fail(&e))?;
+                let count = number(word("a quantidade")?)?.max(0) as u32;
+                let floor = match words.next() {
+                    None => false,
+                    Some("chao") => true,
+                    Some(other) => return Err(fail(&format!("não conheço \"{other}\""))),
+                };
+                Some(Cue::Orb(kind, count, floor))
+            }
+            "criar" => Some(Cue::Craft(match words.next() {
+                None => None,
+                Some(grade) => {
+                    let grade = match number(grade)? {
+                        n @ 1..=7 => n as usize - 1,
+                        _ => return Err(fail("os graus vão de 1 a 7")),
+                    };
+                    let spot = words.next().ok_or_else(|| fail("falta o espaço"))?;
+                    Some((grade, spot_of(spot).map_err(|e| fail(&e))?))
+                }
+            })),
+            "status" => Some(Cue::Status),
+            "arvore" => Some(Cue::Tree),
+            "ascendencia" => Some(Cue::Ascent),
+            "pontos" => Some(Cue::Points(number(word("quantos pontos")?)?.max(0) as u32)),
+            "pior" => Some(Cue::Worst(match words.next() {
+                None => Where::Floor,
+                Some("guardada") => Where::Kept,
+                Some("bau") => Where::Chest,
+                Some("criar") => Where::Craft,
+                Some(other) => return Err(fail(&format!("não conheço \"{other}\""))),
+            })),
             "alvo" | "ataque" => Some(Cue::Foe {
                 x: number(word("a distância para o lado")?)?,
                 y: number(word("a distância para baixo")?)?,
@@ -99,6 +295,19 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                     "esqueleto" => EnemyKind::Skeleton,
                     "duelista" => EnemyKind::Duelist,
                     "bragar" => EnemyKind::Bragar,
+                    "sanguessuga" => EnemyKind::Leech,
+                    "acolito" => EnemyKind::Acolyte,
+                    "guarda" => EnemyKind::Guard,
+                    "escamado" => EnemyKind::Scaled,
+                    "vibora" => EnemyKind::Viper,
+                    "sapo" => EnemyKind::Toad,
+                    "vigia" => EnemyKind::Warden,
+                    "fole" => EnemyKind::Bellows,
+                    "ama" => EnemyKind::Matron,
+                    "sumo" => EnemyKind::HighAcolyte,
+                    "boticaria" => EnemyKind::Apothecary,
+                    "capita" => EnemyKind::Captain,
+                    "jardineira" => EnemyKind::Gardener,
                     other => return Err(fail(&format!("não conheço o inimigo \"{other}\""))),
                 },
                 x: number(word("a distância para o lado")?)?,
@@ -108,11 +317,123 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 x: number(word("a distância para o lado")?)?,
                 y: number(word("a distância para baixo")?)?,
             }),
+            "golpe" => Some(Cue::Order(match word("o golpe")? {
+                "lancas" => BossMove::Lances,
+                "espinhos" => BossMove::Thorns,
+                "mergulho" => BossMove::Dive,
+                "bebe" => BossMove::Drink,
+                "lamina" => BossMove::Blade,
+                "chuva" => BossMove::Rain,
+                "bote" => BossMove::Bite,
+                "cuspe" => BossMove::Spit,
+                "rabada" => BossMove::Tail,
+                "cerco" => BossMove::Coil,
+                "buraco" => BossMove::Burrow,
+                "pele" => BossMove::Shed,
+                "brasas" => BossMove::Embers,
+                "lua" => BossMove::Moon,
+                "sopro" => BossMove::Breath,
+                "descansa" => BossMove::Rest,
+                other => return Err(fail(&format!("não conheço o golpe \"{other}\""))),
+            })),
+            "pocas" => Some(Cue::Pools(number(word("quantas poças")?)?)),
+            "ferido" => Some(Cue::Wound(number(word("a porcentagem")?)?)),
+            "portal" => Some(Cue::Portal),
+            "guardas" => Some(Cue::Vassals),
+            "covil" => Some(Cue::Den(number(word("o número do covil")?)? as u8)),
+            "morre" => Some(Cue::Fall),
+            "mana" => Some(Cue::Mana(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
+            "frasco" => Some(Cue::Flask(match word("qual frasco")? {
+                "vida" => FlaskKind::Life,
+                "mana" => FlaskKind::Mana,
+                other => return Err(fail(&format!("não conheço o frasco \"{other}\""))),
+            })),
+            "escudo" => Some(Cue::Ward(
+                number(word("a porcentagem")?)?.clamp(0, 100) as u32
+            )),
+            "eterea" => match number(word("o grau")?)? {
+                n @ 1..=7 => Some(Cue::Ethereal(n as usize - 1)),
+                _ => return Err(fail("os graus vão de 1 a 7")),
+            },
+            "nivel" => Some(Cue::Level(number(word("o nível")?)?.clamp(1, 40) as u32)),
+            "skill" => {
+                let slot = match number(word("o espaço")?)? {
+                    n @ 1..=3 => n as usize - 1,
+                    _ => return Err(fail("os espaços vão de 1 a 3")),
+                };
+                let skill = match word("a skill")? {
+                    "vazio" => None,
+                    "passo" => Some(SkillId::PassoCortante),
+                    "tremor" => Some(SkillId::Tremor),
+                    "pontos" => Some(SkillId::MilPontos),
+                    "crescente" => Some(SkillId::Crescente),
+                    "roseira" => Some(SkillId::Roseira),
+                    "investida" => Some(SkillId::Investida),
+                    "mare" => Some(SkillId::MareRubra),
+                    "serpente" => Some(SkillId::SerpenteViva),
+                    "roda" => Some(SkillId::Roda),
+                    "risco" => Some(SkillId::Risco),
+                    "badalada" => Some(SkillId::Badalada),
+                    "desafio" => Some(SkillId::Desafio),
+                    "machadada" => Some(SkillId::Machadada),
+                    "lamina" => Some(SkillId::LaminaRubra),
+                    "kunai" => Some(SkillId::Kunai),
+                    "sombrio" => Some(SkillId::PassoSombrio),
+                    "flechas" => Some(SkillId::ChuvaDeFlechas),
+                    "recuado" => Some(SkillId::TiroRecuado),
+                    "bola" => Some(SkillId::BolaDeFogo),
+                    "gelo" => Some(SkillId::PrisaoDeGelo),
+                    "palma" => Some(SkillId::PalmaDeVento),
+                    "punhos" => Some(SkillId::CemPunhos),
+                    other => return Err(fail(&format!("não conheço a skill \"{other}\""))),
+                };
+                Some(Cue::Skill(slot, skill))
+            }
+            "mod" => {
+                let slot = match number(word("o espaço")?)? {
+                    n @ 1..=3 => n as usize - 1,
+                    _ => return Err(fail("os espaços vão de 1 a 3")),
+                };
+                let id = match word("o modificador")? {
+                    "leque" => ModId::Leque,
+                    "retorno" => ModId::Retorno,
+                    "pavio" => ModId::Pavio,
+                    "brasa" => ModId::Brasa,
+                    "peconha" => ModId::Peconha,
+                    "sangria" => ModId::Sangria,
+                    other => return Err(fail(&format!("não conheço o modificador \"{other}\""))),
+                };
+                Some(Cue::Fit(slot, id))
+            }
+            "vencida" => Some(Cue::Beaten),
+            "serpente" => Some(Cue::Slain),
+            "veneno" => Some(Cue::Sick(number(word("a porcentagem")?)?)),
+            "amuletos" => Some(Cue::Charms),
+            "cai" => Some(Cue::Loot),
+            "equipa" => Some(Cue::Outfit),
+            "skills" => Some(Cue::Skills),
+            "deve" => Some(Cue::Owed),
+            "esquece" => Some(Cue::Forget),
+            "mochila" => Some(Cue::Bag),
             "vitoria" => Some(Cue::Finish),
+            "bau" => Some(Cue::Chest),
             "lugar" => Some(Cue::Place(
                 number(word("a coluna")?)?,
                 number(word("a linha")?)?,
             )),
+            "vai" => Some(Cue::Travel(match word("o lugar")? {
+                "vila" => Place::Village,
+                "floresta" => Place::Forest,
+                "ruinas" => Place::Ruins,
+                "carmesim" => Place::Crimson,
+                "pantano" => Place::Swamp,
+                "ninho" => Place::Nest,
+                "fortaleza" => Place::Forge,
+                "palacio" => Place::Palace,
+                other => return Err(fail(&format!("não conheço o lugar \"{other}\""))),
+            })),
             "medir" => Some(Cue::Measure(number(word("a duração")?)?.unsigned_abs())),
             "menu" => Some(Cue::Menu(match word("o comando")? {
                 "cima" => MenuAction::Up,
@@ -123,6 +444,14 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "volta" => MenuAction::Back,
                 "inventario" => MenuAction::Inventory,
                 "pausa" => MenuAction::Pause,
+                "mapa" => MenuAction::Map,
+                "apaga" => MenuAction::Erase,
+                "compra" => MenuAction::Buy,
+                "armas" => MenuAction::Gear,
+                "filtro"=>MenuAction::Filter,
+                "anterior"=>MenuAction::Previous,
+                "proxima"=>MenuAction::Next,
+                "mais" => MenuAction::More,
                 other => return Err(fail(&format!("não conheço \"{other}\""))),
             })),
             _ => None,
@@ -145,9 +474,15 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 "pesado" => input.heavy = true,
                 "esquiva" => input.dodge = true,
                 "defesa" => input.guard = true,
-                "tecnica" => input.technique = true,
+                "tecnica" => input.skills[0] = true,
+                "tecnica2" => input.skills[1] = true,
+                "tecnica3" => input.skills[2] = true,
                 "troca" => input.swap = true,
                 "usa" => input.interact = true,
+                "segura" => {
+                    input.interact = true;
+                    input.interact_held = true;
+                }
                 _ => return Err(fail(&format!("não conheço \"{word}\""))),
             }
         }
@@ -193,7 +528,7 @@ mod tests {
         };
         let cues = parse("espada 6\nataque -20 4").unwrap();
         assert_eq!(cues, [Cue::Sword(5), foe]);
-        assert!(parse("espada 7").is_err());
+        assert!(parse("espada 23").is_err());
         assert!(parse("especial gato 1 1").is_err());
         assert_eq!(
             parse("quebrado 20 0").unwrap(),
@@ -203,8 +538,158 @@ mod tests {
     }
 
     #[test]
+    fn a_script_can_drop_a_piece_of_a_chosen_grade() {
+        assert_eq!(
+            parse("peca 1\npeca 7").unwrap(),
+            [Cue::Piece(0), Cue::Piece(6)]
+        );
+        assert!(parse("peca 0").is_err());
+        assert!(parse("peca 8").is_err());
+        assert!(parse("peca").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_set_the_mana() {
+        assert_eq!(
+            parse("mana 40\nmana 250").unwrap(),
+            [Cue::Mana(40), Cue::Mana(100)]
+        );
+        assert!(parse("mana").unwrap_err().contains("falta a porcentagem"));
+        assert!(parse("cargas 3").is_err());
+    }
+
+    #[test]
+    fn a_script_can_drink_from_a_flask() {
+        assert_eq!(
+            parse("frasco vida\nfrasco mana").unwrap(),
+            [Cue::Flask(FlaskKind::Life), Cue::Flask(FlaskKind::Mana)]
+        );
+        assert!(parse("frasco").unwrap_err().contains("falta qual frasco"));
+        assert!(parse("frasco suco").unwrap_err().contains("suco"));
+    }
+
+    #[test]
+    fn a_script_can_set_the_shield() {
+        assert_eq!(
+            parse("escudo 40\nescudo 250").unwrap(),
+            [Cue::Ward(40), Cue::Ward(100)]
+        );
+        assert!(parse("escudo").unwrap_err().contains("falta a porcentagem"));
+    }
+
+    #[test]
+    fn a_script_can_drop_an_ethereal_piece() {
+        assert_eq!(
+            parse("eterea 1\neterea 7").unwrap(),
+            [Cue::Ethereal(0), Cue::Ethereal(6)]
+        );
+        assert!(parse("eterea 0").is_err());
+        assert!(parse("eterea 8").is_err());
+        assert!(parse("eterea").unwrap_err().contains("falta o grau"));
+    }
+
+    #[test]
+    fn a_script_can_open_the_status_tab_and_turn_a_page() {
+        let cues = parse("status\nmenu mais").unwrap();
+        assert_eq!(cues, [Cue::Status, Cue::Menu(MenuAction::More)]);
+    }
+
+    #[test]
+    fn a_script_can_drop_a_piece_of_a_chosen_slot() {
+        let cues = parse("peca 1 arma\npeca 7 luva\npeca 3 amuleto\npeca 2").unwrap();
+        let glove = Spot::Slot(Slot::Glove);
+        let amulet = Spot::Slot(Slot::Amulet);
+        let expected = [
+            Cue::PieceAt(0, Spot::Weapon),
+            Cue::PieceAt(6, glove),
+            Cue::PieceAt(2, amulet),
+            Cue::Piece(1),
+        ];
+        assert_eq!(cues, expected);
+        assert!(parse("peca 4 chapeu").unwrap_err().contains("espaço"));
+        assert!(parse("peca 8 luva").is_err());
+    }
+
+    #[test]
+    fn a_script_can_show_the_worst_sheet() {
+        let cues = parse("pior\npior guardada\npior bau").unwrap();
+        let expected = [Where::Floor, Where::Kept, Where::Chest].map(Cue::Worst);
+        assert_eq!(cues, expected);
+        assert!(parse("pior longe").is_err());
+    }
+
+    #[test]
+    fn a_script_can_give_orbs_and_open_the_craft_screen() {
+        let cues = parse("orbe acaso 3\norbe maldito 1 chao\norbe veneno 2\ncriar\ncriar 7 luva\npior criar\nmenu compra")
+            .unwrap();
+        let expected = [
+            Cue::Orb(OrbKind::Chance, 3, false),
+            Cue::Orb(OrbKind::Curse, 1, true),
+            Cue::Orb(OrbKind::Essence(Family::Venom), 2, false),
+            Cue::Craft(None),
+            Cue::Craft(Some((6, Spot::Slot(Slot::Glove)))),
+            Cue::Worst(Where::Craft),
+            Cue::Menu(MenuAction::Buy),
+        ];
+        assert_eq!(cues, expected);
+        assert!(parse("orbe ouro 1").unwrap_err().contains("orbe"));
+        assert!(parse("orbe acaso").unwrap_err().contains("falta a quantidade"));
+        assert!(parse("orbe acaso 1 longe").is_err());
+        assert!(parse("criar 3").unwrap_err().contains("falta o espaço"));
+        // Os treze orbes têm nome no roteiro.
+        let names = "acaso acrescimo medida vazio eter tempera selo alma maldito andarilho forja sangue veneno";
+        let all: Vec<OrbKind> = names.split(' ').map(|n| orb_of(n).unwrap()).collect();
+        assert_eq!(all, OrbKind::ALL);
+    }
+
+    #[test]
+    fn a_script_can_open_a_boss_chest() {
+        assert_eq!(parse("bau").unwrap(), [Cue::Chest]);
+    }
+
+    #[test]
+    fn a_script_can_fill_the_bag_with_varied_pieces() {
+        assert_eq!(parse("mochila").unwrap(), [Cue::Bag]);
+    }
+
+    #[test]
+    fn a_script_can_fill_the_bag_for_the_equipment_menu() {
+        assert_eq!(parse("equipa").unwrap(), [Cue::Outfit]);
+    }
+
+    #[test]
+    fn a_script_can_set_up_skills_and_owed_choices() {
+        let cues = parse("skills\ndeve\nesquece").unwrap();
+        assert_eq!(cues, [Cue::Skills, Cue::Owed, Cue::Forget]);
+    }
+
+    #[test]
+    fn a_script_can_hold_the_use_button() {
+        let cues = parse("30 segura").unwrap();
+        assert!(matches!(&cues[..], [Cue::Steps(30, i)] if i.interact && i.interact_held));
+    }
+
+    #[test]
     fn an_unknown_word_is_reported_with_its_line() {
         let err = parse("1 leve\n4 pular\n").unwrap_err();
         assert!(err.contains("linha 2") && err.contains("pular"), "{err}");
+    }
+}
+
+#[cfg(test)]
+mod class_cues {
+    use super::*;
+
+    #[test]
+    fn a_script_can_start_a_class_and_hand_out_the_traveler_weapons() {
+        let cues = parse("classe monge\nviajante\nregra 50\nsolta 2 3").unwrap();
+        let expected = [Cue::Class(ClassId::Monk), Cue::Travelers, Cue::Rule(50), Cue::Born(1, 3)];
+        assert_eq!(cues, expected);
+        assert!(parse("solta 6 0").is_err() && parse("solta 1 4").is_err());
+        assert!(parse("classe bardo").unwrap_err().contains("bardo"));
+        assert_eq!(
+            parse("arvore\nascendencia\npontos 15").unwrap(),
+            vec![Cue::Tree, Cue::Ascent, Cue::Points(15)]
+        );
     }
 }

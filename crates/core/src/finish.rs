@@ -1,12 +1,14 @@
 //! O golpe final em quem está com a postura quebrada, um para cada espada.
 
+use crate::ailment::Theme;
 use crate::data::SwordId;
-use crate::enemy::EntityId;
+use crate::enemy::{EntityId, MAX_DOSES};
+use crate::lands::Realm;
 use crate::math::Vec2;
 use crate::player::{Action, Around, Phase};
-use crate::soul::{FULL_MOON, MAX_ROSES};
+use crate::soul::{FULL_MOON, MAX_CANDLES, MAX_ROSES, MAX_STRING};
 use crate::strike::{Blow, strike};
-use crate::world::{Event, World};
+use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Event, World};
 
 pub(crate) const TIME_S: f32 = 0.55;
 /// Distância em que o golpe final encontra o alvo.
@@ -26,6 +28,10 @@ const SEAM_REACH: f32 = 70.0;
 pub(crate) const BLEED_POWER: f32 = 0.45;
 /// Parte da vida que a Juramento devolve.
 const HEAL: f32 = 0.15;
+/// E a que as armas comuns do Sangue devolvem.
+const DRINK: f32 = 0.06;
+/// Até onde as armas comuns da Forja espalham o fogo.
+pub const BLAZE_RADIUS: f32 = 52.0;
 
 pub(crate) fn power(sword: SwordId) -> f32 {
     match sword {
@@ -34,6 +40,7 @@ pub(crate) fn power(sword: SwordId) -> f32 {
         SwordId::LuaPartida => 5.2,
         SwordId::EspinhoDaRainha => 4.5,
         SwordId::Juramento => 3.0,
+        _ => 5.2,
     }
 }
 
@@ -89,7 +96,9 @@ impl World {
             return;
         };
         let pos = target.pos;
-        target.stand_up(self.data.enemy(target.kind));
+        let pace = self.data.sword(blow.sword).light_s;
+        let realm = blow.ail.realm;
+        target.stand_up(self.data.foe(target));
         events.push(Event::Finished {
             pos,
             sword: blow.sword,
@@ -97,13 +106,15 @@ impl World {
         match blow.sword {
             SwordId::VentoRaso => self.player.soul.fill_wind(),
             SwordId::LuaPartida => self.player.soul.moon = FULL_MOON,
-            SwordId::EspinhoDaRainha => {
-                let pulse = blow.offshoot(BLEED_POWER, 0.0, 0.0, blow.dir).amount();
-                target.cut_open(MAX_ROSES, pulse, blow.sword);
+            SwordId::EspinhoDaRainha if !blow.pillars.forbids_ailment(Theme::Blood) => {
+                target.cut_open(MAX_ROSES, blow.pulse(BLEED_POWER, Theme::Blood));
             }
             SwordId::Juramento => {
-                let player = &mut self.player;
-                player.hp = (player.hp + player.max_hp * HEAL).min(player.max_hp);
+                self.player.heal(self.player.max_hp * HEAL, events);
+            }
+            SwordId::UltimaGota => {
+                let life = self.player.soul.take_all_drops();
+                self.player.heal(life, events);
             }
             SwordId::Agulha => {
                 for enemy in &mut self.enemies {
@@ -115,7 +126,7 @@ impl World {
             SwordId::QuebraMuro => {
                 let mut landed = Vec::new();
                 for enemy in &mut self.enemies {
-                    let def = self.data.enemy(enemy.kind);
+                    let def = self.data.foe(enemy);
                     let away = enemy.pos - pos;
                     if enemy.id == id || away.length() > WALL_RADIUS + def.size {
                         continue;
@@ -127,6 +138,49 @@ impl World {
                 }
                 self.pull_thread(&landed, blow.sword, events);
             }
+            // O arco e o cajado enchem o que guardam, além do efeito do reino.
+            SwordId::FimDeTarde => {
+                self.player.soul.string = MAX_STRING;
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            SwordId::VelaDeOsso => {
+                self.player.soul.candles = MAX_CANDLES;
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            SwordId::DuasIrmas | SwordId::CaminhoLongo | SwordId::MaosVazias => {
+                self.melee_finish((id, pos), blow, events);
+                self.finish_of_realm(realm, (id, pos, pace), blow, events);
+            }
+            // As outras seguem o reino delas.
+            _ => self.finish_of_realm(realm, (id, pos, pace), blow, events),
+        }
+    }
+
+    /// O golpe final das armas comuns de um reino, com o alvo `id`, que estava em `pos`.
+    fn finish_of_realm(
+        &mut self,
+        realm: Option<Realm>,
+        (id, pos, pace): (EntityId, Vec2, f32),
+        blow: &Blow,
+        events: &mut Vec<Event>,
+    ) {
+        match realm {
+            Some(Realm::Blood) => self.player.heal(self.player.max_hp * DRINK, events),
+            Some(Realm::Forge) => {
+                let pulse = blow.pulse(BURN_POWER * 2.0 / pace, Theme::Fire);
+                for enemy in &mut self.enemies {
+                    if (enemy.pos - pos).length() <= BLAZE_RADIUS {
+                        enemy.ignite(pulse);
+                    }
+                }
+            }
+            Some(Realm::Venom) if !blow.pillars.forbids_ailment(Theme::Venom) => {
+                let pulse = blow.pulse(DOSE_POWER * DOSE_PACE / pace, Theme::Venom);
+                if let Some(target) = self.enemies.iter_mut().find(|e| e.id == id) {
+                    target.dose(MAX_DOSES, pulse, blow.pillars.max_doses());
+                }
+            }
+            Some(Realm::Venom) | None => {}
         }
     }
 }

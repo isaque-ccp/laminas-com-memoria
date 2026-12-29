@@ -1,0 +1,85 @@
+# Skills: a criação, a HUD, a aba, os efeitos, o Pavio, Bragar, o modificador ganho e a Forja.
+40
+menu confirma
+menu confirma
+menu direita
+foto 01-primeira-skill
+menu confirma
+menu direita
+foto 02-primeiro-modificador
+menu confirma
+menu confirma
+30
+lugar 30 34
+10
+1 usa
+menu confirma
+menu confirma
+menu confirma
+30
+foto 03-hud-nivel-1
+menu inventario
+menu inventario
+menu inventario
+foto 04-aba-nivel-1
+menu volta
+# Bragar de verdade: o baú, o presente, o modificador e a Forja.
+espada 1
+guardas
+vai fortaleza
+lugar 17 13
+40
+ferido 0
+420
+foto 05-bau
+menu volta
+260
+menu confirma
+60
+menu confirma
+90
+foto 06-novo-modificador
+menu direita
+menu confirma
+60
+mochila
+menu inventario
+menu inventario
+menu mapa
+menu cima
+menu cima
+foto 07-forja
+menu confirma
+menu confirma
+foto 08-aprendida
+menu volta
+menu volta
+vai vila
+skills
+10
+menu inventario
+menu inventario
+menu inventario
+foto 09-aba-cheia
+menu filtro
+foto 10-modificadores
+menu volta
+menu volta
+120
+lugar 34 41
+40
+mana 100
+4
+1 direita
+1 tecnica
+13
+foto 11-skill-1
+60
+1 tecnica2
+14
+foto 12-skill-2
+60
+1 tecnica3
+60
+foto 13-skill-3-pavio
+200

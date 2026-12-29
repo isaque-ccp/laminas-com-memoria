@@ -1,15 +1,37 @@
 //! Cria as imagens e os sons iniciais do jogo. Nunca sobrescreve um arquivo que já existe.
 
+mod arms;
+mod bog;
+mod busts;
+mod castles;
+mod class_skills;
+mod crimson;
+mod farewell;
 mod figure;
+mod flasks;
 mod foes;
 mod font;
 mod gleam;
+mod hands;
+mod heroes;
 mod ink;
 mod land;
+mod logo;
+mod loot;
+mod marks;
+mod orbs;
+mod pins;
+#[cfg(test)]
+mod preserve;
 mod scenes;
+mod serpent;
+mod shots;
+mod skills;
 mod souls;
 mod sounds;
 mod sprites;
+mod venom;
+mod wear;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -92,7 +114,7 @@ mod tests {
             .into_iter()
             .find(|(n, _)| *n == "player")
             .unwrap();
-        assert_eq!((sheet.w, sheet.h), (CELL * 16, CELL * 9));
+        assert_eq!((sheet.w, sheet.h), (CELL * 16, CELL * 21));
         for top in (0..sheet.h).step_by(CELL) {
             for left in (0..sheet.w).step_by(CELL) {
                 let filled = |y: usize| {

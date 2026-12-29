@@ -1,0 +1,43 @@
+# A queda de Murasaki. Rode com --treino murasaki.
+30
+golpe rabada
+120
+60 direita
+ferido 0
+1
+foto 00-golpe
+28
+20
+foto 01
+24
+foto 02
+16
+foto 03
+24
+foto 04
+20
+foto 05
+14
+foto 06
+14
+foto 07
+14
+foto 08
+14
+foto 09
+14
+foto 10
+14
+foto 11
+14
+foto 12
+14
+foto 13
+14
+foto 14
+14
+foto 15
+20
+foto 16
+100
+foto 17

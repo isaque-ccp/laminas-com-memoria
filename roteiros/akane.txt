@@ -1,0 +1,79 @@
+# O título, os inimigos do Jardim e a luta contra Akane.
+30
+foto 01-titulo
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+portal
+5
+menu confirma
+5
+menu confirma
+40
+guardas
+vai palacio
+# Sanguessuga e Acólito
+lugar 44 23
+4
+pocas 4
+especial sanguessuga 60 -10
+12
+foto 02-sanguessuga
+especial acolito -70 4
+24
+foto 03-acolito
+24
+foto 04-leque
+# Akane
+lugar 44 15
+4
+foto 05-arena
+golpe lancas
+50
+foto 06-lanca-aviso
+20
+foto 07-lanca
+lugar 44 15
+golpe espinhos
+70
+foto 08-espinhos-aviso
+14
+foto 09-espinhos
+6
+foto 10-espinhos
+30
+foto 11-pocas
+lugar 42 15
+golpe mergulho
+34
+foto 12-afunda
+20
+foto 13-borbulha
+48
+foto 14-sai
+60
+lugar 42 15
+ferido 60
+pocas 5
+golpe bebe
+50
+foto 15-bebe
+50
+foto 16-bebeu
+ferido 45
+10
+lugar 42 15
+golpe lamina
+34
+foto 17-lamina
+20
+foto 18-corte
+8
+foto 19-corte
+medir 6

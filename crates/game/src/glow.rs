@@ -204,15 +204,36 @@ fn haze(sprites: &Sprites, view: Rect, size: f32, (dx, dy): (f32, f32), color: C
     }
 }
 
-/// Névoa baixa do cemitério e das ruínas, na frente dos personagens.
+/// Névoa baixa do cemitério, das ruínas e do Jardim, na frente dos personagens.
 pub fn fog(sprites: &Sprites, scenery: &Scenery, view: Rect, clock: u32) {
     // A névoa aparece aos poucos, conforme as regiões tomam a tela.
+    let (mut rose, mut lilac) = (0.0, 0.0);
     let spots = (0..15).map(|i| {
         let x = view.x + view.w * (i % 5) as f32 / 4.0;
         let y = view.y + view.h * (i / 5) as f32 / 2.0;
         match scenery.region(x, y) {
             Region::Cemetery => 1.0,
             Region::Ruins => 0.35,
+            Region::Garden => {
+                rose += 0.8 / 15.0;
+                0.8
+            }
+            Region::Palace => {
+                rose += 0.5 / 15.0;
+                0.5
+            }
+            Region::Forge => {
+                rose += 0.3 / 15.0;
+                0.3
+            }
+            Region::Swamp => {
+                lilac += 1.0 / 15.0;
+                1.0
+            }
+            Region::Nest => {
+                lilac += 0.4 / 15.0;
+                0.4
+            }
             _ => 0.0,
         }
     });
@@ -221,7 +242,16 @@ pub fn fog(sprites: &Sprites, scenery: &Scenery, view: Rect, clock: u32) {
         return;
     }
     let t = clock as f32;
-    let color = Color::new(0.72, 0.76, 1.0, 0.15 * thick);
+    // Rosada no Jardim, roxa no pântano e azulada nos outros lugares.
+    let (warm, dusk) = (rose / thick, lilac / thick);
+    let mixed =
+        |cold: f32, pink: f32, violet: f32| cold + (pink - cold) * warm + (violet - cold) * dusk;
+    let color = Color::new(
+        mixed(0.72, 1.0, 0.70),
+        mixed(0.76, 0.66, 0.44),
+        mixed(1.0, 0.78, 1.0),
+        0.15 * thick,
+    );
     haze(sprites, view, 300.0, (t * 0.12, t * 0.03), color);
     haze(sprites, view, 210.0, (-t * 0.08, t * 0.02), color);
 }
@@ -271,7 +301,29 @@ pub fn air(sprites: &Sprites, scenery: &Scenery, glow: &Glow, view: Rect, clock:
                 lights.push((x, y, 6.0, Color::new(0.95, 1.0, 0.55, 0.6), phase));
             }
             Region::Ruins => {}
-            Region::Arena => {
+            Region::Garden if i % 2 == 0 => {
+                leaf(11 + i as u32 % 3, Color::new(0.72, 0.16, 0.30, 1.0));
+            }
+            Region::Garden => {}
+            Region::Palace if i % 4 == 0 => {
+                leaf(11 + i as u32 % 3, Color::new(0.80, 0.14, 0.28, 1.0));
+            }
+            Region::Palace if i % 4 == 1 => {
+                lights.push((x, y, 6.0, Color::new(1.0, 0.36, 0.42, 0.6), phase));
+            }
+            Region::Palace => {}
+            // Esporos verdes que sobem e bolhas roxas.
+            Region::Swamp | Region::Nest if i % 3 == 0 => {
+                let y = wrap(by - t * (0.10 + fall * 0.5), view.y, h);
+                let color = if i % 2 == 0 {
+                    Color::new(0.52, 1.0, 0.38, 0.6)
+                } else {
+                    Color::new(0.74, 0.44, 1.0, 0.6)
+                };
+                lights.push((x, y, 8.0, color, phase));
+            }
+            Region::Swamp | Region::Nest => {}
+            Region::Arena | Region::Forge => {
                 let y = wrap(by - t * (0.35 + fall), view.y, h);
                 lights.push((x, y, 5.0, Color::new(1.0, 0.50, 0.20, 0.7), phase));
             }

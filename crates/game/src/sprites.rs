@@ -15,6 +15,25 @@ pub enum Sheet {
     Skeleton,
     Duelist,
     Bragar,
+    Leech,
+    Acolyte,
+    Guard,
+    Scaled,
+    Warden,
+    Bellows,
+    Matron,
+    HighAcolyte,
+    Apothecary,
+    Captain,
+    Gardener,
+    Viper,
+    Toad,
+    Akane,
+    /// Bragar e Akane caindo.
+    BragarFall,
+    AkaneFall,
+    /// A cabeça da serpente, em 16 direções.
+    Murasaki,
     Swords,
     Ground,
     Water,
@@ -24,6 +43,40 @@ pub enum Sheet {
     Decor,
     Props,
     Torii,
+    Garden,
+    Blood,
+    GardenTrees,
+    Portal,
+    /// Os portais entre os mundos: arco, redemoinho e lacre de cada um.
+    Gates,
+    /// Musgo, lama e piso de escamas do reino de Murasaki.
+    Swamp,
+    Venom,
+    SwampTrees,
+    /// Miudezas do chão do pântano.
+    Mire,
+    /// O arco de costelas e o espinheiro.
+    Bones,
+    /// Muros do Ninho de Escamas.
+    Scales,
+    Toxic,
+    /// A frente do Ninho de Escamas.
+    Lair,
+    /// Placas de ferro da Fortaleza e mármore do Palácio.
+    Halls,
+    Lava,
+    /// Muros da Fortaleza e do Palácio. O último quadro é a grade dos guardas.
+    Keep,
+    Court,
+    /// As frentes dos dois.
+    Fortress,
+    Palace,
+    /// A lótus, o buraco, a poça verde e a Presa viva.
+    Serpent,
+    /// Poças, espinhos e lanças de sangue.
+    Hemo,
+    /// O fogo da forja e o veneno dos frascos.
+    Bursts,
     Fx,
     Hit,
     Slash,
@@ -35,13 +88,31 @@ pub enum Sheet {
     Ui,
     Souls,
     Works,
+    /// Amuletos e a gota de vida.
+    Loot,
+    /// Armadura e anéis: capacete, luva, cinto, bota e anel.
+    Wear,
+    /// Os bônus dos chefes.
+    Boons,
+    /// Os ícones das skills e dos modificadores.
+    Skills,
+    /// Os sinais do mapa.
+    Pins,
     Title,
     Portraits,
+    Logo,
+    /// Os frascos de vida e de mana, com o nível pelos usos.
+    Flasks,
+    /// Os orbes da Forja, na ordem de `OrbKind::ALL`.
+    Orbs,
+    /// Projéteis e efeitos das armas e skills novas.
+    #[allow(dead_code)]
+    Shots,
 }
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 29] = [
+    const FILES: [(&str, u16, u16); 77] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -49,6 +120,23 @@ impl Sheet {
         ("skeleton.png", 96, 64),
         ("duelist.png", 96, 64),
         ("bragar.png", 192, 192),
+        ("leech.png", 64, 64),
+        ("acolyte.png", 64, 64),
+        ("guard.png", 128, 112),
+        ("scaled.png", 128, 112),
+        ("warden.png", 128, 112),
+        ("bellows.png", 128, 112),
+        ("matron.png", 128, 112),
+        ("high_acolyte.png", 128, 112),
+        ("apothecary.png", 128, 112),
+        ("captain.png", 128, 112),
+        ("gardener.png", 128, 112),
+        ("viper.png", 64, 64),
+        ("toad.png", 64, 64),
+        ("akane.png", 128, 96),
+        ("bragar_fall.png", 192, 192),
+        ("akane_fall.png", 128, 96),
+        ("murasaki.png", 112, 112),
         ("swords.png", 80, 32),
         ("ground.png", 128, 128),
         ("water.png", 128, 128),
@@ -58,6 +146,28 @@ impl Sheet {
         ("decor.png", 32, 32),
         ("props.png", 64, 64),
         ("torii.png", 240, 176),
+        ("garden.png", 128, 128),
+        ("blood.png", 128, 128),
+        ("garden_trees.png", 96, 128),
+        ("portal.png", 240, 176),
+        ("gates.png", 240, 176),
+        ("swamp.png", 128, 128),
+        ("venom.png", 128, 128),
+        ("swamp_trees.png", 96, 128),
+        ("mire.png", 32, 32),
+        ("bones.png", 240, 176),
+        ("scales.png", 32, 64),
+        ("toxic.png", 64, 64),
+        ("lair.png", 384, 288),
+        ("halls.png", 128, 128),
+        ("lava.png", 128, 128),
+        ("keep.png", 32, 64),
+        ("court.png", 32, 64),
+        ("fortress.png", 448, 320),
+        ("palace.png", 448, 320),
+        ("serpent.png", 64, 64),
+        ("hemo.png", 64, 64),
+        ("bursts.png", 64, 64),
         ("fx.png", 32, 32),
         ("hit.png", 96, 96),
         ("slash.png", 96, 96),
@@ -69,8 +179,17 @@ impl Sheet {
         ("ui.png", 48, 48),
         ("souls.png", 32, 32),
         ("works.png", 64, 64),
+        ("loot.png", 32, 32),
+        ("wear.png", 32, 32),
+        ("boons.png", 32, 32),
+        ("skills.png", 32, 32),
+        ("pins.png", 16, 16),
         ("title.png", 640, 360),
         ("portraits.png", 192, 112),
+        ("logo.png", 480, 124),
+        ("flasks.png", 32, 32),
+        ("orbs.png", 32, 32),
+        ("shots.png", 64, 64),
     ];
 
     fn cell(self) -> (u16, u16) {
@@ -84,9 +203,10 @@ impl Sheet {
         vec2(f32::from(w), f32::from(h)) / DENSITY
     }
 
-    /// As folhas de quem pode piscar em branco ao ser atingido.
+    /// As folhas com silhueta branca: quem pode piscar ao ser atingido, e as peças, que ganham
+    /// contorno.
     fn flashes(at: usize) -> bool {
-        at <= Sheet::Bragar as usize
+        at <= Sheet::Murasaki as usize || at == Sheet::Loot as usize || at == Sheet::Wear as usize
     }
 }
 
@@ -132,6 +252,8 @@ pub struct Look {
     pub tint: Color,
     /// Ampliação em volta do centro, para efeitos.
     pub scale: f32,
+    /// Pixels do mundo escondidos na parte de baixo, para quem afunda no chão.
+    pub sunk: f32,
 }
 
 impl Default for Look {
@@ -144,6 +266,7 @@ impl Default for Look {
             white: false,
             tint: WHITE,
             scale: 1.0,
+            sunk: 0.0,
         }
     }
 }
@@ -151,8 +274,8 @@ impl Default for Look {
 /// As folhas prontas para desenhar.
 pub struct Sprites {
     normal: Vec<Texture2D>,
-    /// Silhuetas brancas das primeiras folhas, as dos personagens.
-    white: Vec<Texture2D>,
+    /// Silhuetas brancas das folhas que as usam, na mesma posição de `normal`.
+    white: Vec<Option<Texture2D>>,
 }
 
 impl Sprites {
@@ -170,13 +293,14 @@ impl Sprites {
         let white = images
             .iter()
             .enumerate()
-            .filter(|(at, _)| Sheet::flashes(*at))
-            .map(|(_, image)| {
-                let mut image = image.clone();
-                for pixel in image.get_image_data_mut() {
-                    *pixel = [255, 255, 255, pixel[3]];
-                }
-                upload(&image)
+            .map(|(at, image)| {
+                Sheet::flashes(at).then(|| {
+                    let mut image = image.clone();
+                    for pixel in image.get_image_data_mut() {
+                        *pixel = [255, 255, 255, pixel[3]];
+                    }
+                    upload(&image)
+                })
             })
             .collect();
         Sprites { normal, white }
@@ -184,7 +308,7 @@ impl Sprites {
 
     /// Desenha o quadro `frame`, contado por linhas, com o canto em (`x`, `y`) do mundo.
     pub fn draw(&self, sheet: Sheet, frame: u32, (x, y): (f32, f32), look: Look) {
-        let texture = match self.white.get(sheet as usize) {
+        let texture = match self.white.get(sheet as usize).and_then(Option::as_ref) {
             Some(white) if look.white => white,
             _ => &self.normal[sheet as usize],
         };
@@ -194,10 +318,10 @@ impl Sprites {
         // Uma folha substituta tem um quadro só.
         let frame = frame % (across * (texture.height() / h) as u32).max(1);
         let corner = vec2((frame % across) as f32 * w, (frame / across) as f32 * h);
-        let size = sheet.size();
+        let size = sheet.size() - vec2(0.0, look.sunk);
         let params = DrawTextureParams {
             dest_size: Some(size * look.scale),
-            source: Some(Rect::new(corner.x, corner.y, w, h)),
+            source: Some(Rect::new(corner.x, corner.y, w, h - look.sunk * DENSITY)),
             rotation: look.turn,
             flip_x: look.flip_x,
             flip_y: look.flip_y,
@@ -205,6 +329,21 @@ impl Sprites {
         };
         let at = vec2(x, y) - size * (look.scale - 1.0) / 2.0;
         draw_texture_ex(texture, snap(at.x), snap(at.y), look.tint, params);
+    }
+
+    /// Cobre `to` com uma folha que se repete, sem emenda com os pedaços vizinhos. `to` não pode
+    /// passar de um quadro para o outro.
+    pub fn tile(&self, sheet: Sheet, frame: u32, to: Rect, tint: Color) {
+        let side = sheet.size();
+        let across = (self.normal[sheet as usize].width() / DENSITY / side.x) as u32;
+        let frame = vec2(
+            (frame % across.max(1)) as f32,
+            (frame / across.max(1)) as f32,
+        ) * side;
+        let inside = vec2(to.x.rem_euclid(side.x), to.y.rem_euclid(side.y));
+        let from = (frame + inside) * DENSITY;
+        let source = Rect::new(from.x, from.y, to.w * DENSITY, to.h * DENSITY);
+        self.piece(sheet, source, to, tint);
     }
 
     /// Desenha um pedaço da folha, medido em pixels do desenho, em um retângulo da tela.
@@ -295,6 +434,24 @@ mod tests {
     fn every_sheet_of_the_game_loads() {
         let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(images.len(), Sheet::Portraits as usize + 1);
+        assert_eq!(images.len(), Sheet::Shots as usize + 1);
+    }
+
+    #[test]
+    fn skills_sheet_has_twenty_eight_icons() {
+        let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let skills = &images[Sheet::Skills as usize];
+        assert_eq!((skills.width, skills.height), (32 * 28, 32));
+    }
+
+    #[test]
+    fn extended_and_new_sheets_have_expected_sizes() {
+        let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let size = |sheet: Sheet| (images[sheet as usize].width, images[sheet as usize].height);
+        assert_eq!(size(Sheet::Swords), (80, 32 * 37));
+        assert_eq!(size(Sheet::Souls), (32 * 31, 32));
+        assert_eq!(size(Sheet::Shots), (64 * 25, 64));
     }
 }

@@ -1,0 +1,81 @@
+# Armadura, anel e amuleto: o menu vazio e cheio, a comparação, as peças no chão e o baú de um chefe de verdade.
+40
+menu confirma
+menu confirma
+menu confirma
+30
+menu inventario
+menu inventario
+foto menu-01-vazio
+menu volta
+tudo
+5
+equipa
+10
+menu inventario
+menu inventario
+foto menu-02-vestido
+menu confirma
+menu direita
+menu direita
+foto menu-03-lista-capacete
+menu proxima
+foto menu-04-pagina-2
+menu volta
+menu direita
+menu cima
+menu confirma
+foto menu-05-amuletos
+menu confirma
+foto menu-06-amuleto-vestido
+menu cima
+menu confirma
+menu direita
+foto menu-07-anel
+menu volta
+menu filtro
+foto menu-08-conjuntos
+menu volta
+menu volta
+5
+menu inventario
+menu filtro
+menu filtro
+menu confirma
+foto mochila-01-armadura
+menu volta
+menu filtro
+foto mochila-02-aneis-e-amuletos
+menu volta
+# As peças no chão.
+vai floresta
+lugar 164 59
+240
+cai
+100
+1 cima
+foto chao-01
+22 cima
+40
+foto chao-02-ficha
+# O baú de Bragar.
+espada 1
+guardas
+vai fortaleza
+lugar 17 13
+40
+ferido 0
+420
+foto bau-01
+menu direita
+menu direita
+foto bau-02
+menu direita
+foto bau-03
+menu volta
+60
+foto bau-04-depois
+menu volta
+menu inventario
+menu inventario
+foto menu-09-depois-do-bau

@@ -1,0 +1,15 @@
+[
+    (kind: Chance, name: "Orbe do Acaso", text: "Sorteia de novo os status sem selo.", price: Some(10)),
+    (kind: Growth, name: "Orbe do Acréscimo", text: "Põe um status em um espaço vazio.", price: Some(25)),
+    (kind: Measure, name: "Orbe da Medida", text: "Muda os valores, mantendo os tiers.", price: Some(30)),
+    (kind: Void, name: "Orbe do Vazio", text: "Tira um status ao acaso.", price: Some(40)),
+    (kind: Ether, name: "Orbe do Éter", text: "Torna a armadura etérea ou desfaz a troca.", price: Some(50)),
+    (kind: Temper, name: "Orbe da Têmpera", text: "Sobe um tier de um status ao acaso.", price: Some(60)),
+    (kind: Seal, name: "Selo de Cera", text: "Protege um status do próximo orbe.", price: Some(80)),
+    (kind: Soul, name: "Orbe da Alma", text: "Troca o efeito por outro.", price: Some(150)),
+    (kind: Curse, name: "Orbe Maldito", text: "Última mudança. Bloqueia orbes e melhorias.", price: None),
+    (kind: Essence(Wanderer), name: "Essência do Andarilho", text: "Refaz e garante velocidade ou dano de skill.", price: Some(60)),
+    (kind: Essence(Forge), name: "Essência da Forja", text: "Refaz e garante fogo ou queimar.", price: Some(60)),
+    (kind: Essence(Blood), name: "Essência do Sangue", text: "Refaz e garante sangue ou dano do crítico.", price: Some(60)),
+    (kind: Essence(Venom), name: "Essência do Veneno", text: "Refaz e garante veneno ou envenenar.", price: Some(60)),
+]

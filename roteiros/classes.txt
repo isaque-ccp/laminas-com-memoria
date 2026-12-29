@@ -1,0 +1,180 @@
+# As quatro classes novas: a escolha, a luta, as skills, o golpe final e um chefe.
+40
+menu confirma
+menu direita
+menu direita
+menu direita
+foto 00-escolha
+menu confirma
+# assassino
+classe assassino
+menu confirma
+viajante
+espada 18
+nivel 6
+lugar 34 41
+160
+2 direita
+skill 1 vazio
+skill 2 vazio
+skill 1 kunai
+skill 2 sombrio
+mana 100
+alvo 22 0
+1 leve
+9
+foto 1-assassino-leve
+40
+1 tecnica
+22
+foto 1-assassino-skill1
+70
+alvo 24 0
+1 tecnica2
+20
+foto 1-assassino-skill2
+70
+quebrado 20 0
+1 pesado
+14
+foto 1-assassino-final
+70
+guardas
+vai fortaleza
+lugar 17 13
+160
+foto 1-assassino-bragar
+menu inventario
+menu inventario
+menu inventario
+foto 1-assassino-skills
+menu volta
+# arqueiro
+classe arqueiro
+menu confirma
+viajante
+espada 19
+nivel 6
+lugar 34 41
+160
+2 direita
+skill 1 vazio
+skill 2 vazio
+skill 1 flechas
+skill 2 recuado
+mana 100
+alvo 22 0
+1 leve
+9
+foto 2-arqueiro-leve
+40
+1 tecnica
+22
+foto 2-arqueiro-skill1
+70
+alvo 24 0
+1 tecnica2
+20
+foto 2-arqueiro-skill2
+70
+quebrado 20 0
+1 pesado
+14
+foto 2-arqueiro-final
+70
+guardas
+vai fortaleza
+lugar 17 13
+160
+foto 2-arqueiro-bragar
+menu inventario
+menu inventario
+menu inventario
+foto 2-arqueiro-skills
+menu volta
+# mago
+classe mago
+menu confirma
+viajante
+espada 20
+nivel 6
+lugar 34 41
+160
+2 direita
+skill 1 vazio
+skill 2 vazio
+skill 1 bola
+skill 2 gelo
+mana 100
+alvo 22 0
+1 leve
+9
+foto 3-mago-leve
+40
+1 tecnica
+22
+foto 3-mago-skill1
+70
+alvo 24 0
+1 tecnica2
+20
+foto 3-mago-skill2
+70
+quebrado 20 0
+1 pesado
+14
+foto 3-mago-final
+70
+guardas
+vai fortaleza
+lugar 17 13
+160
+foto 3-mago-bragar
+menu inventario
+menu inventario
+menu inventario
+foto 3-mago-skills
+menu volta
+# monge
+classe monge
+menu confirma
+viajante
+espada 22
+nivel 6
+lugar 34 41
+160
+2 direita
+skill 1 vazio
+skill 2 vazio
+skill 1 punhos
+skill 2 palma
+mana 100
+alvo 22 0
+1 leve
+9
+foto 4-monge-leve
+40
+1 tecnica
+22
+foto 4-monge-skill1
+70
+alvo 24 0
+1 tecnica2
+20
+foto 4-monge-skill2
+70
+quebrado 20 0
+1 pesado
+14
+foto 4-monge-final
+70
+guardas
+vai fortaleza
+lugar 17 13
+160
+foto 4-monge-bragar
+menu inventario
+menu inventario
+menu inventario
+foto 4-monge-skills
+menu volta

@@ -1,0 +1,58 @@
+# O caminho do pântano: o espinheiro, a trilha, o castelo e as salas dele.
+menu confirma
+menu confirma
+menu confirma
+menu confirma
+tudo
+lugar 52 17
+30
+foto 01-espinheiro
+vencida
+3
+menu confirma
+3
+10
+foto 02-aberto
+menu mapa
+foto 03-mapa-mundo
+menu volta
+vai pantano
+6
+foto 04-chegada
+40
+foto 05-pantano
+lugar 12 46
+30
+foto 06-trilha
+lugar 35 38
+30
+foto 07-bifurcacao
+lugar 51 24
+30
+foto 08-curta
+lugar 67 37
+30
+foto 09-arco
+lugar 67 18
+30
+foto 10-castelo
+lugar 67 14
+40
+foto 10-porta
+menu mapa
+foto 11-mapa-pantano
+menu volta
+vai ninho
+40
+foto 12-entrada
+lugar 31 55
+30
+foto 13-galeria
+lugar 15 38
+30
+foto 14-salao
+lugar 31 14
+30
+foto 15-trono
+menu mapa
+foto 16-mapa-ninho

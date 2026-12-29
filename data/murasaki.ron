@@ -1,0 +1,60 @@
+// Murasaki, a Serpente. Tempos em segundos, distâncias em pixels. O dano e a vida ficam em enemies.ron.
+// `power` é a parte do dano dela que cada golpe leva. Três números juntos valem um para cada fase.
+(
+    // Parte da vida em que ela troca de pele e em que o verde sobe.
+    phase_two_at: 0.60,
+    phase_three_at: 0.30,
+    // Quanto mais rápida ela anda em cada fase.
+    haste: (1.00, 1.18, 1.28),
+    // Antes do bote, rodeia o jogador a esta distância.
+    glide_s: 0.70,
+    glide_at: 92,
+    // Bote: recua `back`, para de mirar `lock_s` antes de sair e atravessa `lunge`. Depois a cabeça fica presa.
+    bite_range: 135,
+    bite_windup_s: (0.75, 0.66, 0.60),
+    bite_lock_s: 0.24,
+    bite_back: 24,
+    bite_s: 0.28,
+    bite_lunge: 150,
+    bite_stuck_s: (1.10, 1.00, 0.95),
+    bite_venom: 0.30,
+    // Cuspe: globos que caem depois de `delay` e viram poças verdes.
+    spit_windup_s: 0.65,
+    spit_delay_s: 0.80,
+    spit_globs: (3, 4, 4),
+    spit_radius: 20,
+    spit_spread: 66,
+    spit_power: 0.60,
+    // Sopro: um cone de veneno com `half` radianos para cada lado, que varre `turn` radianos.
+    breath_windup_s: 0.85,
+    breath_s: 1.10,
+    breath_reach: 118,
+    breath_half: 0.22,
+    breath_turn: 2.30,
+    // Rabada: os últimos `tail_coils` anéis do corpo varrem meia volta.
+    tail_windup_s: 0.80,
+    tail_s: 0.36,
+    tail_coils: 7,
+    // Cerco: corre em volta por `ring_s` e aperta por `hold_s`. Soltar pede `ring_hits` golpes no trecho que brilha.
+    ring_radius: 46,
+    ring_speed: 350,
+    ring_s: 1.75,
+    hold_s: 2.60,
+    ring_hits: 3,
+    crush_power: 1.15,
+    loose_s: 1.70,
+    // Mergulho: afunda, e a terra racha por `rise_s` onde ela vai sair.
+    burrow_windup_s: 0.45,
+    burrow_in_s: 0.85,
+    burrow_rise_s: 0.85,
+    burrow_s: 0.20,
+    burrow_radius: 36,
+    // A troca de pele e quantos anéis da pele antiga ficam na sala.
+    shed_s: 1.10,
+    skin_coils: 12,
+    // Na terceira fase o verde avança isto a partir das paredes.
+    tide: 58,
+    tide_s: 9,
+    // Pausa depois de cada sequência, em cada fase.
+    rest_s: (0.95, 0.82, 0.72),
+)

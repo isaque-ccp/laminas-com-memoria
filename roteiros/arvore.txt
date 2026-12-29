@@ -1,0 +1,71 @@
+# A árvore de passivas e as ascendências: seleção de classe, aviso de pontos, zoom perto e roda,
+# caminho previsto, pegar casas e pilares, realçar status, devolver tudo, escolha e gestão de ascendência,
+# e fontes na aba Status.
+40
+menu confirma
+12
+foto 01-classe-inicio-arvore
+menu confirma
+menu confirma
+menu confirma
+menu confirma
+30
+# Aviso de pontos no HUD.
+pontos 12
+10
+foto 02-hud-aviso-pontos
+# Abre a aba Árvore no zoom perto, mostrando o portão do Ronin (Crítico).
+arvore
+foto 03-arvore-perto-inicio
+# Anda para cima até uma notável e mostra o caminho previsto antes de pegar.
+menu cima
+menu cima
+menu cima
+foto 04-arvore-caminho-previsto
+# Confirma para pegar o caminho todo e segue até o pilar.
+menu confirma
+menu cima
+menu cima
+menu cima
+menu cima
+foto 05-arvore-pilar-caminho
+menu confirma
+foto 06-arvore-pilar-pego
+# Zoom da roda inteira.
+menu mais
+foto 07-arvore-roda-inteira
+# Realçar status (Dano).
+menu filtro
+foto 08-arvore-realce-status
+menu filtro
+# Confirmação de devolver tudo.
+menu apaga
+foto 09-arvore-confirmar-limpar
+menu volta
+# Volta ao jogo, derrota os chefes e abre a escolha de ascendência.
+menu volta
+serpente
+ascendencia
+foto 10-ascendencia-escolha
+menu direita
+menu baixo
+foto 11-ascendencia-escolha-outra
+menu esquerda
+menu confirma
+foto 12-ascendencia-gerenciar
+# Pega uma pequena e uma notável no primeiro ramo.
+menu confirma
+menu confirma
+menu baixo
+menu confirma
+foto 13-ascendencia-ramos-pegos
+# Confirmação de trocar ascendência.
+menu apaga
+foto 14-ascendencia-confirmar-troca
+menu volta
+menu volta
+# Confere a aba Status mostrando Árvore e o nome da ascendência nas fontes (Chance de crítico).
+status
+menu baixo
+2
+foto 15-status-fontes-arvore-ascendencia

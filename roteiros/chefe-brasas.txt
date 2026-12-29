@@ -1,0 +1,15 @@
+# As brasas de Bragar e a porta com o nível. Rode com --treino bragar.
+200
+1 cima
+40 cima
+golpe brasas
+30
+foto 01-aviso
+35
+foto 02-marcas
+20
+foto 03-primeiro-anel
+20
+foto 04-segundo-anel
+20
+foto 05-terceiro-anel

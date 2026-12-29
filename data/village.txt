@@ -1,0 +1,69 @@
+// A vila do ferreiro, um caractere por bloco de 16×16 pixels. Linhas que começam com // são ignoradas.
+// 
+// A legenda vale para todos os mapas.
+// Livres:  . grama    : terra    _ piso de pedra    = ponte    + portão de arena    , água rasa    ^ passagem de torii
+// Sólidos: T árvore   ~ água     # muro    H telhado    h parede    d porta    x lápide    f cerca    i lanterna    I poste
+//          ( ) [ ] { } grades dos guardas de castelo
+// 
+// Marcadores (o chão embaixo é igual ao do bloco à esquerda):
+// @ começo    S ferreiro    1 2 moradores    a b baús da floresta    P pedra da espada    % lótus
+// A B C G J V X Y E F ä ö fogueiras de 0 a 11    3 4 5 6 7 8 9 0 u v j k placas    m n o santuários
+// Passagens: W vila    ! floresta    ? ruínas    ; Carmesim    y pântano    p Fortaleza    q Palácio    z Ninho
+//            * Carmesim e & pântano, fechadas até o chefe de antes cair
+// Chefes: O Bragar    K Akane    $ Murasaki
+// Inimigos: s slime    w lobo    e esqueleto    D duelista    g guarda da Forja    l sanguessuga    c acólito
+//           < víbora    > sapo    r guarda de escamas    L M R U Z t guardas dos castelos
+// Covis: à è ò baús    campeões: ŝ slime  ŵ lobo  ê esqueleto  ĝ guarda  ď duelista  ľ sanguessuga  ĉ acólito
+//        ĵ jardineira  ŷ víbora  ť sapo  ŕ guarda de escamas
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTT............TTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTT...........................TTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTT....._______........_______......TTTTTTTTTTTTTTT
+TTTTTTTTTTT.........._IIIII_........_IIIII_........TTTTTTTTTTTTT
+TTTTTTTTTT..........._I???I_........_I***I_..........TTTTTTTTTTT
+TTTTTTTTT............__________i___________............TTTTTTTTT
+TTTTTTT...........____________________________..........TTTTTTTT
+TTTTTT.........__________________________________........TTTTTTT
+TTTTT..._________i____________________________i_________.TTTTTTT
+TTTTT..._IIIII____________________________________IIIII_..TTTTTT
+TTTTT..._I!!!I____________________________________I&&&I_...TTTTT
+TTTT....________________________________________________...TTTTT
+TTTTT...________________________________________________...TTTTT
+TTTTT...________________________i_______________________...TTTTT
+TTTTTT.._________i____________________________i_________..TTTTTT
+TTTTTTT......______________________________________......TTTTTTT
+TTTTTTTT.......__________________________________......TTTTTTTTT
+TTTTTTTTTTT.......________________j___________.......TTTTTTTTTTT
+TTTTTTTTTTTT...........___________i_:::::.i.........TTTTTTTTTTTT
+TTTTTTTTTTTTTT......................:::::.......TTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTT...................:::::.....TTTTTTTTTTTTTTTTTT
+TTTTTTfffffffffffffffffffffffffffff::::::ffffffffffffffffTTTTTTT
+TTTTTTf............................::::::...............fTTTTTTT
+TTTTTTf...........................i::::.i...............fTTTTTTT
+TTTTTTf.....HHHHH.........HHHHHH...:::......HHHHH.......fTTTTTTT
+TTTTTTf.....HHHHH.........HHHHHH..:::.......HHHHH.......fTTTTTTT
+TTTTTTf.....hhdhh.........hhhdhh..:::.......hhdhh.......fTTTTTTT
+TTTTTTf.......:.....HHHHH....:....:::.........:.........fTTTTTTT
+TTTTTTf.......:.....HHHHH....:.....::.........:.........fTTTTTTT
+TTTTTTf.......:.....hhdhh....S.....:::........:.........fTTTTTTT
+TTTTTTf.......:.......:......:.::::::::::.....:.........fTTTTTTT
+TTTTTTf.......:.......:......:.::::::::::...2.:.........fTTTTTTT
+TTTTTTf.......:......1:......:.::::::::::.....:.........fTTTTTTT
+TTTTTTf.......::::::::::::::::::::::A::::::::::::::.....fTTTTTTT
+TTTTTTf........................::::::::::.....HHHHHH....fTTTTTTT
+TTTTTTf.....HHHHHH.............::@:::::::.....HHHHHH....fTTTTTTT
+TTTTTTf.....HHHHHH.............::::::::::.....hhhdhh....fTTTTTTT
+TTTTTTf.....hhhdhh.............::::::::::...............fTTTTTTT
+TTTTTTf............................::...................fTTTTTTT
+TTTTTTf.................................................fTTTTTTT
+TTTTTTf.................................................fTTTTTTT
+TTTTTTf.................................................fTTTTTTT
+TTTTTTfffffffffffffffffffffffffffffffffffffffffffffffffffTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
+TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT

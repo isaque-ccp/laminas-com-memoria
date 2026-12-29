@@ -1,0 +1,62 @@
+# Os caminhos do mapa: pedras, lanternas, toriis, placas e santuários.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+tudo
+portal
+5
+menu confirma
+5
+menu confirma
+40
+lugar 41 25
+12
+1 usa
+10
+foto 01-placa-da-vila
+menu confirma
+vai floresta
+lugar 80 28
+12
+foto 02-estrada
+medir 3
+lugar 40 43
+12
+foto 03-trilha
+lugar 128 63
+12
+foto 04-santuario
+1 usa
+20
+foto 05-prece
+vai vila
+vai ruinas
+lugar 116 31
+12
+foto 06-saida-das-ruinas
+lugar 100 34
+12
+foto 07-beira-do-rio
+vai vila
+lugar 39 12
+12
+foto 08-portal
+vai carmesim
+lugar 58 34
+12
+foto 09-jardim
+medir 3
+lugar 54 24
+12
+foto 10-recanto
+lugar 69 45
+12
+foto 11-volta-do-lago
+lugar 79 24
+12
+foto 12-toriis

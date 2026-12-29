@@ -1,0 +1,313 @@
+# Os orbes da Forja: cada um antes e depois, a lista do que pode sair, as escolhas, as confirmações,
+# a pior ficha, o orbe no chão e no baú.
+50
+menu confirma
+menu confirma
+menu confirma
+menu confirma
+30
+orbe acaso 3
+orbe acrescimo 3
+orbe medida 3
+orbe vazio 3
+orbe eter 3
+orbe tempera 3
+orbe selo 3
+orbe alma 3
+orbe maldito 3
+orbe andarilho 3
+orbe forja 3
+orbe sangue 3
+orbe veneno 3
+criar 5 luva
+2
+foto orbe-01-acaso-antes
+menu confirma
+50
+foto orbe-01-acaso-depois
+criar 4 cinto
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-04-vazio-antes
+menu confirma
+50
+foto orbe-04-vazio-depois
+menu cima
+menu cima
+2
+foto orbe-02-acrescimo-antes
+menu confirma
+50
+foto orbe-02-acrescimo-depois
+criar 5 bota
+menu baixo
+menu baixo
+2
+foto orbe-03-medida-antes
+menu confirma
+50
+foto orbe-03-medida-depois
+criar 5 capacete
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-05-eter-antes
+menu confirma
+50
+foto orbe-05-eter-depois
+criar 3 luva
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-06-tempera-antes
+menu confirma
+50
+foto orbe-06-tempera-depois
+criar 5 anel
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-07-selo-antes
+menu confirma
+10
+foto orbe-07-selo-escolha
+menu baixo
+menu confirma
+50
+foto orbe-07-selo-depois
+criar 7 anel
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-08-alma-antes
+menu confirma
+50
+foto orbe-08-alma-depois
+criar 7 anel
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-09-maldito-antes
+menu confirma
+10
+foto orbe-09-maldito-confirma
+menu direita
+menu confirma
+50
+foto orbe-09-maldito-depois
+foto orbe-09-maldito-pronta
+criar 5 luva
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-10-andarilho-antes
+menu confirma
+10
+foto orbe-10-andarilho-escolha
+menu confirma
+50
+foto orbe-10-andarilho-depois
+criar 5 arma
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-11-forja-antes
+menu confirma
+10
+foto orbe-11-forja-escolha
+menu confirma
+50
+foto orbe-11-forja-depois
+criar 5 luva
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-12-sangue-antes
+menu confirma
+10
+foto orbe-12-sangue-escolha
+menu confirma
+50
+foto orbe-12-sangue-depois
+criar 5 anel
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+menu baixo
+2
+foto orbe-13-veneno-antes
+menu confirma
+10
+foto orbe-13-veneno-escolha
+menu confirma
+50
+foto orbe-13-veneno-depois
+criar 7 anel
+menu filtro
+2
+foto sai-01-acaso
+menu baixo
+2
+foto sai-02-acrescimo
+menu baixo
+2
+foto sai-03-medida
+menu baixo
+2
+foto sai-04-vazio
+menu baixo
+2
+foto sai-05-eter
+menu baixo
+2
+foto sai-06-tempera
+menu baixo
+2
+foto sai-07-selo
+menu baixo
+2
+foto sai-08-alma
+menu baixo
+2
+foto sai-09-maldito
+menu baixo
+2
+foto sai-10-andarilho
+menu baixo
+2
+foto sai-11-forja
+menu baixo
+2
+foto sai-12-sangue
+menu baixo
+2
+foto sai-13-veneno
+menu baixo
+menu volta
+# A linha da Forja, a confirmação em peça protegida, a compra e o que falta para comprar.
+menu volta
+criar 5 capacete
+menu volta
+2
+foto forja-linha
+menu apaga
+menu confirma
+menu confirma
+2
+foto protegida-confirma
+menu volta
+menu compra
+2
+foto compra-sem-fragmentos
+mochila
+criar 5 bota
+menu compra
+2
+foto compra-feita
+# A pior peça, em todas as páginas, antes e depois de um orbe.
+pior criar
+2
+foto pior-01
+menu mais
+2
+foto pior-02
+orbe acaso 3
+menu confirma
+50
+foto pior-depois
+menu volta
+menu volta
+# Uma peça de seis status trocada inteira: o antes de cada um, em duas páginas.
+criar 7 luva
+orbe acaso 1
+menu confirma
+50
+foto seis-depois-1
+menu mais
+2
+foto seis-depois-2
+menu volta
+menu volta
+# O orbe no chão, o nome do mais perto, e os avisos embaixo do aviso de pontos.
+30
+tudo
+orbe acaso 1 chao
+orbe acrescimo 1 chao
+orbe medida 1 chao
+orbe vazio 1 chao
+orbe eter 1 chao
+orbe tempera 1 chao
+orbe selo 1 chao
+orbe alma 1 chao
+orbe maldito 1 chao
+orbe andarilho 1 chao
+orbe forja 1 chao
+orbe sangue 1 chao
+orbe veneno 1 chao
+80
+foto chao-orbes
+20 baixo
+40
+foto chao-pegos
+# No baú do chefe.
+bau
+60
+foto bau-orbes
+menu direita
+menu direita
+2
+foto bau-orbes-outra

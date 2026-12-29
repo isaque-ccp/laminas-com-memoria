@@ -2,13 +2,13 @@
 menu confirma
 menu confirma
 menu confirma
-lugar 51 104
+lugar 30 34
 2
 1 usa
 menu confirma
 menu confirma
 menu confirma
-lugar 53 111
+lugar 32 41
 tudo
 menu volta
 2 direita
@@ -23,7 +23,7 @@ foto 02-fio-na-lamina
 90
 # Golpes finais
 espada 1
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 30 0
 2
@@ -33,7 +33,7 @@ foto 03-dica
 foto 04-ultima-carta
 60
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 26 0
 alvo 40 24
@@ -42,7 +42,7 @@ alvo 40 24
 foto 05-queda-do-muro
 60
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 26 0
 alvo 40 24
@@ -51,7 +51,7 @@ alvo 40 24
 foto 06-arremate
 60
 espada 5
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 26 0
 1 pesado
@@ -59,7 +59,7 @@ quebrado 26 0
 foto 07-coroa
 60
 espada 6
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 26 0
 1 pesado
@@ -67,7 +67,7 @@ quebrado 26 0
 foto 08-palavra
 60
 espada 4
-lugar 53 111
+lugar 32 41
 2 direita
 quebrado 26 0
 1 pesado
@@ -76,7 +76,7 @@ foto 08b-eclipse
 60
 # Pesado depois de um e de dois golpes leves
 espada 1
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 20 0
 1 leve
@@ -96,7 +96,7 @@ alvo 20 0
 foto 10-giro
 50
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 1 leve
 26
@@ -116,7 +116,7 @@ foto 12-salto-no-ar
 foto 13-salto
 60
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 30 0
 1 leve
@@ -126,7 +126,7 @@ alvo 30 0
 foto 14-recuo
 50
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 alvo 22 0
 1 leve
@@ -139,7 +139,7 @@ foto 15-trinca
 60
 # Ataques especiais
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 especial slime 50 0
 12
@@ -148,7 +148,7 @@ foto 16-aviso-especial
 foto 17-salto-do-slime
 50
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 especial lobo 50 0
 14
@@ -157,7 +157,7 @@ foto 17b-aviso-do-lobo
 foto 17c-bote-do-lobo
 60
 espada 2
-lugar 53 111
+lugar 32 41
 2 direita
 especial esqueleto 30 0
 30
@@ -166,14 +166,14 @@ foto 18-aviso-do-giro
 foto 19-giro-do-esqueleto
 60
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 especial duelista 90 0
 52
 foto 20-crescente-do-duelista
 60
 espada 3
-lugar 53 111
+lugar 32 41
 2 direita
 especial duelista 90 0
 61
@@ -183,7 +183,9 @@ foto 21-devolvido
 60
 # Bragar salta na segunda fase, e a pausa lembra os golpes
 espada 2
-lugar 122 16
+guardas
+vai fortaleza
+lugar 14 15
 4
 especial bragar 80 0
 60

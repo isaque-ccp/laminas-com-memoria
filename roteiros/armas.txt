@@ -1,0 +1,100 @@
+# As armas novas: o inventário, o que cai no chão, os golpes da lança e o fogo.
+menu confirma
+menu confirma
+menu confirma
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+2
+menu inventario
+foto 01-inventario-inicio
+menu baixo
+menu baixo
+foto 02-nao-achada
+menu volta
+tudo
+menu volta
+menu inventario
+foto 03-inventario
+menu baixo
+foto 04-forja
+menu direita
+menu direita
+menu direita
+foto 05-exclusiva
+menu baixo
+menu baixo
+foto 06-presa
+menu esquerda
+foto 07-cauda
+menu volta
+lugar 30 40
+cai
+12
+foto 08-chao
+200
+espada 11
+lugar 30 40
+30
+2 direita
+alvo 26 0
+alvo 40 6
+1 direita leve
+8
+foto 11-a-estocada
+20
+1 direita leve
+26
+1 direita leve
+10
+foto 11-b-varrida
+60
+1 direita pesado
+16
+foto 11-c-pesado
+10
+foto 11-d-pesado
+80
+espada 14
+lugar 30 40
+30
+2 direita
+alvo 26 0
+alvo 40 6
+1 direita leve
+8
+foto 14-a-estocada
+20
+1 direita leve
+26
+1 direita leve
+10
+foto 14-b-varrida
+60
+1 direita pesado
+16
+foto 14-c-pesado
+10
+foto 14-d-pesado
+80
+espada 9
+lugar 30 40
+30
+2 direita
+alvo 20 0
+1 direita leve
+30
+1 direita leve
+30
+foto 20-fogo
+60
+espada 15
+lugar 30 40
+30
+2 direita
+alvo 20 0
+1 direita leve
+40
+foto 21-veneno

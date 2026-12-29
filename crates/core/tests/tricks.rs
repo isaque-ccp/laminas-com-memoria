@@ -134,6 +134,28 @@ fn parrying_or_countering_the_crescent_sends_it_back() {
 }
 
 #[test]
+fn the_forge_set_answers_a_parried_crescent_with_sparks() {
+    for sword in [SwordId::VentoRaso, SwordId::Agulha] {
+        let burnt = |sparks| {
+            let mut w = warned(EnemyKind::Duelist, sword, 80.0);
+            w.player.bonus.sparks = sparks;
+            run(&mut w, NONE, 21);
+            w.player.facing = Dir8::Right;
+            w.enemies[0].state = EnemyState::Recover { left: 500 };
+            let near = dummy(&mut w, vec2(-20.0, 0.0));
+            while (w.shots[0].pos - w.player.pos).length() > 20.0 {
+                w.step(&NONE);
+            }
+            let before = w.enemies[near].hp;
+            tap(&mut w, GUARD, 60);
+            w.enemies[near].hp < before
+        };
+        assert!(burnt(true), "{sword:?}");
+        assert!(!burnt(false), "{sword:?}");
+    }
+}
+
+#[test]
 fn a_greatsword_block_and_the_rampart_stop_the_crescent() {
     let mut w = warned(EnemyKind::Duelist, SwordId::QuebraMuro, 80.0);
     run(&mut w, NONE, 21);
@@ -144,9 +166,10 @@ fn a_greatsword_block_and_the_rampart_stop_the_crescent() {
 
     let mut w = warned(EnemyKind::Duelist, SwordId::QuebraMuro, 90.0);
     w.player.facing = Dir8::Right;
-    w.player.charges = 1;
+    equip_sword_skill(&mut w);
+    mana_for(&mut w, 1);
     w.enemies[0].state = EnemyState::Windup { left: 40 };
-    tap(&mut w, TECHNIQUE, 39);
+    tap(&mut w, SKILL, 39);
     assert!(w.rampart.is_some());
     let events = run(&mut w, NONE, 60);
     assert_eq!(hurts(&events), 0);
@@ -184,7 +207,7 @@ fn a_returned_crescent_never_hurts_the_player() {
 
 #[test]
 fn bragar_leaps_only_in_the_second_phase_and_shakes_the_ground() {
-    let mut w = game(ClassId::Ronin, 5);
+    let mut w = inside(laminas_core::lands::Place::Forge, ClassId::Ronin, 5);
     w.player.pos = w.map.first(laminas_core::map::Marker::Arena).unwrap() + vec2(0.0, 60.0);
     w.step(&NONE);
     assert!(w.boss.is_some());
@@ -196,11 +219,13 @@ fn bragar_leaps_only_in_the_second_phase_and_shakes_the_ground() {
         let phase = usize::from(step >= 4000);
         let n = w.enemies.iter().position(|e| e.kind == EnemyKind::Bragar);
         let n = n.unwrap();
-        w.enemies[n].hp = [850.0, 300.0][phase];
+        w.enemies[n].hp = [1900.0, 300.0][phase];
         let flying = w.enemies[n].airborne();
         assert!(!flying || w.boss.as_ref().unwrap().move_ == BossMove::Leap);
         for event in w.step(&NONE) {
-            landed[phase] += usize::from(matches!(event, Event::Landed { .. }));
+            // O anel de brasas também levanta poeira, só que menor.
+            let leap = matches!(event, Event::Landed { radius, .. } if radius > 30.0);
+            landed[phase] += usize::from(leap);
         }
     }
     assert_eq!(landed[0], 0);

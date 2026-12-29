@@ -1,0 +1,44 @@
+# O mapa, do começo de uma partida até o mundo quase todo visto, e a tela dos três saves.
+menu confirma
+menu confirma
+menu confirma
+30
+menu mapa
+foto 01-comeco
+menu mapa
+lugar 30 34
+2
+1 usa
+menu confirma
+menu confirma
+vai floresta
+lugar 57 64
+6
+lugar 60 45
+6
+menu mapa
+foto 02-caminho
+menu mapa
+menu pausa
+menu cima
+menu confirma
+foto 03-titulo
+menu baixo
+menu confirma
+foto 04-saves
+menu direita
+foto 05-vazio
+menu confirma
+menu direita
+menu direita
+menu confirma
+menu confirma
+menu pausa
+menu cima
+menu confirma
+menu baixo
+menu confirma
+menu apaga
+foto 06-apagar
+menu volta
+foto 07-dois

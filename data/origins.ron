@@ -1,0 +1,4 @@
+// Quanto o reino em que nasceu multiplica o dano de uma peça das armas do viajante: Forja, Sangue e
+// Veneno. Com isso ela bate por segundo como a média das armas comuns de lá (arco e cajado, 70% disso).
+// Entra no jogo na compilação, porque é o que diz qual de duas peças é a melhor.
+(1.780, 2.383, 2.694)

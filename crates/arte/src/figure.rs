@@ -19,14 +19,14 @@ enum Who {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum View {
+pub(crate) enum View {
     Front,
     Side,
     Back,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Face {
+pub(crate) enum Face {
     Open,
     Blink,
     Fierce,
@@ -34,18 +34,18 @@ enum Face {
 }
 
 #[derive(Clone, Copy)]
-struct Pose {
+pub(crate) struct Pose {
     /// Quanto o tronco desce e quanto ele se inclina para o lado.
-    down: f32,
-    lean: f32,
+    pub(crate) down: f32,
+    pub(crate) lean: f32,
     /// Deslocamento para o lado e altura de cada pé.
-    feet: [Point; 2],
+    pub(crate) feet: [Point; 2],
     /// A mão da espada e a outra.
-    weapon: Point,
-    other: Point,
+    pub(crate) weapon: Point,
+    pub(crate) other: Point,
     /// Panos ao vento, de 0 a 2π.
-    wind: f32,
-    face: Face,
+    pub(crate) wind: f32,
+    pub(crate) face: Face,
 }
 
 struct Cloth {
@@ -1434,13 +1434,13 @@ impl Rig {
 
 /// Onde fica a mão da espada em cada vista: solta, no preparo, no golpe e na defesa.
 /// O jogo usa os mesmos lugares para desenhar a espada (`render.rs`).
-const HANDS: [[Point; 4]; 3] = [
+pub(crate) const HANDS: [[Point; 4]; 3] = [
     [(21.0, 45.0), (41.0, 39.0), (32.0, 46.0), (35.0, 42.0)],
     [(33.0, 46.0), (27.0, 37.0), (44.0, 41.0), (41.0, 40.0)],
     [(43.0, 45.0), (23.0, 39.0), (32.0, 36.0), (28.0, 39.0)],
 ];
 
-fn poses(view: View) -> Vec<Pose> {
+pub(crate) fn poses(view: View) -> Vec<Pose> {
     let hands = HANDS[view as usize];
     let side = view == View::Side;
     let rest_other = match view {
@@ -1623,6 +1623,7 @@ pub fn player() -> Sheet {
             ));
         }
     }
+    frames.extend(crate::heroes::frames());
     Sheet::grid(&frames, 16)
 }
 

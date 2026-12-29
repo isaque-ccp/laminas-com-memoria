@@ -9,7 +9,7 @@ const W: usize = 640;
 const H: usize = 360;
 
 /// Degradê em faixas com xadrez entre elas.
-fn sky(s: &mut Sheet, stops: &[(f32, u32)]) {
+pub(crate) fn sky(s: &mut Sheet, stops: &[(f32, u32)]) {
     let bands = 26.0;
     for y in 0..s.h as i32 {
         for x in 0..s.w as i32 {
@@ -302,14 +302,15 @@ const PH: usize = 104;
 
 /// Os três rostos, em quadros de 192×112 (as últimas linhas ficam vazias).
 pub fn portraits() -> Sheet {
-    let frames: Vec<Sheet> = (0..3)
+    let mut frames: Vec<Sheet> = (0..3)
         .map(|i| {
             let mut out = Sheet::new(PW, 112);
             out.paste(&portrait(i), 0, 0);
             out
         })
         .collect();
-    Sheet::grid(&frames, 3)
+    frames.extend(crate::busts::frames());
+    Sheet::grid(&frames, frames.len())
 }
 
 fn portrait(who: usize) -> Sheet {

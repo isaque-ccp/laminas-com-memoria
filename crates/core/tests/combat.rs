@@ -8,10 +8,14 @@ use laminas_core::world::{Event, World};
 
 fn arena() -> World {
     let data = GameData::parse(
-        include_str!("../../../data/swords.ron"),
+        include_str!("common/swords.ron"),
         include_str!("../../../data/classes.ron"),
         include_str!("../../../data/enemies.ron"),
         include_str!("../../../data/boss.ron"),
+        include_str!("../../../data/akane.ron"),
+        include_str!("../../../data/murasaki.ron"),
+        include_str!("../../../data/loot.ron"),
+        include_str!("../../../data/skills.ron"),
     )
     .unwrap();
     let mut w = World::arena(data, ClassId::Ronin, SwordId::VentoRaso, 1);
@@ -33,11 +37,13 @@ const NONE: Input = Input {
     mv: Vec2::ZERO,
     light: false,
     heavy: false,
-    technique: false,
+    skills: [false; 3],
+    flasks: [false; 2],
     dodge: false,
     guard: false,
     swap: false,
     interact: false,
+    interact_held: false,
 };
 const LIGHT: Input = Input {
     light: true,
@@ -80,11 +86,11 @@ fn damage_multiplies_every_bonus() {
         base: 10.0,
         mv: 1.0,
         level: 1,
-        strength: 0,
         sword_level: 1,
         class_mult: 1.0,
         posture_broken: false,
         crit: false,
+        cruel: 0.0,
     };
     assert_eq!(damage(&plain), 10);
     assert_eq!(
@@ -94,13 +100,6 @@ fn damage_multiplies_every_bonus() {
             ..plain
         }),
         21
-    );
-    assert_eq!(
-        damage(&DamageInput {
-            strength: 5,
-            ..plain
-        }),
-        12
     );
     assert_eq!(
         damage(&DamageInput {

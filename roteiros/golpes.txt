@@ -2,12 +2,12 @@
 menu confirma
 menu confirma
 menu confirma
-lugar 51 104
+lugar 30 34
 2
 1 usa
 menu confirma
 menu confirma
-lugar 55 111
+lugar 34 41
 tudo
 menu volta
 2 direita
@@ -28,10 +28,7 @@ foto 04-critico
 10
 foto 05-passo-cortante
 40
-menu inventario
-menu baixo
-menu esquerda
-menu volta
+espada 2
 2 direita
 1 leve
 16
@@ -45,11 +42,7 @@ foto 07-montante-pesado
 18
 foto 08-tremor
 40
-menu inventario
-menu baixo
-menu baixo
-menu esquerda
-menu volta
+espada 3
 2 direita
 1 leve
 6
@@ -63,36 +56,19 @@ foto 10-rapieira-pesado
 15
 foto 11-mil-pontos
 60
-menu inventario
-menu baixo
-menu baixo
-menu baixo
-menu esquerda
-menu volta
+espada 4
 tudo
 2 direita
 1 tecnica
 18
 foto 12-crescente
 40
-menu inventario
-menu baixo
-menu baixo
-menu baixo
-menu baixo
-menu esquerda
-menu volta
+espada 5
 1 tecnica
 25
 foto 13-roseira
 60
-menu inventario
-menu cima
-menu cima
-menu cima
-menu cima
-menu esquerda
-menu volta
+espada 6
 2 direita
 1 tecnica
 14

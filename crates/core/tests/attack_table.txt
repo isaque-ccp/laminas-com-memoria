@@ -1,0 +1,190 @@
+VentoRaso leves: [Light(1) 18@1] 6:7 [Light(2) 17@18] 24:7 [Light(3) 17@35] 41:11 [Light(1) 16@52] 57:7 [Light(2) 15@68] 73:8 [Light(3) 14@83] 88:12 [Light(1) 14@97] 102:8 [Light(2) 14@111] 116:8 [Light(3) 14@125] 130:13 [Light(1) 14@139] 144:9
+VentoRaso pesado: [Heavy 29@2] 10:12
+VentoRaso carregado: [Heavy 29@37] 45:23!
+VentoRaso combo1: [Light(1) 18@1] 6:7 [Branch(Draw) 18@19] 24:11
+VentoRaso combo2: [Light(1) 18@1] 6:7 [Light(2) 17@18] 24:7 [Branch(Spin) 27@36] 44:14
+VentoRaso final: [Finisher 33@1] 10:59
+VentoRaso troca: [Light(1) 14@1] 5:6 [Transition 24@10] 17:16!
+VentoRaso contra: [Counter 18@4] 4:10
+QuebraMuro leves: [Light(1) 36@1] 11:17 [Light(2) 36@36] 47:18 [Light(3) 36@72] 83:28 [Light(1) 36@108] 119:19 [Light(2) 36@144]
+QuebraMuro pesado: [Heavy 58@2] 19:31
+QuebraMuro carregado: [Heavy 58@37] 54:44
+QuebraMuro combo1: [Light(1) 36@1] 11:17 [Branch(Shoulder) 29@37] 45:21
+QuebraMuro combo2: [Light(1) 36@1] 11:17 [Light(2) 36@36] 47:18 [Branch(Leap) 54@73]
+QuebraMuro final: [Finisher 33@1] 10:82
+QuebraMuro troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:21
+Agulha leves: [Light(1) 14@1] 5:6 [Light(2) 14@14] 19:6 [Light(3) 14@28] 33:9 [Light(1) 14@42] 47:6 [Light(2) 14@56] 61:6 [Light(3) 14@70] 75:10 [Light(1) 14@84] 89:7 [Light(2) 14@98] 103:7 [Light(3) 14@112] 117:11 [Light(1) 14@126] 131:7 [Light(2) 14@140] 145:8
+Agulha pesado: [Heavy 23@1] 7:10
+Agulha carregado: [Heavy 23@1] 7:10
+Agulha combo1: [Light(1) 14@1] 5:6 [Branch(Retreat) 22@14] 21:2 21:9
+Agulha combo2: [Light(1) 14@1] 5:6 [Light(2) 14@14] 19:6 [Branch(Triple) 29@28] 37:4 37:5 40:5 43:5
+Agulha final: [Finisher 33@1] 10:50
+Agulha troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:7
+LuaPartida leves: [Light(1) 22@1] 7:12 [Light(2) 22@22] 29:12 [Light(3) 22@44] 51:19 [Light(1) 22@66] 73:13 [Light(2) 22@88] 95:13 [Light(3) 22@110] 117:21 [Light(1) 22@132] 139:14
+LuaPartida pesado: [Heavy 35@2] 12:21
+LuaPartida carregado: [Heavy 35@37] 47:41!
+LuaPartida combo1: [Light(1) 22@1] 7:12 [Branch(Draw) 22@23] 29:19
+LuaPartida combo2: [Light(1) 22@1] 7:12 [Light(2) 22@22] 29:12 [Branch(Spin) 32@45] 54:25
+LuaPartida final: [Finisher 33@1] 10:90
+LuaPartida troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:29!
+LuaPartida contra: [Counter 22@4] 4:17
+EspinhoDaRainha leves: [Light(1) 14@1] 5:10 [Light(2) 14@14] 19:10 [Light(3) 14@28] 33:15 [Light(1) 14@42] 47:11 [Light(2) 14@56] 61:11 [Light(3) 14@70] 75:17 [Light(1) 14@84] 89:12 [Light(2) 14@98] 103:12 [Light(3) 14@112] 117:19 [Light(1) 14@126] 131:13 [Light(2) 14@140] 145:13
+EspinhoDaRainha pesado: [Heavy 23@1] 7:17
+EspinhoDaRainha carregado: [Heavy 23@1] 7:17
+EspinhoDaRainha combo1: [Light(1) 14@1] 5:10 [Branch(Retreat) 22@14] 21:15
+EspinhoDaRainha combo2: [Light(1) 14@1] 5:10 [Light(2) 14@14] 19:10 [Branch(Triple) 29@28] 37:8 40:9 43:9
+EspinhoDaRainha final: [Finisher 33@1] 10:64 29:4Blood 49:4Blood 69:4Blood 89:4Blood 109:4Blood 129:4Blood 149:4Blood 169:4Blood 189:4Blood
+EspinhoDaRainha troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:12
+Juramento leves: [Light(1) 36@1] 11:26 [Light(2) 36@36] 40:3Ember 47:27 70:3Ember [Light(3) 36@72] 83:42 100:3Ember [Light(1) 36@108] 119:29 130:3Ember [Light(2) 36@144]
+Juramento pesado: [Heavy 58@1] 18:47 47:3Ember 77:3Ember 107:3Ember 137:3Ember 167:3Ember
+Juramento carregado: [Heavy 58@1] 18:47 47:3Ember 77:3Ember 107:3Ember 137:3Ember 167:3Ember
+Juramento combo1: [Light(1) 36@1] 11:26 [Branch(Shoulder) 29@36] 40:3Ember 45:32 70:3Ember 100:3Ember 130:3Ember 160:3Ember 190:3Ember
+Juramento combo2: [Light(1) 36@1] 11:26 [Light(2) 36@36] 40:3Ember 47:27 70:3Ember [Branch(Leap) 54@72] 100:3Ember 130:3Ember 160:3Ember 190:3Ember 220:3Ember
+Juramento final: [Finisher 33@1] 10:117 39:3Ember 69:3Ember 99:3Ember 129:3Ember 159:3Ember
+Juramento troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:32 48:3Ember 78:3Ember 108:3Ember 138:3Ember 168:3Ember
+UltimaGota leves: [Light(1) 19@1] 6:15 [Light(2) 19@19] 25:16 [Light(3) 19@38] 44:25 [Light(1) 19@57] 63:17 [Light(2) 19@76] 82:18 [Light(3) 19@95] 101:27 [Light(1) 19@114] 120:19 [Light(2) 19@133] 139:19
+UltimaGota pesado: [Heavy 31@2] 11:40
+UltimaGota carregado: [Heavy 31@37] 46:79!
+UltimaGota combo1: [Light(1) 19@1] 6:15 [Branch(Draw) 19@20] 25:25
+UltimaGota combo2: [Light(1) 19@1] 6:15 [Light(2) 19@19] 25:16 [Branch(Spin) 29@39] 47:33
+UltimaGota final: [Finisher 33@1] 10:119
+UltimaGota troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:38!
+UltimaGota contra: [Counter 19@4] 4:23
+Presa leves: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Light(3) 14@28] 33:20 34:3Venom [Light(1) 14@42] 47:14 [Light(2) 14@56] 61:14 64:5Venom [Light(3) 14@70] 75:22 [Light(1) 14@84] 89:15 94:10Venom [Light(2) 14@98] 103:16 [Light(3) 14@112] 117:24 124:10Venom [Light(1) 14@126] 131:17 [Light(2) 14@140] 145:17
+Presa pesado: [Heavy 23@1] 7:22
+Presa carregado: [Heavy 23@1] 7:22
+Presa combo1: [Light(1) 14@1] 5:12 [Branch(Retreat) 22@14] 21:19 21:7Venom
+Presa combo2: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:13 [Branch(Triple) 29@28] 34:2Venom 37:11 37:14Venom 40:11 43:11
+Presa final: [Finisher 33@1] 10:95 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
+Presa troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:15 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
+FioDaForja leves: [Light(1) 19@1] 6:13 [Light(2) 19@19] 25:13 35:2Ember [Light(3) 19@38] 44:20 [Light(1) 19@57] 63:14 65:3Ember [Light(2) 19@76] 82:15 [Light(3) 19@95] 95:3Ember 101:23 [Light(1) 19@114] 120:16 125:3Ember [Light(2) 19@133] 139:16
+FioDaForja pesado: [Heavy 31@2] 11:23 40:2Ember 70:2Ember 100:2Ember 130:2Ember 160:2Ember
+FioDaForja carregado: [Heavy 31@37] 46:45! 75:2Ember 105:2Ember 135:2Ember 165:2Ember 195:2Ember
+FioDaForja combo1: [Light(1) 19@1] 6:13 [Branch(Draw) 19@20] 25:21 35:2Ember 65:2Ember 95:2Ember 125:2Ember 155:2Ember 185:2Ember
+FioDaForja combo2: [Light(1) 19@1] 6:13 [Light(2) 19@19] 25:13 35:2Ember [Branch(Spin) 29@39] 47:27 65:3Ember 95:3Ember 125:3Ember 155:3Ember 185:3Ember 215:3Ember
+FioDaForja final: [Finisher 33@1] 10:98 39:5Ember 69:5Ember 99:5Ember 129:5Ember 159:5Ember
+FioDaForja troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:31! 48:2Ember 78:2Ember 108:2Ember 138:2Ember 168:2Ember
+FioDaForja contra: [Counter 19@4] 4:19
+Aticador leves: [Light(1) 14@1] 5:9 [Light(2) 14@14] 19:9 [Light(3) 14@28] 33:15 34:2Ember [Light(1) 14@42] 47:10 [Light(2) 14@56] 61:10 64:3Ember [Light(3) 14@70] 75:16 [Light(1) 14@84] 89:11 94:3Ember [Light(2) 14@98] 103:12 [Light(3) 14@112] 117:18 124:3Ember [Light(1) 14@126] 131:12 [Light(2) 14@140] 145:13
+Aticador pesado: [Heavy 23@1] 7:16 36:2Ember 66:2Ember 96:2Ember 126:2Ember 156:2Ember
+Aticador carregado: [Heavy 23@1] 7:16 36:2Ember 66:2Ember 96:2Ember 126:2Ember 156:2Ember
+Aticador combo1: [Light(1) 14@1] 5:9 [Branch(Retreat) 22@14] 21:14 34:2Ember 64:2Ember 94:2Ember 124:2Ember 154:2Ember 184:2Ember
+Aticador combo2: [Light(1) 14@1] 5:9 [Light(2) 14@14] 19:9 [Branch(Triple) 29@28] 34:2Ember 37:8 40:8 43:8 64:3Ember 94:3Ember 124:3Ember 154:3Ember 184:3Ember 214:3Ember
+Aticador final: [Finisher 33@1] 10:70 39:5Ember 69:5Ember 99:5Ember 129:5Ember 159:5Ember
+Aticador troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:11 48:2Ember 78:2Ember 108:2Ember 138:2Ember 168:2Ember
+LancaDoPortao leves: [Light(1) 25@1] 8:16 [Light(2) 25@25] 33:17 37:2Ember [Light(3) 25@50] 58:26 67:3Ember [Light(1) 25@75] 83:18 97:3Ember [Light(2) 25@100] 108:19 [Light(3) 25@125] 127:3Ember 133:29 [Light(1) 25@150]
+LancaDoPortao pesado: [Heavy 40@1] 13:29 42:2Ember 72:2Ember 102:2Ember 132:2Ember 162:2Ember
+LancaDoPortao carregado: [Heavy 40@1] 13:29 42:2Ember 72:2Ember 102:2Ember 132:2Ember 162:2Ember
+LancaDoPortao combo1: [Light(1) 25@1] 8:16 [Branch(Sweep) 30@25] 35:24 37:2Ember 67:2Ember 97:2Ember 127:2Ember 157:2Ember 187:2Ember
+LancaDoPortao combo2: [Light(1) 25@1] 8:16 [Light(2) 25@25] 33:17 37:2Ember [Branch(Skewer) 38@50] 62:33 67:3Ember 97:3Ember 127:3Ember 157:3Ember 187:3Ember 217:3Ember
+LancaDoPortao final: [Finisher 33@1] 10:127 39:5Ember 69:5Ember 99:5Ember 129:5Ember 159:5Ember
+LancaDoPortao troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:20 48:2Ember 78:2Ember 108:2Ember 138:2Ember 168:2Ember
+Podadeira leves: [Light(1) 36@1] 11:32 [Light(2) 36@36] 47:33 [Light(3) 36@72] 83:51 [Light(1) 36@108] 119:35 [Light(2) 36@144]
+Podadeira pesado: [Heavy 58@1] 18:57
+Podadeira carregado: [Heavy 58@1] 18:57
+Podadeira combo1: [Light(1) 36@1] 11:32 [Branch(Shoulder) 29@36] 45:39
+Podadeira combo2: [Light(1) 36@1] 11:32 [Light(2) 36@36] 47:33 [Branch(Leap) 54@72]
+Podadeira final: [Finisher 33@1] 10:246
+Podadeira troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:39
+FerraoRubro leves: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:12 [Light(3) 14@28] 33:19 [Light(1) 14@42] 47:13 [Light(2) 14@56] 61:14 [Light(3) 14@70] 75:22 [Light(1) 14@84] 89:15 [Light(2) 14@98] 103:15 [Light(3) 14@112] 117:24 [Light(1) 14@126] 131:16 [Light(2) 14@140] 145:17
+FerraoRubro pesado: [Heavy 23@1] 7:22
+FerraoRubro carregado: [Heavy 23@1] 7:22
+FerraoRubro combo1: [Light(1) 14@1] 5:12 [Branch(Retreat) 22@14] 21:19
+FerraoRubro combo2: [Light(1) 14@1] 5:12 [Light(2) 14@14] 19:12 [Branch(Triple) 29@28] 37:10 40:11 43:11
+FerraoRubro final: [Finisher 33@1] 10:94
+FerraoRubro troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:15
+HasteCarmesim leves: [Light(1) 25@1] 8:22 [Light(2) 25@25] 33:23 [Light(3) 25@50] 58:36 [Light(1) 25@75] 83:25 [Light(2) 25@100] 108:26 [Light(3) 25@125] 133:40 [Light(1) 25@150]
+HasteCarmesim pesado: [Heavy 40@1] 13:40
+HasteCarmesim carregado: [Heavy 40@1] 13:40
+HasteCarmesim combo1: [Light(1) 25@1] 8:22 [Branch(Sweep) 30@25] 35:32
+HasteCarmesim combo2: [Light(1) 25@1] 8:22 [Light(2) 25@25] 33:23 [Branch(Skewer) 38@50] 62:45
+HasteCarmesim final: [Finisher 33@1] 10:172
+HasteCarmesim troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:27
+LinguaBifida leves: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 35:2Venom [Light(3) 19@38] 44:31 [Light(1) 19@57] 63:21 65:8Venom [Light(2) 19@76] 82:22 [Light(3) 19@95] 95:10Venom 101:34 [Light(1) 19@114] 120:24 125:10Venom [Light(2) 19@133] 139:24
+LinguaBifida pesado: [Heavy 31@2] 11:34 40:1Venom 70:1Venom 100:1Venom 130:1Venom 160:1Venom 190:1Venom
+LinguaBifida carregado: [Heavy 31@37] 46:68! 75:1Venom 105:1Venom 135:1Venom 165:1Venom 195:1Venom 225:1Venom
+LinguaBifida combo1: [Light(1) 19@1] 6:19 [Branch(Draw) 19@20] 25:32 35:2Venom 65:2Venom 95:2Venom 125:2Venom 155:2Venom 185:2Venom
+LinguaBifida combo2: [Light(1) 19@1] 6:19 [Light(2) 19@19] 25:20 35:2Venom [Branch(Spin) 29@39] 47:41 65:6Venom 95:6Venom 125:6Venom 155:6Venom 185:6Venom 215:6Venom
+LinguaBifida final: [Finisher 33@1] 10:148 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
+LinguaBifida troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:47! 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
+LinguaBifida contra: [Counter 19@4] 4:29
+Mandibula leves: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 70:2Venom [Light(3) 36@72] 83:53 100:3Venom [Light(1) 36@108] 119:37 130:4Venom [Light(2) 36@144]
+Mandibula pesado: [Heavy 58@1] 18:59 47:1Venom 77:1Venom 107:1Venom 137:1Venom 167:1Venom 197:1Venom
+Mandibula carregado: [Heavy 58@1] 18:59 47:1Venom 77:1Venom 107:1Venom 137:1Venom 167:1Venom 197:1Venom 227:1Venom
+Mandibula combo1: [Light(1) 36@1] 11:33 [Branch(Shoulder) 29@36] 40:1Venom 45:41 70:2Venom 100:2Venom 130:2Venom 160:2Venom 190:2Venom
+Mandibula combo2: [Light(1) 36@1] 11:33 [Light(2) 36@36] 40:1Venom 47:34 70:2Venom [Branch(Leap) 54@72] 100:2Venom 130:2Venom 160:2Venom 190:2Venom 220:2Venom
+Mandibula final: [Finisher 33@1] 10:257 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
+Mandibula troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:41 48:1Venom 78:1Venom 108:1Venom 138:1Venom 168:1Venom 198:1Venom
+CaudaLonga leves: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 37:4Venom [Light(3) 25@50] 58:41 67:6Venom [Light(1) 25@75] 83:29 97:8Venom [Light(2) 25@100] 108:30 [Light(3) 25@125] 127:10Venom 133:46 [Light(1) 25@150]
+CaudaLonga pesado: [Heavy 40@1] 13:46 42:1Venom 72:1Venom 102:1Venom 132:1Venom 162:1Venom 192:1Venom
+CaudaLonga carregado: [Heavy 40@1] 13:46 42:1Venom 72:1Venom 102:1Venom 132:1Venom 162:1Venom 192:1Venom 222:1Venom
+CaudaLonga combo1: [Light(1) 25@1] 8:26 [Branch(Sweep) 30@25] 35:37 37:4Venom 67:4Venom 97:4Venom 127:4Venom 157:4Venom 187:4Venom
+CaudaLonga combo2: [Light(1) 25@1] 8:26 [Light(2) 25@25] 33:27 37:4Venom [Branch(Skewer) 38@50] 62:52 67:6Venom 97:6Venom 127:6Venom 157:6Venom 187:6Venom 217:6Venom
+CaudaLonga final: [Finisher 33@1] 10:199 39:5Venom 69:5Venom 99:5Venom 129:5Venom 159:5Venom 189:5Venom
+CaudaLonga troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:32 48:2Venom 78:2Venom 108:2Venom 138:2Venom 168:2Venom 198:2Venom
+DuasIrmas leves: [Light(1) 12@1] 4:3 6:3 [Light(2) 12@12] 16:3 18:3 [Light(3) 12@24] 28:4 30:4 [Light(1) 12@36] 40:3 42:3 [Light(2) 12@48] 52:3 54:3 [Light(3) 12@60] 64:5 66:5 [Light(1) 12@72] 76:3 78:3 [Light(2) 12@84] 88:3 90:3 [Light(3) 12@96] 100:5 102:5 [Light(1) 12@108] 112:4 114:4 [Light(2) 12@120] 124:4 126:4 [Light(3) 12@132] 136:5 138:5 [Light(1) 12@144] 148:4 150:4
+DuasIrmas pesado: [Heavy 19@1] 6:8
+DuasIrmas carregado: [Heavy 19@1] 6:8
+DuasIrmas combo1: [Light(1) 12@1] 4:3 6:3 [Branch(Vault) 24@12] 20:8
+DuasIrmas combo2: [Light(1) 12@1] 4:3 6:3 [Light(2) 12@12] 16:3 18:3 [Branch(Whirl) 24@24] 32:5 38:5
+DuasIrmas final: [Finisher 33@1] 10:34
+DuasIrmas troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:3 22:3
+FimDeTarde leves: [Light(1) 20@1] 7:5 [Light(2) 19@20] 26:5 [Light(3) 18@39] 45:8 [Light(1) 17@57] 63:6 [Light(2) 16@74] 79:6 [Light(3) 15@90] 95:9 [Light(1) 15@105] 110:6 [Light(2) 15@120] 125:7 [Light(3) 15@135] 140:10 [Light(1) 15@150]
+FimDeTarde pesado: [Heavy 33@2] 3:3
+FimDeTarde carregado: [Heavy 33@37] 38:19!
+FimDeTarde combo1: [Light(1) 20@1] 7:5 [Branch(Kick) 20@21] 27:6
+FimDeTarde combo2: [Light(1) 20@1] 7:5 [Light(2) 19@20] 26:5 [Branch(Fan) 24@40] 47:9
+FimDeTarde final: [Finisher 33@1] 10:40
+FimDeTarde troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:6
+VelaDeOsso leves: [Light(1) 25@1] 9:6 [Light(2) 25@25] 34:7 [Light(3) 25@50] 59:10 [Light(1) 25@75] 84:7 [Light(2) 25@100] 109:7 [Light(3) 25@125] 134:11 [Light(1) 25@150]
+VelaDeOsso pesado: [Heavy 40@2] 3:7
+VelaDeOsso carregado: [Heavy 40@37] 38:25
+VelaDeOsso combo1: [Light(1) 25@1] 9:6 [Branch(Orbit) 30@26] 52:3 93:3 135:3
+VelaDeOsso combo2: [Light(1) 25@1] 9:6 [Light(2) 25@25] 34:7 [Branch(Nova) 38@51] 62:11
+VelaDeOsso final: [Finisher 33@1] 10:50
+VelaDeOsso troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:8
+CaminhoLongo leves: [Light(1) 23@1] 7:8 [Light(2) 23@23] 30:9 [Light(3) 23@46] 53:13 [Light(1) 23@69] 76:9 [Light(2) 23@92] 99:10 [Light(3) 23@115] 122:15 [Light(1) 23@138] 145:10
+CaminhoLongo pesado: [Heavy 36@1] 11:15
+CaminhoLongo carregado: [Heavy 36@1] 11:15
+CaminhoLongo combo1: [Light(1) 23@1] 7:8 [Branch(PoleVault) 34@23] 34:20
+CaminhoLongo combo2: [Light(1) 23@1] 7:8 [Light(2) 23@23] 30:9 [Branch(Windmill) 43@46] 59:7 64:7 69:8
+CaminhoLongo final: [Finisher 33@1] 10:64
+CaminhoLongo troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:10
+MaosVazias leves: [Light(1) 11@1] 4:4 [Light(2) 10@11] 15:4 [Light(3) 10@21] 25:6 [Light(1) 9@31] 34:4 [Light(2) 9@40] 43:5 [Light(3) 8@49] 52:7 [Light(1) 8@57] 60:5 [Light(2) 8@65] 68:5 [Light(3) 8@73] 76:8 [Light(1) 8@81] 84:5 [Light(2) 8@89] 92:5 [Light(3) 8@97] 100:8 [Light(1) 8@105] 108:5 [Light(2) 8@113] 116:5 [Light(3) 8@121] 124:8 [Light(1) 8@129] 132:5 [Light(2) 8@137] 140:5 [Light(3) 8@145] 148:8
+MaosVazias pesado: [Heavy 17@2] 7:5
+MaosVazias carregado: [Heavy 17@37] 42:11
+MaosVazias combo1: [Light(1) 11@1] 4:4 [Branch(Knee) 15@12] 16:6
+MaosVazias combo2: [Light(1) 11@1] 4:4 [Light(2) 10@11] 15:4 [Branch(Flurry) 26@22] 29:2 31:2 33:2 35:2
+MaosVazias final: [Finisher 33@1] 10:30
+MaosVazias troca: [Light(1) 18@1] 6:7 [Transition 24@12] 19:5
+PassoCortante None None: [Skill(PassoCortante) 21@1] 7:10 10:11 [Skill(PassoCortante) 21@13]
+Tremor None None: [Skill(Tremor) 36@1] 11:13
+MilPontos None None: [Skill(MilPontos) 48@1] 8:3 8:2Thread 12:4 12:2Thread 16:4 16:2Thread 20:4 20:2Thread 24:4 24:2Thread 28:4 28:2Thread 32:4 32:2Thread 36:4 36:2Thread
+Crescente None None: [Skill(Crescente) 27@1] 9:13 21:13 49:13 60:13
+Roseira None None: 12:21
+Investida None None: [Skill(Investida) 30@1] 10:26 14:27 39:3Ember 43:3Ember 69:3Ember 73:3Ember 99:3Ember 103:3Ember 129:3Ember 133:3Ember 159:3Ember 163:3Ember
+MareRubra None None: [Skill(MareRubra) 30@1] 10:20 23:20
+SerpenteViva None None: [Skill(SerpenteViva) 27@1] 9:14 25:14 38:2Venom 54:2Venom 68:2Venom 73:14 84:4Venom 98:2Venom 114:4Venom 128:2Venom 144:4Venom 158:2Venom 174:4Venom 188:2Venom 204:4Venom 218:2Venom 234:4Venom 248:2Venom 264:4Venom 278:2Venom 294:4Venom 324:4Venom 354:4Venom
+Roda None None: [Skill(Roda) 24@1] 8:12
+Risco None None: [Skill(Risco) 45@1] 9:23 18:23
+Badalada None None: [Skill(Badalada) 30@1] 10:12
+Desafio None None: [Skill(Desafio) 30@1] 10:15 10:15
+Machadada None None: [Skill(Machadada) 33@1] 16:21 16:21
+LaminaRubra None None: [Skill(LaminaRubra) 54@1] 17:31 30:31
+Kunai None None: [Skill(Kunai) 21@1] 7:11
+PassoSombrio None None: [Skill(PassoSombrio) 27@1] 10:12
+ChuvaDeFlechas None None: [Skill(ChuvaDeFlechas) 36@1] 32:3 44:3 56:3 68:3 80:3
+TiroRecuado None None: [Skill(TiroRecuado) 30@1] 16:20
+BolaDeFogo None None: [Skill(BolaDeFogo) 30@1] 11:15
+PrisaoDeGelo None None: [Skill(PrisaoDeGelo) 33@1] 10:11
+PalmaDeVento None None: [Skill(PalmaDeVento) 27@1] 9:22 21:22
+CemPunhos None None: [Skill(CemPunhos) 60@1] 5:4 10:4 15:4 20:4 25:4 30:4 35:4 40:4 45:4 50:4
+Roda None Some(Brasa): [Skill(Roda) 24@1] 8:8 37:1Ember 67:1Ember 97:1Ember 127:1Ember 157:1Ember
+Risco None Some(Sangria): [Skill(Risco) 45@1] 9:23 18:23 38:1Blood 47:1Blood 68:1Blood 77:1Blood 98:1Blood 107:1Blood 128:1Blood 137:1Blood 188:1Blood 197:1Blood
+Badalada None Some(Peconha): [Skill(Badalada) 30@1] 10:8 39:1Venom 99:1Venom 159:1Venom 219:1Venom 279:1Venom
+BolaDeFogo None Some(Brasa): [Skill(BolaDeFogo) 30@1] 11:11 40:1Ember 70:1Ember 100:1Ember 130:2Ember 160:1Ember
+CemPunhos None Some(Peconha): [Skill(CemPunhos) 60@1] 5:3 10:3 15:3 20:3 25:3 30:3 34:1Venom 35:3 40:3 45:3 50:3 64:2Venom 94:2Venom 124:2Venom 154:2Venom 184:2Venom 214:1Venom 244:2Venom 274:1Venom 304:2Venom 334:1Venom
+MareRubra None Some(Sangria): [Skill(MareRubra) 30@1] 10:20 23:20 39:1Blood 52:1Blood 69:1Blood 82:1Blood 99:1Blood 112:1Blood 159:1Blood 172:1Blood
+Kunai Some(Leque) None: [Skill(Kunai) 21@1] 7:8
+Risco Some(Retorno) None: [Skill(Risco) 45@1] 9:12 18:12 35:12 44:12
+Roda Some(Pavio) None: [Skill(Roda) 24@1] 188:15
