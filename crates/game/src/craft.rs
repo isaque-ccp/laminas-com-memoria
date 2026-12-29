@@ -366,8 +366,16 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
             odds.head.push("Um destes, com a mesma chance cada.".into());
             odds.head.push("Depois, a peça não muda mais.".into());
             let extra = !Effect::of(gear.item).is_empty();
-            let beyond = roman((laminas_core::gear::level_tier(gear.level) + 1).min(6));
-            let jump = format!("Um status vai ao tier {beyond}");
+            // Um status antigo, acima do limite do nível, vai mais longe que os outros.
+            let open = gear.affixes.iter().filter(|a| Some(a.kind) != gear.sealed);
+            let tiers = open.map(|a| laminas_core::orb::curse_tier(gear, a.tier));
+            let low = tiers.clone().min().unwrap_or_else(|| laminas_core::orb::curse_tier(gear, 1));
+            let high = tiers.max().unwrap_or(low);
+            let jump = if low == high {
+                format!("Um status vai ao tier {}", roman(low))
+            } else {
+                format!("Um status: tier {} a {}", roman(low), roman(high))
+            };
             odds.rows = vec![row("Nada muda", ""), row("Sorteia tudo de novo", "")];
             if extra {
                 odds.rows.push(row(jump, ""));
@@ -1005,6 +1013,16 @@ mod tests {
         // A maldição vai um tier além do limite do nível (III → IV).
         let curse = odds(&world, OrbKind::Curse, id).rows;
         assert!(curse.iter().any(|r| r.name == "Um status vai ao tier IV"), "{curse:?}");
+
+        // Um status antigo, acima do limite, vai um além do que já tem.
+        let old = world.player.gear_by(id).unwrap().clone();
+        let mut old = Gear { id: old.id + 1000, ..old };
+        old.affixes[0].tier = 5;
+        let old = keep(&mut world, old);
+        let curse = odds(&world, OrbKind::Curse, old).rows;
+        let text = "Um status: tier IV a VI";
+        assert!(curse.iter().any(|r| r.name == text), "{curse:?}");
+        check(&font, &format!("{text}  em dobro"), ODDS.w / 2.0 - 8.0);
 
         // Quando o grau segura antes do nível, o texto explica pelo grau.
         let low_grade = world.roll_at(Item::Wear(Slot::Helm, Family::Wanderer), Rarity::Common, None, 12);

@@ -760,6 +760,21 @@ impl World {
         self.returning().is_some()
     }
 
+    /// O nível em que este chefe luta agora: o dele e, se já foi vencido, o do mais alto já vencido.
+    pub fn fight_level(&self, boss: EnemyKind) -> u32 {
+        let beaten = [
+            (EnemyKind::Bragar, self.flags.bragar),
+            (EnemyKind::Akane, self.flags.akane),
+            (EnemyKind::Murasaki, self.flags.murasaki),
+        ];
+        let own = self.data.enemy(boss).level;
+        if !beaten.contains(&(boss, true)) {
+            return own;
+        }
+        let won = beaten.into_iter().filter(|(_, down)| *down);
+        won.map(|(kind, _)| self.data.enemy(kind).level).fold(own, u32::max)
+    }
+
     fn returning(&self) -> Option<(EnemyKind, Vec2)> {
         let beaten = [
             (Marker::Arena, EnemyKind::Bragar, self.flags.bragar),
@@ -807,15 +822,10 @@ impl World {
             }
             Some(Marker::Arena | Marker::Clearing | Marker::Throne) => {
                 if let Some((boss, center)) = self.returning() {
+                    let level = self.fight_level(boss);
                     self.spawn(boss, center + vec2(0.0, -REMATCH_GAP));
-                    let level = [
-                        (self.flags.bragar, EnemyKind::Bragar),
-                        (self.flags.akane, EnemyKind::Akane),
-                        (self.flags.murasaki, EnemyKind::Murasaki),
-                    ].into_iter().filter(|(won, _)| *won)
-                        .map(|(_, kind)| self.data.enemy(kind).level).max();
                     let foe = self.enemies.last_mut().expect("chefe recém-chamado");
-                    foe.rematch = level;
+                    foe.rematch = Some(level);
                     foe.hp = self.data.foe(foe).hp;
                     events.push(Event::Rematch);
                 }

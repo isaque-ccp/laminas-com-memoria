@@ -314,7 +314,8 @@ fn pick(g: &Gear, rng: &mut Rng, eligible: impl Fn(&Affix) -> bool) -> Option<us
     choices.nth(rng.below(count)).map(|(i, _)| i)
 }
 
-fn curse_tier(g: &Gear, tier: u8) -> u8 {
+/// O tier a que a maldição leva um status que está em `tier`.
+pub fn curse_tier(g: &Gear, tier: u8) -> u8 {
     (crate::gear::level_tier(g.level).max(tier) + 1).min(6)
 }
 

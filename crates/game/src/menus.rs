@@ -674,8 +674,7 @@ fn door(app: &App, font: &Font, sprites: &Sprites, boss: EnemyKind) {
     font.centered("A porta do trono", MIDDLE, 51.0, FADED);
     font.centered(&app.data.enemy(boss).name, MIDDLE, 65.0, GOLD);
     if let Some(session) = &app.session {
-        let foe = session.world.enemies.iter().find(|e| e.kind == boss);
-        let need = foe.map_or(app.data.enemy(boss).level, |e| session.world.data.foe(e).level);
+        let need = session.world.fight_level(boss);
         let mine = session.world.player.level;
         let color = if mine >= need { BREATH } else { ORANGE };
         let text = format!("Nível recomendado {need}. Você está no {mine}");

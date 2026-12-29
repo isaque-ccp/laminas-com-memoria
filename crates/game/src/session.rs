@@ -876,10 +876,7 @@ impl Session {
             }
             Event::Checkpoint => {
                 let boss = self.world.boss_ahead();
-                let level = boss.map(|kind| {
-                    let foe = self.world.enemies.iter().find(|e| e.kind == kind);
-                    foe.map_or(self.world.data.enemy(kind).level, |e| self.world.data.foe(e).level)
-                });
+                let level = boss.map(|kind| self.world.fight_level(kind));
                 self.toast(match level {
                     Some(level) => format!("Porta do chefe: nível recomendado {level}"),
                     None => "Checkpoint: a porta do chefe".into(),

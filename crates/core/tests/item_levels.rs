@@ -141,6 +141,11 @@ fn rematches_use_the_new_health_damage_phases_and_prizes() {
         w.flags.bragar = true;
         w.flags.akane = true;
         w.flags.murasaki = level == 30;
+        // A porta do chefe diz este mesmo nível, ainda sem ele na arena. Quem não caiu luta no dele.
+        assert_eq!(w.fight_level(kind), level);
+        if level == 20 {
+            assert_eq!(w.fight_level(Murasaki), 30);
+        }
         w.enemies.clear();
         assert!(use_marker(&mut w, marker).contains(&Event::Rematch));
         w.player.pos = w.map.first(marker).unwrap() + vec2(0., 40.);
