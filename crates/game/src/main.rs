@@ -189,6 +189,7 @@ async fn run() -> Result<(), String> {
     let mut pad = Pad::new();
     let mut latch = Latch::default();
     let mut time = 0.0;
+    let mut fullscreen = false;
     prevent_quit();
     while app.screen != Screen::Quit {
         if is_quit_requested() {
@@ -222,6 +223,10 @@ async fn run() -> Result<(), String> {
         }
         for _ in 0..steps_for(&mut time, get_frame_time()) {
             app.tick(&mut latch);
+        }
+        if app.settings.fullscreen != fullscreen {
+            fullscreen = app.settings.fullscreen;
+            set_fullscreen(fullscreen);
         }
         music.update(&app, &canvas, get_frame_time());
         play_sounds(&mut app, &audio);

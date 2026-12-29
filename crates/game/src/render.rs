@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
 use std::sync::Arc;
@@ -29,7 +29,7 @@ use crate::app::App;
 use crate::art;
 use crate::atlas::Atlas;
 use crate::aura;
-use crate::camera::{VIEW_H, VIEW_W, corner, fit};
+use crate::camera::{VIEW_H, VIEW_W, corner, fit, sharp};
 use crate::class_fx;
 use crate::dodges;
 use crate::farewell::Farewell;
@@ -87,6 +87,8 @@ pub struct Canvas {
     sprites: Sprites,
     font: Font,
     target: RenderTarget,
+    /// A imagem já ampliada em um número inteiro, com esse número. Só existe se a janela precisar.
+    large: RefCell<Option<(f32, RenderTarget)>>,
     glow: Glow,
     /// Um para cada lugar, na ordem de `Place::ALL`.
     stages: Vec<Stage>,
@@ -165,6 +167,7 @@ impl Canvas {
             sprites: Sprites::load(images),
             font,
             target,
+            large: RefCell::default(),
             stages: maps.map(|map| Stage::new(map, &cloths)).collect(),
             here: Cell::new(Place::Village),
             glow: Glow::new(),
@@ -380,18 +383,46 @@ impl Canvas {
 
     /// Amplia a imagem para a janela, com faixas escuras se sobrar espaço.
     pub fn show(&self) {
-        clear_background(BLACK);
         let (scale, x, y) = fit(
             screen_width() * screen_dpi_scale(),
             screen_height() * screen_dpi_scale(),
         );
         let points = 1.0 / screen_dpi_scale();
+        let texture = match sharp(scale) {
+            Some(times) => self.enlarge(times),
+            None => self.target.texture.clone(),
+        };
+        clear_background(BLACK);
         let params = DrawTextureParams {
             dest_size: Some(vec2(VIEW_W, VIEW_H) * DENSITY * scale * points),
             flip_y: true,
             ..Default::default()
         };
-        draw_texture_ex(&self.target.texture, x * points, y * points, WHITE, params);
+        draw_texture_ex(&texture, x * points, y * points, WHITE, params);
+    }
+
+    /// A imagem ampliada com os pixels nítidos, para a janela só suavizar as beiras deles.
+    fn enlarge(&self, times: f32) -> Texture2D {
+        let size = vec2(VIEW_W, VIEW_H) * DENSITY * times;
+        let mut large = self.large.borrow_mut();
+        if large.as_ref().is_none_or(|(old, _)| *old != times) {
+            let target = render_target(size.x as u32, size.y as u32);
+            target.texture.set_filter(FilterMode::Linear);
+            *large = Some((times, target));
+        }
+        let (_, target) = large.as_ref().expect("acabou de ser criada");
+        set_camera(&Camera2D {
+            render_target: Some(target.clone()),
+            ..Camera2D::from_display_rect(Rect::new(0.0, 0.0, size.x, size.y))
+        });
+        let params = DrawTextureParams {
+            dest_size: Some(size),
+            flip_y: true,
+            ..Default::default()
+        };
+        draw_texture_ex(&self.target.texture, 0.0, 0.0, WHITE, params);
+        set_default_camera();
+        target.texture.clone()
     }
 
     /// Converte uma posição do mouse na janela para coordenadas virtuais (320x180).

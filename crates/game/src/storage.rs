@@ -121,9 +121,15 @@ pub struct Settings {
     /// De 0 a 10.
     pub volume: u8,
     pub shake: bool,
+    #[serde(default = "yes")]
+    pub fullscreen: bool,
     /// O último save aberto, que "Continuar" abre.
     #[serde(default)]
     pub slot: usize,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -131,6 +137,7 @@ impl Default for Settings {
         Settings {
             volume: 7,
             shake: true,
+            fullscreen: true,
             slot: 0,
         }
     }
@@ -296,12 +303,14 @@ mod tests {
         let quiet = Settings {
             volume: 0,
             shake: false,
+            fullscreen: false,
             slot: 2,
         };
         quiet.store(&dir.0).unwrap();
         assert_eq!(Settings::load(&dir.0), quiet);
         fs::write(dir.0.join(SETTINGS), "(volume: 200, shake: true)").unwrap();
         assert_eq!(Settings::load(&dir.0).volume, 10);
+        assert!(Settings::load(&dir.0).fullscreen, "ajustes antigos abrem em tela cheia");
         fs::write(dir.0.join(SETTINGS), "???").unwrap();
         assert_eq!(Settings::load(&dir.0), Settings::default());
     }
