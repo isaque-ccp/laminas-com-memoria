@@ -263,13 +263,11 @@ pub(crate) fn land(
     events: &mut Vec<Event>,
 ) -> Option<i32> {
     let distance = (touch.at - player.pos).length();
-    let dir = blow.dir;
     let mut blow = blow.clone();
     let hit = Landing {
         enemy,
         def,
         distance,
-        dir,
     };
     player.rule_aim(&mut blow, hit);
     blow.aim_deeds_a(enemy);
@@ -283,7 +281,6 @@ pub(crate) fn land(
             enemy,
             def,
             distance,
-            dir,
         };
         player.rule_landed(&blow, hit, amount);
     }

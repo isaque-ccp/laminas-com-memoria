@@ -49,6 +49,17 @@ Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra
 | Jardim Carmesim | Sanguessuga Inchada, Acólito Exilado e Podadora Rubra |
 | Pântano | Víbora Anciã, Sapo Soberano e Escamado Renegado |
 
+**Hordas:** há quatro bandos em cada mundo, fora da trilha. Cada um tem de 8 a 15 inimigos menores, que caem em um ou dois golpes. Quando um vê você, todos vêm; até quatro atacam por vez. Depois de limpo, o bando volta em um minuto e meio, longe da sua tela, sem precisar descansar.
+
+Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça rara ou melhor; metade dos líderes também deixa a essência do mundo. Os pequenos deixam menos peças, e o bando inteiro vale uns três inimigos comuns em experiência e frascos.
+
+| Mundo | Quem anda nos bandos | Essência do líder |
+|---|---|---|
+| Floresta | Slimes, lobos e esqueletos | Andarilho |
+| Ruínas | Esqueletos, lobos e guardas da Forja | Forja |
+| Jardim Carmesim | Sanguessugas e acólitos | Sangue |
+| Pântano | Sapos, víboras e guardas de escamas | Veneno |
+
 ## Controles
 
 | Ação | Teclado | Controle |
@@ -149,7 +160,7 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 | Mergulho | O chão racha onde ela vai sair | Saia do círculo |
 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
-- **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira, e descansar traz os inimigos de volta.
+- **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira; descansar traz os inimigos comuns de volta, e os bandos voltam sozinhos depois de um minuto e meio.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
 - No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. **Tab** percorre as cinco abas: **Inventário → Equipamento → Skills → Árvore → Status**.
 
@@ -477,4 +488,4 @@ cargo run -p arte
 cargo run --release -- --captura capturas --roteiro roteiros/telas.txt
 ```
 
-`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, `roteiros/classes.txt`, pelas quatro classes novas, `roteiros/recursos.txt`, pela mana, pelos frascos e pelo escudo, `roteiros/status.txt` e `roteiros/orbes.txt`, pela aba Status e pela criação com orbes, e `roteiros/arvore.txt`, pela árvore de passivas e pelas ascendências.
+`roteiros/mundos.txt` passa pelos cinco mundos, pelos portais e pelos covis, `roteiros/classes.txt`, pelas quatro classes novas, `roteiros/recursos.txt`, pela mana, pelos frascos e pelo escudo, `roteiros/status.txt` e `roteiros/orbes.txt`, pela aba Status e pela criação com orbes, `roteiros/arvore.txt`, pela árvore de passivas e pelas ascendências, e `roteiros/hordas.txt`, por um bando com líder em cada mundo.

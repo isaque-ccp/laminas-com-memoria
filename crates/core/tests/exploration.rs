@@ -13,7 +13,7 @@ fn common_enemies(w: &World) -> usize {
     use EnemyKind::*;
     w.enemies
         .iter()
-        .filter(|e| matches!(e.kind, Slime | Wolf | Skeleton))
+        .filter(|e| e.horde.is_none() && matches!(e.kind, Slime | Wolf | Skeleton))
         .count()
 }
 
@@ -282,4 +282,21 @@ fn a_shrine_gives_one_point_and_only_once() {
     assert!(use_marker(&mut back, Marker::Shrine(1)).contains(&Event::Prayed(false)));
     assert!(back.grow_towards(&[laminas_core::gear::AffixKind::Life]));
     assert!(from_text(&to_text(&back), data(), all_lands()).is_ok());
+}
+
+#[test]
+fn a_trial_cannot_spawn_a_skeleton_inside_a_tree_between_its_corners() {
+    let mut w = game(ClassId::Ronin, 3);
+    use_marker(&mut w, Marker::Chest(0));
+    w.trial.as_mut().unwrap().wave = 2;
+    w.enemies.clear();
+    w.player.pos = vec2(279., 632.);
+    for _ in 0..90 {
+        w.step(&NONE);
+        if !w.enemies.is_empty() { break; }
+    }
+    assert_eq!(w.enemies.len(), 4);
+    for e in &w.enemies {
+        assert!(!w.map.solid_at(e.pos), "{:?} {:?}", e.kind, e.pos);
+    }
 }

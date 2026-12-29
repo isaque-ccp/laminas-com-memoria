@@ -68,8 +68,8 @@ fn everything_that_matters_survives_closing_the_game() {
     let fire = after.map.find(Marker::Campfire(1))[0];
     assert_eq!(b.pos, fire + vec2(0.0, 16.0));
     assert_eq!(
-        before.enemies.len(),
-        after.enemies.len(),
+        before.enemies.iter().filter(|e| e.horde.is_none()).count(),
+        after.enemies.iter().filter(|e| e.horde.is_none()).count(),
         "vencidos não voltam"
     );
 }

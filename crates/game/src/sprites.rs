@@ -106,7 +106,6 @@ pub enum Sheet {
     /// Os orbes da Forja, na ordem de `OrbKind::ALL`.
     Orbs,
     /// Projéteis e efeitos das armas e skills novas.
-    #[allow(dead_code)]
     Shots,
 }
 

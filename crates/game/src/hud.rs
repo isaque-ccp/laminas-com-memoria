@@ -195,7 +195,6 @@ pub fn skill_icon(sprites: &Sprites, id: SkillId, at: (f32, f32), scale: f32, ti
 }
 
 /// O ícone de um modificador. Na folha, eles vêm depois das skills.
-#[allow(dead_code)]
 pub fn mod_icon(sprites: &Sprites, id: ModId, at: (f32, f32), scale: f32, tint: Color) {
     build_icon(sprites, art::mod_frame(id), at, scale, tint);
 }
@@ -664,12 +663,12 @@ pub fn sword_icon(sprites: &Sprites, id: u32, x: f32, y: f32, scale: f32) {
     sprites.draw(Sheet::Swords, id, (x - 20.0, y - 8.0), look);
 }
 
-/// O nome e as barras de um guarda de castelo ou campeão de covil que já viu o jogador.
+/// O nome e as barras de um guarda de castelo, campeão ou líder que já viu o jogador.
 fn vassal(session: &Session, font: &Font) {
     let world = &session.world;
     let awake = |e: &&Enemy| {
         let still = matches!(e.state, EnemyState::Idle | EnemyState::Return { .. });
-        (e.kind.vassal().is_some() || e.den.is_some()) && !still
+        (e.kind.vassal().is_some() || e.crowned()) && !still
     };
     // O mais próximo, e só enquanto a luta está por perto.
     let far = |e: &Enemy| (e.pos - world.player.pos).length();
