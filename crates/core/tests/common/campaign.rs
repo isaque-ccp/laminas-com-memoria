@@ -367,9 +367,16 @@ fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
 /// O destino neste mapa: o próprio lugar ou a porta que leva para mais perto dele.
 fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
     if place == w.place {
+        // Presa num canto, a chefe ataca de longe e não vem: quem luta vai até ela.
+        if w.arena_locked
+            && let Some(boss) = w.boss.as_ref().filter(|b| b.kind != EnemyKind::Murasaki)
+            && let Some(foe) = w.enemies.iter().find(|e| e.kind == boss.kind)
+        {
+            return Some(foe.pos);
+        }
         // O vassalo pode ter saído do ponto antes de o jogador chegar.
         if let Marker::Spawn(kind) = marker
-            && let Some(foe) = w.enemies.iter().find(|e| e.kind == kind)
+            && let Some(foe) = w.enemies.iter().find(|e| e.kind == kind && e.den.is_none() && e.horde.is_none())
         {
             return Some(foe.pos);
         }
@@ -534,7 +541,12 @@ pub fn play(
             (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
         }
         // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
-        if step >= shuns_until || w.trial.is_some() {
+        // Nem o vassalo que o caminho pede: o robô iria até ele e ficaria parado ao lado.
+        let sought = w.enemies.iter().any(|e| {
+            Some(e.id) == shunned && e.den.is_none() && e.horde.is_none()
+                && goal(&w, lost) == Some((w.place, Marker::Spawn(e.kind)))
+        });
+        if step >= shuns_until || w.trial.is_some() || sought {
             shunned = None;
         }
         let weak = w.player.hp < w.player.max_hp * 0.4;

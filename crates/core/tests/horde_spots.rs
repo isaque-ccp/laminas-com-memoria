@@ -3,9 +3,12 @@
 mod common;
 
 use common::*;
+use laminas_core::data::{ClassId, SwordId};
+use laminas_core::horde::band;
 use laminas_core::lands::Place;
 use laminas_core::map::{Marker, TILE, Tile, tile_of};
-use laminas_core::math::vec2;
+use laminas_core::math::{Vec2, vec2};
+use laminas_core::world::World;
 
 #[test]
 fn every_world_has_four_roomy_and_quiet_spots() {
@@ -67,6 +70,46 @@ fn every_world_has_four_roomy_and_quiet_spots() {
             assert_ne!(map.tile(sx, sy), Tile::Shallow, "{place:?} horda {n}: bloco central raso");
             assert!(roomy >= 50, "{place:?} horda {n}: só {roomy} blocos livres e alcançáveis");
             assert!(dry > total / 2, "{place:?} horda {n}: só {dry}/{total} blocos fora da água rasa");
+        }
+    }
+}
+
+#[test]
+fn a_whole_band_is_born_on_its_side_of_the_walls_and_out_of_sight_of_the_trail() {
+    let lands = all_lands();
+    for place in Place::WORLDS {
+        let map = lands.map(place).unwrap();
+        // Onde passa quem não procurou o bando: a trilha e a pedra da provação.
+        let mut quiet = map.find(Marker::Stone);
+        for y in 0..(map.center().y * 2.0 / TILE) as i32 {
+            for x in 0..(map.center().x * 2.0 / TILE) as i32 {
+                if map.tile(x, y) == Tile::Path {
+                    quiet.push(vec2(x as f32 + 0.5, y as f32 + 0.5) * TILE);
+                }
+            }
+        }
+        // Raspar a quina de uma árvore não conta: uma parede tem um bloco inteiro de grossura.
+        let walled = |a: Vec2, b: Vec2| {
+            let solid = (0..=200).filter(|&i| map.solid_at(a + (b - a) * (i as f32 / 200.0))).count();
+            solid as f32 / 200.0 * (b - a).length() >= TILE
+        };
+        let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
+        assert!(w.choose_starter(SwordId::VentoRaso));
+        w.travel(place, &mut vec![]);
+        for n in 0..Marker::HORDES as u8 {
+            let spot = map.first(Marker::Horde(n)).unwrap();
+            let count: usize = band(place, n).iter().map(|b| b.1).sum();
+            for _ in 0..40 {
+                w.call_horde(n, Some(true));
+                let members = w.enemies.iter().filter(|e| e.horde.is_some_and(|m| m.spot == n));
+                assert_eq!(members.clone().count(), count + 1, "{place:?} horda {n}");
+                for foe in members {
+                    assert!(!walled(spot, foe.pos), "{place:?} horda {n}: atrás de uma parede em {:?}", foe.pos);
+                    let sight = w.data.foe(foe).sight;
+                    let seen = quiet.iter().find(|&&at| (at - foe.pos).length() <= sight && map.clear(foe.pos, at));
+                    assert!(seen.is_none(), "{place:?} horda {n}: em {:?} vê {seen:?}", foe.pos);
+                }
+            }
         }
     }
 }

@@ -6,7 +6,7 @@ use crate::enemy::{EnemyState, LOSES_SIGHT, Member};
 use crate::gear::Family;
 use crate::lands::Place;
 use crate::loot::{CharmKind, Prize, Rarity};
-use crate::map::{Marker, TILE};
+use crate::map::{Marker, TILE, Tile, tile_of};
 use crate::math::{Vec2, ticks, vec2};
 use crate::orb::OrbKind;
 use crate::wardrobe::draw_wear;
@@ -62,6 +62,7 @@ impl World {
             .flat_map(|&(kind, count)| std::iter::repeat_n((kind, false), count));
         let members = leader.then_some((first, true)).into_iter().chain(small);
         let ground = self.map.flood(at);
+        let trail = self.trail_near(at);
         for i in (1..spots.len()).rev() {
             spots.swap(i, self.horde_luck.below(i + 1));
         }
@@ -71,6 +72,9 @@ impl World {
             let (hp, posture) = (def.hp, def.posture);
             let fits = |&p: &Vec2| {
                 self.fits_on(&ground, p, def.size, true)
+                    // Nem atrás de uma parede, nem onde já veria quem só passa pela trilha.
+                    && self.map.passable(at, p)
+                    && !trail.iter().any(|&t| (t - p).length() <= def.sight && self.map.clear(p, t))
                     && taken.iter().all(|&(other, size)| (p - other).length() >= def.size + size)
             };
             let Some(i) = spots.iter().position(fits) else { continue };
@@ -82,6 +86,18 @@ impl World {
             enemy.hp = hp;
             enemy.posture = posture;
         }
+    }
+
+    /// Os blocos da trilha, e a pedra da provação, que alguém de um bando em `at` poderia ver.
+    fn trail_near(&self, at: Vec2) -> Vec<Vec2> {
+        const REACH: i32 = 16;
+        let (cx, cy) = tile_of(at);
+        let blocks = (cy - REACH..=cy + REACH).flat_map(|y| (cx - REACH..=cx + REACH).map(move |x| (x, y)));
+        blocks
+            .filter(|&(x, y)| self.map.tile(x, y) == Tile::Path)
+            .map(|(x, y)| vec2(x as f32 + 0.5, y as f32 + 0.5) * TILE)
+            .chain(self.map.first(Marker::Stone))
+            .collect()
     }
 
     /// Que bandos têm alguém de olho no jogador.
