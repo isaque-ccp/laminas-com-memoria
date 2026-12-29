@@ -1,7 +1,7 @@
 use crate::ailment::{Pulse, lasting, rest_pulse};
 use crate::blood::Burst;
 use crate::combat::{PostureHit, Push};
-use crate::data::{EnemyDef, EnemyKind, SwordId, TrickDef};
+use crate::data::{CHAMPION_SIZE, EnemyDef, EnemyKind, SMALL_SIZE, SwordId, TrickDef};
 use crate::map::Map;
 use crate::modifier::ModId;
 use crate::math::{TICK_RATE, Vec2, ticks, vec2};
@@ -159,6 +159,8 @@ pub struct Enemy {
     pub(crate) brood: bool,
     /// O covil de que é campeão.
     pub den: Option<u8>,
+    /// O bando de que faz parte.
+    pub horde: Option<Member>,
     /// Os anéis do corpo que segue a cabeça, do pescoço à ponta do rabo. Só Murasaki tem.
     pub coils: Vec<Vec2>,
     /// O anel que brilha no cerco, e os golpes que ele já levou.
@@ -181,6 +183,14 @@ pub struct Enemy {
     pub(crate) marks: crate::modifier::Marks,
     /// Os ataques que já sortearam as chances de efeito nele.
     pub(crate) rolled: Vec<u64>,
+}
+
+/// O lugar de um inimigo em um bando.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Member {
+    /// O ponto do mapa de onde o bando vem.
+    pub spot: u8,
+    pub leader: bool,
 }
 
 /// Um círculo que um golpe marca no chão.
@@ -220,9 +230,33 @@ impl Enemy {
         self.den = Some(den);
     }
 
-    /// Chefes, guardas, guardiões e campeões: nada os arrasta nem prende.
+    /// Chefes, guardas, guardiões, campeões e líderes: nada os arrasta nem prende.
     pub fn elite(&self) -> bool {
-        self.kind.elite() || self.den.is_some()
+        self.kind.elite() || self.crowned()
+    }
+
+    /// Um dos fracos de um bando.
+    pub fn small(&self) -> bool {
+        self.horde.is_some_and(|member| !member.leader)
+    }
+
+    /// O maior de um bando.
+    pub fn leads(&self) -> bool {
+        self.horde.is_some_and(|member| member.leader)
+    }
+
+    /// Campeão de um covil ou líder de um bando.
+    pub fn crowned(&self) -> bool {
+        self.den.is_some() || self.leads()
+    }
+
+    /// Quanto o corpo e o desenho dele são maiores que os de um comum.
+    pub fn scale(&self) -> f32 {
+        match (self.crowned(), self.small()) {
+            (true, _) => CHAMPION_SIZE,
+            (_, true) => SMALL_SIZE,
+            _ => 1.0,
+        }
     }
 
     pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2) -> Self {
@@ -258,6 +292,7 @@ impl Enemy {
             poisoned: false,
             brood: false,
             den: None,
+            horde: None,
             coils: coiled(pos, def.coils),
             weak: None,
             loosened: 0,

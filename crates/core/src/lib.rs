@@ -24,6 +24,7 @@ pub mod finish;
 pub mod flask;
 pub mod gear;
 pub mod ground;
+pub mod horde;
 pub mod input;
 pub mod lands;
 pub mod loadout;

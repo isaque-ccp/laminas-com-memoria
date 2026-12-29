@@ -93,6 +93,8 @@ pub enum Marker {
     Spawn(EnemyKind),
     /// Onde nasce o campeão de um covil. Ele guarda o baú mais próximo.
     Champion(EnemyKind),
+    /// O centro de um bando que volta sozinho.
+    Horde(u8),
 }
 
 impl Marker {
@@ -108,6 +110,7 @@ impl Marker {
                 | Marker::Exit(_)
                 | Marker::Spawn(_)
                 | Marker::Champion(_)
+                | Marker::Horde(_)
         )
     }
 
@@ -116,6 +119,8 @@ impl Marker {
     pub const SHRINES: usize = 3;
     /// Quantos covis cada mundo pode ter.
     pub const DENS: usize = 3;
+    /// Quantos bandos cada mundo tem.
+    pub const HORDES: usize = 4;
 
     /// Os lugares sem os quais uma partida não pode ser completada.
     pub const REQUIRED: [(Place, Marker); 13] = [
@@ -242,6 +247,10 @@ fn cell(c: char) -> Option<Cell> {
         '>' => Cell::Marker(Spawn(EnemyKind::Toad)),
         'l' => Cell::Marker(Spawn(EnemyKind::Leech)),
         'c' => Cell::Marker(Spawn(EnemyKind::Acolyte)),
+        'á' => Cell::Marker(Horde(0)),
+        'é' => Cell::Marker(Horde(1)),
+        'í' => Cell::Marker(Horde(2)),
+        'ó' => Cell::Marker(Horde(3)),
         'ŝ' => Cell::Marker(Champion(EnemyKind::Slime)),
         'ŵ' => Cell::Marker(Champion(EnemyKind::Wolf)),
         'ê' => Cell::Marker(Champion(EnemyKind::Skeleton)),

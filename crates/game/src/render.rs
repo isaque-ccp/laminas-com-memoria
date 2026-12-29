@@ -608,6 +608,7 @@ impl Canvas {
                 | Marker::Clearing
                 | Marker::Exit(_)
                 | Marker::Champion(_)
+                | Marker::Horde(_)
                 | Marker::Spawn(_) => continue,
             };
             seen.push(at);

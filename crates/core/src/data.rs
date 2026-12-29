@@ -354,6 +354,9 @@ pub struct EnemyDef {
     /// O campeão deste tipo, se algum covil tem um.
     #[serde(default)]
     pub champion: Option<ChampionDef>,
+    /// A vida e o dano da versão pequena, que anda em bandos.
+    #[serde(default)]
+    pub small: Option<(f32, f32)>,
 }
 
 /// O que muda em um inimigo quando ele é o campeão de um covil. O resto é igual ao dos outros.
@@ -369,6 +372,14 @@ pub struct ChampionDef {
 /// Quanto o campeão é maior que os outros, e quanta postura a mais ele tem.
 pub const CHAMPION_SIZE: f32 = 1.35;
 const CHAMPION_POSTURE: f32 = 2.0;
+/// O tamanho dos fracos de um bando, e a parte da postura e da experiência que eles têm.
+pub const SMALL_SIZE: f32 = 0.8;
+const SMALL_POSTURE: f32 = 0.5;
+const SMALL_XP: f32 = 0.25;
+/// O líder de um bando é o campeão com esta parte da vida e do dano, e ensina como tantos comuns.
+const LEADER_HP: f32 = 0.6;
+const LEADER_DAMAGE: f32 = 0.8;
+const LEADER_XP: u32 = 2;
 
 impl EnemyDef {
     /// Este inimigo como campeão.
@@ -382,6 +393,32 @@ impl EnemyDef {
             def.level = champion.level;
             def.posture *= CHAMPION_POSTURE;
             def.size *= CHAMPION_SIZE;
+        }
+        def
+    }
+
+    /// Este inimigo como líder de um bando.
+    fn leading(&self) -> Self {
+        let mut def = self.crowned();
+        def.hp = (def.hp * LEADER_HP).round();
+        def.damage = (def.damage * LEADER_DAMAGE).round();
+        def.xp = self.xp * LEADER_XP;
+        def
+    }
+
+    /// Este inimigo como um dos fracos de um bando: sem defesa, sem especial e com um golpe só.
+    fn shrunk(&self) -> Self {
+        let mut def = self.clone();
+        if let Some((hp, damage)) = self.small {
+            def.hp = hp;
+            def.damage = damage;
+            def.xp = (self.xp as f32 * SMALL_XP).round() as u32;
+            def.posture *= SMALL_POSTURE;
+            def.size *= SMALL_SIZE;
+            def.strikes = 1;
+            def.blocks_light = false;
+            def.circles = false;
+            def.trick = None;
         }
         def
     }
@@ -521,6 +558,8 @@ pub struct GameData {
     classes: Vec<ClassDef>,
     enemies: Vec<EnemyDef>,
     champions: Vec<EnemyDef>,
+    smalls: Vec<EnemyDef>,
+    leaders: Vec<EnemyDef>,
     pub boss: BossDef,
     pub akane: AkaneDef,
     pub murasaki: MurasakiDef,
@@ -585,6 +624,8 @@ impl GameData {
         let ascents = crate::ascent::parse(include_str!("../../../data/ascents.ron"))?;
         Ok(GameData {
             champions: enemies.iter().map(EnemyDef::crowned).collect(),
+            smalls: enemies.iter().map(EnemyDef::shrunk).collect(),
+            leaders: enemies.iter().map(EnemyDef::leading).collect(),
             enemies,
             swords: read_table("swords.ron", swords, &SwordId::ALL, |s: &SwordDef| s.id)?,
             classes: read_table("classes.ron", classes, &ClassId::ALL, |c: &ClassDef| c.id)?,
@@ -631,11 +672,21 @@ impl GameData {
         &self.champions[kind as usize]
     }
 
-    /// Os números deste inimigo, que são outros se ele for um campeão.
+    pub fn small(&self, kind: EnemyKind) -> &EnemyDef {
+        &self.smalls[kind as usize]
+    }
+
+    pub fn leader(&self, kind: EnemyKind) -> &EnemyDef {
+        &self.leaders[kind as usize]
+    }
+
+    /// Os números deste inimigo, que são outros se ele for um campeão ou andar em um bando.
     pub fn foe(&self, enemy: &Enemy) -> &EnemyDef {
-        match enemy.den {
-            Some(_) => self.champion(enemy.kind),
-            None => self.enemy(enemy.kind),
+        match (enemy.den, enemy.horde) {
+            (Some(_), _) => self.champion(enemy.kind),
+            (None, Some(member)) if member.leader => self.leader(enemy.kind),
+            (None, Some(_)) => self.small(enemy.kind),
+            (None, None) => self.enemy(enemy.kind),
         }
     }
 }

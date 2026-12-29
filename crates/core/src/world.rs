@@ -730,7 +730,11 @@ impl World {
                     Marker::Exit(_) => self.map.veiled(*at),
                     // Depois da primeira vitória, dá para chamar o chefe de novo.
                     Marker::Arena | Marker::Clearing | Marker::Throne => self.rematch_ready(),
-                    Marker::Start | Marker::Lotus | Marker::Spawn(_) | Marker::Champion(_) => false,
+                    Marker::Start
+                    | Marker::Lotus
+                    | Marker::Spawn(_)
+                    | Marker::Champion(_)
+                    | Marker::Horde(_) => false,
                 };
                 usable && (*at - from).length() <= INTERACT_REACH
             })

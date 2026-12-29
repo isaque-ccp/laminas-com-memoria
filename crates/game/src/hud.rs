@@ -94,7 +94,11 @@ fn prompt(marker: Marker) -> &'static str {
         Marker::Clearing => "E  Chamar Akane de novo",
         Marker::Throne => "E  Chamar Murasaki de novo",
         Marker::Arena => "E  Chamar Bragar de novo",
-        Marker::Lotus | Marker::Start | Marker::Spawn(_) | Marker::Champion(_) => "",
+        Marker::Lotus
+        | Marker::Start
+        | Marker::Spawn(_)
+        | Marker::Champion(_)
+        | Marker::Horde(_) => "",
     }
 }
 
