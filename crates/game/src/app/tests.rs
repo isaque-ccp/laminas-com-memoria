@@ -213,7 +213,7 @@ fn recycling_waits_for_confirmation_and_saves_only_the_chosen_transaction() {
     start(&mut app);
     let world = &mut app.session.as_mut().unwrap().world;
     let id = world.player.sword().unwrap();
-    for _ in 0..2 {
+    for _ in 0..3 {
         world.collect_blade(
             Blade {
                 id,
@@ -232,7 +232,7 @@ fn recycling_waits_for_confirmation_and_saves_only_the_chosen_transaction() {
         app.act(a);
     }
     assert_eq!(app.screen, Screen::Workshop);
-    // A favorita é a peça na mão; as sobras são as duas raras e um amuleto.
+    // A favorita é a peça na mão; as sobras são duas das três raras e um amuleto.
     app.act(Erase);
     let player = &app.session.as_ref().unwrap().world.player;
     assert!(player.gear_of(player.sword().unwrap()).unwrap().favorite);
@@ -264,7 +264,8 @@ fn recycling_waits_for_confirmation_and_saves_only_the_chosen_transaction() {
         1
     );
     assert_eq!(p.workshop.fortune, 25);
-    assert_eq!(p.copies(id, Rarity::Rare), 0);
+    // A mais forte fica, mesmo com outra na mão.
+    assert_eq!(p.copies(id, Rarity::Rare), 1);
     assert_eq!(p.sword(), Some(id));
 }
 

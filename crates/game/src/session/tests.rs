@@ -178,14 +178,19 @@ fn toasts_and_cards_say_where_a_traveler_weapon_was_born() {
     use laminas_core::lands::Realm;
     let (mut s, texts) = session();
     let item = Item::Weapon(SwordId::FimDeTarde);
-    let mut gear = s.world.roll_gear(item, Rarity::Epic);
-    gear.origin = Some(Realm::Venom);
+    let gear = s.world.roll_at(item, Rarity::Epic, Some(Realm::Venom), 24);
     s.world.let_fall(Prize::Gear(gear), s.world.player.pos + vec2(0.0, 60.0));
     s.tick(&mut Latch::default(), &texts);
-    assert_eq!(s.reveals.last().unwrap().origin, Some(Realm::Venom));
-    let mut gear = s.world.roll_gear(item, Rarity::Rare);
-    gear.origin = Some(Realm::Forge);
-    s.world.collect_gear(gear, &mut Vec::new());
+    let dropped = s.reveals.last().unwrap();
+    assert_eq!((dropped.origin, dropped.level, dropped.collected), (Some(Realm::Venom), 24, false));
+    let gear = s.world.roll_at(item, Rarity::Rare, Some(Realm::Forge), 14);
+    let mut events = Vec::new();
+    s.world.collect_gear(gear, &mut events);
+    for event in events {
+        s.react(event, &texts);
+    }
+    let picked = s.reveals.last().unwrap();
+    assert_eq!((picked.origin, picked.level, picked.collected), (Some(Realm::Forge), 14, true));
     s.react(Event::SwordFound(SwordId::FimDeTarde), &texts);
     let toast = &s.toasts.last().unwrap().0;
     assert_eq!(toast, "Você encontrou Fim de Tarde da Forja");

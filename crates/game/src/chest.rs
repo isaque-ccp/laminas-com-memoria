@@ -529,10 +529,10 @@ mod tests {
         assert!(font.width(HINT) < VIEW_W as u32 - 4);
         let mut w = world();
         let data = w.data.clone();
-        // A pior ficha: duas celestiais sem nenhum status em comum além do possível.
+        // A pior ficha: duas celestiais de níveis diferentes sem status em comum além do possível.
         for _ in 0..300 {
-            let gear = w.roll_gear(Item::Weapon(SwordId::Aticador), Rarity::Celestial);
-            let old = w.roll_gear(Item::Weapon(SwordId::FioDaForja), Rarity::Celestial);
+            let gear = w.roll_at(Item::Weapon(SwordId::Aticador), Rarity::Celestial, None, 28);
+            let old = w.roll_at(Item::Weapon(SwordId::FioDaForja), Rarity::Celestial, None, 12);
             let card = Card {
                 gear: &gear,
                 against: Some(&old),
@@ -547,6 +547,8 @@ mod tests {
             // Com a ficha em mais de uma página, o que se confere vale para todas juntas.
             let (pages, height) = spoils::every_page(&card, &data, &font, SHEET);
             let rows = pages.concat();
+            assert!(rows.iter().any(|row| row.text.contains("Nv 28")), "{rows:?}");
+            assert!(rows.iter().any(|row| row.tone == spoils::Tone::Rival && row.text.contains("Nv 12")), "{rows:?}");
             for tone in [spoils::Tone::Rival, spoils::Tone::Detail] {
                 assert!(rows.iter().any(|row| row.tone == tone), "falta {tone:?}");
             }

@@ -1,7 +1,5 @@
 //! O menu de equipamento: oito espaços em volta do personagem, a ficha do que está neles, a lista
 //! do que cabe em cada um e a soma do que se veste.
-use std::cmp::Reverse;
-
 use laminas_core::data::SwordId;
 use laminas_core::gear::{AffixKind, Family, Gear, GearId, Slot};
 use laminas_core::lands::Realm;
@@ -128,22 +126,21 @@ fn fits(gear: &Gear, spot: Spot) -> bool {
     }
 }
 
-/// O que cabe no lugar, do melhor grau ao pior; no mesmo grau, a peça em uso primeiro. Nos
-/// amuletos, os tipos que faltam vêm no fim.
+/// O que cabe no lugar: armas pela força e as outras do melhor grau e nível ao pior; entre iguais,
+/// a peça em uso primeiro. Nos amuletos, os tipos que faltam vêm no fim.
 pub fn entries(p: &Player, spot: Spot) -> Vec<Entry> {
     let used = worn(p, spot).map(|g| g.id);
     let mut mine: Vec<&Gear> = p.gear().iter().filter(|g| fits(g, spot)).collect();
-    mine.sort_by_key(|g| {
-        (
-            Reverse(g.rarity),
-            Some(g.id) != used,
-            g.sword().map(|s| s as usize),
-            g.id,
-        )
+    mine.sort_by(|a, b| {
+        let rank = match spot {
+            Spot::Hand(_) => b.strength().total_cmp(&a.strength()),
+            Spot::Wear(_) => b.rarity.cmp(&a.rarity).then(b.level.cmp(&a.level)),
+        };
+        rank.then((Some(a.id) != used).cmp(&(Some(b.id) != used)))
+            .then(a.sword().map(|s| s as usize).cmp(&b.sword().map(|s| s as usize)))
+            .then(a.id.cmp(&b.id))
     });
-    let mut mine: Vec<GearId> = mine.into_iter().map(|g| g.id).collect();
-    crate::forge::strongest_first(p, &mut mine);
-    let mut all: Vec<Entry> = mine.into_iter().map(Entry::Piece).collect();
+    let mut all: Vec<Entry> = mine.into_iter().map(|g| Entry::Piece(g.id)).collect();
     if spot == Spot::Wear(Slot::Amulet) {
         let missing = CharmKind::ALL
             .into_iter()
@@ -316,7 +313,7 @@ fn spot_name(spot: Spot) -> &'static str {
 
 /// Para que o lugar serve e de onde vêm as peças dele.
 fn about(spot: Spot) -> (&'static str, &'static str) {
-    const ARMOR: &str = "Cai de inimigos, guardas, covis e baús de chefes. Cada reino tem a sua; na Floresta, a do Andarilho.";
+    const ARMOR: &str = "Cai em qualquer lugar, de inimigos, guardas, covis e baús de chefes, no nível de quem a deixou.";
     match spot {
         Spot::Hand(_) => (
             "A espada que você empunha nesta mão. Q troca de mão na luta.",

@@ -276,6 +276,17 @@ fn filters_cover_weapons_armor_rings_amulets_and_recyclables_and_wear_uses_vesti
     bag.press(&mut world, Confirm);
     assert!(bag.press(&mut world, Confirm));
     assert!(world.player.wears(glove.id));
+
+    // Mesmo grau: a peça de maior nível vem antes, mesmo quando a menor está vestida.
+    let mut low_boot = world.roll_at(Item::Wear(Slot::Boot, Family::Forge), Rarity::Rare, None, 10);
+    low_boot.ethereal = false;
+    let mut high_boot = world.roll_at(Item::Wear(Slot::Boot, Family::Wanderer), Rarity::Rare, None, 26);
+    high_boot.ethereal = false;
+    let (low_id, high_id) = (low_boot.id, high_boot.id);
+    world.collect_gear(low_boot, &mut Vec::new());
+    world.collect_gear(high_boot, &mut Vec::new());
+    let armor = List::new(&world.player, 2);
+    assert!(armor.position(high_id).unwrap() < armor.position(low_id).unwrap());
 }
 
 #[test]
@@ -299,17 +310,30 @@ fn every_label_fits() {
     let (own,theirs)=crate::spoils::tests::widest(&data,laminas_core::gear::Spot::Weapon);
     let name_of=|id:SwordId|font.width(&data.sword(id).name);
     let longest=SwordId::ALL.into_iter().max_by_key(|&id|name_of(id)).unwrap();
-    for &effect in Effect::of(Item::Weapon(longest)) {
-        let mut gear=Gear::plain(1,Item::Weapon(longest),Rarity::Celestial);
-        gear.affixes=own.clone();
-        gear.effect=Some(effect);
-        let mut other=Gear::plain(2,Item::Weapon(longest),Rarity::Celestial);
-        other.affixes=theirs.clone();
-        let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,worn: Default::default(), new:false,footer:&footer,progress:None,page:0};
-        let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
-        let rows=pages.concat();
-        assert!(height<=SHEET.h,"{effect:?}: {height}");
-        for row in &rows {assert!(row_width(&font,row)<=max,"{}",row.text);}
+    for (sword, origin) in [(longest, None), (SwordId::FimDeTarde, Some(laminas_core::lands::Realm::Venom))] {
+        for rarity in Rarity::ALL {
+            let effects: Vec<Option<Effect>> = if rarity >= Rarity::Mythic {
+                Effect::of(Item::Weapon(sword)).iter().copied().map(Some).collect()
+            } else {
+                vec![None]
+            };
+            for effect in effects {
+                let mut gear=Gear::plain(1,Item::Weapon(sword),rarity);
+                gear.origin=origin;
+                gear.level=28;
+                gear.affixes=own.clone();
+                gear.effect=effect;
+                let mut other=Gear::plain(2,Item::Weapon(sword),rarity);
+                other.origin=origin;
+                other.level=12;
+                other.affixes=theirs.clone();
+                let card=Card{gear:&gear,against:Some(&other),set:None,trade:None,worn: Default::default(), new:false,footer:&footer,progress:None,page:0};
+                let (pages,height)=crate::spoils::every_page(&card,&data,&font,SHEET);
+                let rows=pages.concat();
+                assert!(height<=SHEET.h,"{rarity:?} {effect:?}: {height}");
+                for row in &rows {assert!(row_width(&font,row)<=max,"{}",row.text);}
+            }
+        }
     }
     // Todas as vinte peças de armadura e anel e os nove amuletos cabem na ficha da mochila.
     for (gear,against) in crate::spoils::tests::every_piece(&data) {

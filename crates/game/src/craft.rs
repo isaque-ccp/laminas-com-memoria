@@ -236,6 +236,17 @@ fn percent(chance: f32) -> String {
     }
 }
 
+/// O maior tier que a peça aceita agora, e o que o está segurando.
+pub fn tier_limit(gear: &Gear) -> String {
+    let top = gear.top_tier();
+    if laminas_core::gear::level_tier(gear.level) <= gear.rarity.top_tier() {
+        format!("Tier máximo {} (nível {})", roman(top), gear.level)
+    } else {
+        let grade = crate::hud::full_grade(gear.item, gear.rarity, gear.ethereal);
+        format!("Tier máximo {} ({grade})", roman(top))
+    }
+}
+
 /// O que se diz antes de gastar: as frases de cima e uma linha por resultado.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Odds {
@@ -253,7 +264,8 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
         return odds;
     }
     let name = |kind: AffixKind| data.loot.affixes[kind as usize].name.as_str();
-    let top = gear.rarity.top_tier();
+    let top = gear.top_tier();
+    let limit = tier_limit(gear);
     let free: Vec<Affix> = gear.affixes.iter().filter(|a| Some(a.kind) != gear.sealed).copied().collect();
     let has = |kind: AffixKind| gear.affixes.iter().any(|a| a.kind == kind);
     match orb {
@@ -262,7 +274,7 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
                 let choices: Vec<_> = world.orb_choices(orb, piece).into_iter().map(name).collect();
                 odds.head.push(format!("Garante {}.", choices.join(" ou ")));
             }
-            odds.head.push("Tier máximo e chance de ficar na peça:".into());
+            odds.head.push(format!("{limit}, chance de ficar na peça:"));
             odds.rows = world
                 .outcomes(orb, piece)
                 .into_iter()
@@ -271,7 +283,7 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
                 .collect();
         }
         OrbKind::Growth => {
-            odds.head.push("Tier máximo e chance de ganhar:".into());
+            odds.head.push(format!("{limit}, chance de ganhar:"));
             odds.rows = world
                 .outcomes(orb, piece)
                 .into_iter()
@@ -285,9 +297,9 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
             odds.rows = free.iter().map(|a| stat_row(data, a.kind, each.clone())).collect();
         }
         OrbKind::Temper => {
-            odds.head.push("Sobe um tier de um deles:".into());
+            odds.head.push(format!("Sobe um tier de um deles ({limit}):"));
             let up: Vec<&Affix> = free.iter().filter(|a| a.tier < top).collect();
-            let each = percent(1.0 / up.len() as f32);
+            let each = percent(1.0 / up.len().max(1) as f32);
             odds.rows = up
                 .iter()
                 .map(|a| stat_row(data, a.kind, format!("{} → {}  {each}", roman(a.tier), roman(a.tier + 1))))
@@ -354,12 +366,14 @@ pub fn odds(world: &World, orb: OrbKind, piece: GearId) -> Odds {
             odds.head.push("Um destes, com a mesma chance cada.".into());
             odds.head.push("Depois, a peça não muda mais.".into());
             let extra = !Effect::of(gear.item).is_empty();
+            let beyond = roman((laminas_core::gear::level_tier(gear.level) + 1).min(6));
+            let jump = format!("Um status vai ao tier {beyond}");
             odds.rows = vec![row("Nada muda", ""), row("Sorteia tudo de novo", "")];
             if extra {
-                odds.rows.push(row("Um status vai ao tier VI", ""));
+                odds.rows.push(row(jump, ""));
                 odds.rows.push(row("Ganha um efeito extra", ""));
             } else {
-                odds.rows.push(row("Um status vai ao tier VI", "em dobro"));
+                odds.rows.push(row(jump, "em dobro"));
             }
         }
     }
@@ -553,6 +567,8 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
 /// A ficha da peça; depois de um orbe, com o antes ao lado e o brilho.
 fn piece(app: &App, world: &World, gear: &Gear, font: &Font) {
     let player = &world.player;
+    let limit = tier_limit(gear);
+    let foot = [limit.as_str()];
     let card = Card {
         gear,
         against: None,
@@ -560,7 +576,7 @@ fn piece(app: &App, world: &World, gear: &Gear, font: &Font) {
         trade: Trade::of(player, &app.data.loot, gear, None),
         worn: player.bonus.sheet,
         new: false,
-        footer: &[],
+        footer: if gear.cursed { &[] } else { &foot },
         progress: None,
         page: app.page,
     };
@@ -803,9 +819,9 @@ mod tests {
         let mut world = world();
         let mut most = 0;
         for item in items() {
-            for rarity in [Rarity::Uncommon, Rarity::Rare, Rarity::Legendary, Rarity::Celestial] {
-                for turn in 0..3 {
-                    let mut gear = world.roll_gear(item, rarity);
+            for rarity in Rarity::ALL {
+                for (turn, level) in [(0, 12), (1, 28), (2, 7)] {
+                    let mut gear = world.roll_at(item, rarity, None, level);
                     gear.sealed = (turn == 1).then(|| gear.affixes.first().map(|a| a.kind)).flatten();
                     if turn == 2 {
                         gear.affixes.clear();
@@ -840,7 +856,7 @@ mod tests {
         let mut world = world();
         let item = Item::Wear(Slot::Glove, Family::Forge);
         let mut gear = world.roll_gear(item, Rarity::Legendary);
-        let top = gear.rarity.top_tier();
+        let top = gear.top_tier();
         gear.affixes = vec![
             Affix { kind: AffixKind::Edge, tier: 2, value: 40 },
             Affix { kind: AffixKind::Fire, tier: top, value: 200 },
@@ -938,6 +954,8 @@ mod tests {
         let data = world.data.clone();
         for (from, to) in [(&before, &new), (&new, &before)] {
             let rows = changed_lines(world, &data, from, to);
+            let limit = tier_limit(to);
+            let foot = [limit.as_str()];
             let card = Card {
                 gear: to,
                 against: None,
@@ -945,7 +963,7 @@ mod tests {
                 trade: None,
                 worn: Default::default(),
                 new: false,
-                footer: &[],
+                footer: if to.cursed { &[] } else { &foot },
                 progress: None,
                 page: 0,
             };
@@ -958,6 +976,66 @@ mod tests {
                 for text in [&row.text, &row.value, &spoils::mark(row)] {
                     check(&font, text, SHEET.w);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn level_caps_the_top_tier_and_is_told_on_the_craft_screen() {
+        use laminas_core::lands::Realm;
+        let font = crate::font::for_tests();
+        let mut world = world();
+        let item = Item::Weapon(SwordId::FimDeTarde);
+        let mut gear = world.roll_at(item, Rarity::Legendary, Some(Realm::Venom), 12);
+        gear.affixes = vec![
+            Affix { kind: AffixKind::Edge, tier: 2, value: 80 },
+            Affix { kind: AffixKind::Keen, tier: 3, value: 60 },
+        ];
+        assert_eq!(gear.top_tier(), 3);
+        assert_eq!(tier_limit(&gear), "Tier máximo III (nível 12)");
+        let id = keep(&mut world, gear);
+        for orb in [OrbKind::Chance, OrbKind::Growth, OrbKind::Temper] {
+            let head = odds(&world, orb, id).head.join(" ");
+            assert!(head.contains("Tier máximo III (nível 12)"), "{orb:?}: {head}");
+        }
+        // Têmpera respeita o teto do nível (III), mesmo em peça lendária.
+        let temper = odds(&world, OrbKind::Temper, id).rows;
+        assert_eq!(temper.len(), 1);
+        assert!(temper[0].value.starts_with("II → III"), "{temper:?}");
+        // A maldição vai um tier além do limite do nível (III → IV).
+        let curse = odds(&world, OrbKind::Curse, id).rows;
+        assert!(curse.iter().any(|r| r.name == "Um status vai ao tier IV"), "{curse:?}");
+
+        // Quando o grau segura antes do nível, o texto explica pelo grau.
+        let low_grade = world.roll_at(Item::Wear(Slot::Helm, Family::Wanderer), Rarity::Common, None, 12);
+        assert_eq!(tier_limit(&low_grade), "Tier máximo I (comum)");
+
+        // Ficha de Forja: Criar com rodapé do limite, nível de dois dígitos e nomes longos em todos os graus.
+        let data = world.data.clone();
+        for rarity in Rarity::ALL {
+            let mut blade = world.roll_at(item, rarity, Some(Realm::Venom), 28);
+            blade.affixes = spoils::tests::widest(&data, laminas_core::gear::Spot::Weapon).0;
+            blade.effect = (rarity >= Rarity::Mythic).then_some(Effect::LastThread);
+            let limit = tier_limit(&blade);
+            check(&font, &limit, SHEET.w - 8.0);
+            let foot = [limit.as_str()];
+            let card = Card {
+                gear: &blade,
+                against: None,
+                set: None,
+                trade: None,
+                worn: Default::default(),
+                new: false,
+                footer: &foot,
+                progress: None,
+                page: 0,
+            };
+            let (pages, height) = spoils::every_page(&card, &data, &font, SHEET);
+            assert!(height <= SHEET.h, "{rarity:?}: {height}");
+            let rows = pages.concat();
+            assert!(rows.iter().any(|r| r.text.contains("Nv 28")), "{rows:?}");
+            for row in &rows {
+                assert!(spoils::row_width(&font, row) as f32 <= SHEET.w - 8.0, "{row:?}");
             }
         }
     }
