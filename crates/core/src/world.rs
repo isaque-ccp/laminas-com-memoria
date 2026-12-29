@@ -1356,15 +1356,14 @@ impl World {
         let mut crushed = 0.0;
         let mut bites = false;
         let mut brood = Vec::new();
-        let young = self.enemies.iter().filter(|e| e.brood).count();
-        let busy = |e: &&Enemy| !e.frozen() && e.attacking();
-        let mut attackers = self.enemies.iter().filter(busy).count();
-        let mut pouncing = self
-            .enemies
-            .iter()
-            .filter(busy)
-            .filter(|e| self.data.foe(e).circles)
-            .count();
+        let (mut young, mut attackers, mut pouncing) = (0, 0, 0);
+        for enemy in &self.enemies {
+            young += usize::from(enemy.brood);
+            if !enemy.frozen() && enemy.attacking() {
+                attackers += 1;
+                pouncing += usize::from(self.data.foe(enemy).circles);
+            }
+        }
         for enemy in &mut self.enemies {
             if enemy.hp <= 0.0 || enemy.frozen() {
                 continue;
@@ -1563,7 +1562,7 @@ impl World {
     fn bleed(&mut self, events: &mut Vec<Event>) {
         let mut died = Vec::new();
         for enemy in &mut self.enemies {
-            if enemy.hp <= 0.0 {
+            if enemy.hp <= 0.0 || !enemy.has_effects() {
                 continue;
             }
             let fever = self.player.fever_on(enemy);

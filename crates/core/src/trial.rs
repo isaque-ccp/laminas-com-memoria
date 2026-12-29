@@ -62,8 +62,8 @@ impl World {
             let i = (at.y / TILE) as usize * self.map.w + (at.x / TILE) as usize;
             !self.map.solid_at(at) && ground.get(i) == Some(&true) && (!dry || !self.green_at(at))
         };
-        // Um líder pode cobrir um bloco inteiro entre os cantos.
-        let offsets: &[f32] = if dry { &[-body, 0.0, body] } else { &[-body, body] };
+        // O corpo pode cobrir um bloco inteiro entre os cantos.
+        let offsets = [-body, 0.0, body];
         offsets.iter().all(|&x| offsets.iter().all(|&y| open(p + vec2(x, y))))
     }
 

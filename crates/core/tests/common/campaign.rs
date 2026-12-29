@@ -76,6 +76,9 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
         .iter()
         .filter(|e| !matches!(e.state, EnemyState::Idle | EnemyState::Return { .. }))
         .filter(|e| Some(e.id) != shunned)
+        // Quem atira mantém distância. Os outros vêm até o alcance do leve.
+        .filter(|e| e.horde.is_none() || e.kind == EnemyKind::Acolyte
+            || e.attacking() || (e.pos - from).length() < 28.0)
         .filter(|e| (e.pos - from).length() < 90.0 && w.map.clear(from, e.pos))
         .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))
 }
@@ -364,6 +367,12 @@ fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
 /// O destino neste mapa: o próprio lugar ou a porta que leva para mais perto dele.
 fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
     if place == w.place {
+        // O vassalo pode ter saído do ponto antes de o jogador chegar.
+        if let Marker::Spawn(kind) = marker
+            && let Some(foe) = w.enemies.iter().find(|e| e.kind == kind)
+        {
+            return Some(foe.pos);
+        }
         return w.map.first(marker);
     }
     let next = match w.place {
@@ -481,7 +490,8 @@ pub fn play(
     let mut wave_idle = 0;
     // Quem está caçando, para não ir e voltar entre dois à mesma distância.
     let mut prey: Option<EntityId> = None;
-    for step in 0..130 * 60 * 60 {
+    let mut closest: (EntityId, f32) = (0, 0.0);
+    for step in 0..130u32 * 60 * 60 {
         // No meio do caminho, sai e volta pelo jogo salvo.
         if step == 8 * 60 * 60 {
             w = from_text(&to_text(&w), data(), all_lands()).unwrap();
@@ -506,6 +516,17 @@ pub fn play(
             wave_idle = 0;
         } else {
             wave_idle += 1;
+        }
+        // Quem ainda se aproxima da presa tem ao menos dez segundos: sem isso o robô desistia ao
+        // chegar, e ia e voltava entre duas presas distantes para sempre.
+        if let Some(foe) = w.enemies.iter().find(|e| Some(e.id) == prey) {
+            let gap = (foe.pos - w.player.pos).length();
+            if closest.0 != foe.id {
+                closest = (foe.id, gap);
+            } else if gap + 16.0 < closest.1 {
+                closest.1 = gap;
+                hit_at = hit_at.max((step + 600).saturating_sub(patience * 60));
+            }
         }
         if step - since > 600 || step - hit_at > patience * 60 {
             shunned = threat(&w, None).map(|e| e.id).or(prey);
@@ -585,7 +606,8 @@ pub fn play(
                     .enemies
                     .iter()
                     .filter(|e| !e.elite() || (e.kind == EnemyKind::Gardener && w.trial.is_some()));
-                let foes = foes.filter(|e| !away(e));
+                // Na campanha, só enfrenta bandos que já entraram na luta.
+                let foes = foes.filter(|e| e.horde.is_none() && !away(e));
                 let foes: Vec<_> = foes.filter(|e| Some(e.id) != shunned).collect();
                 let far = |e: &&&Enemy| (e.pos - from).length();
                 let same = foes.iter().find(|e| Some(e.id) == prey);

@@ -601,6 +601,11 @@ impl Enemy {
         }
     }
 
+    pub(crate) fn has_effects(&self) -> bool {
+        self.rooted > 0 || self.stitch_left > 0 || self.stitches > 0 || self.bleed.is_some()
+            || self.dose_left > 0 || self.doses > 0 || self.burning > 0 || self.marks.wounded()
+    }
+
     /// Passa o tempo do que as espadas deixaram nele. Devolve o pulso de sangue deste passo.
     pub(crate) fn wear(&mut self) -> Option<(i32, SwordId)> {
         self.rooted = self.rooted.saturating_sub(1);
@@ -843,7 +848,7 @@ impl Enemy {
     /// Empurrões e postura, que andam em qualquer estado.
     pub(crate) fn settle(&mut self, def: &EnemyDef, map: &Map) {
         let pushed = self.push.advance();
-        if self.rooted == 0 {
+        if self.rooted == 0 && (pushed != Vec2::ZERO || self.horde.is_none()) {
             self.shift(def, map, pushed);
         }
         self.recover_posture(def);
@@ -875,6 +880,12 @@ impl Enemy {
         self.settle(def, map);
         let to_target = target.map(|t| t - self.pos);
         let distance = to_target.map_or(f32::INFINITY, Vec2::length);
+        if self.state == EnemyState::Idle && !called && distance > def.sight
+            && self.kind != EnemyKind::Viper
+        {
+            self.guarding = false;
+            return false;
+        }
         let aim = to_target.map(Vec2::normalized).filter(|d| *d != Vec2::ZERO);
         if self.lurk(def, distance, map, may_attack) {
             return false;
