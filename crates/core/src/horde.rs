@@ -2,7 +2,7 @@
 
 use crate::data::EnemyKind::{self, *};
 use crate::blades::{pick_blade, rarity_of};
-use crate::enemy::Member;
+use crate::enemy::{EnemyState, LOSES_SIGHT, Member};
 use crate::gear::Family;
 use crate::lands::Place;
 use crate::loot::{CharmKind, Prize, Rarity};
@@ -84,18 +84,22 @@ impl World {
         }
     }
 
+    /// Que bandos têm alguém de olho no jogador.
     pub(crate) fn alerted_bands(&self) -> [bool; Marker::HORDES] {
         let mut alerted = [false; Marker::HORDES];
         if self.player.alive() {
             for enemy in &self.enemies {
                 let Some(member) = enemy.horde else { continue };
                 let seen = &mut alerted[member.spot as usize];
-                if !*seen && enemy.hp > 0.0 && !enemy.frozen()
-                    && (enemy.pos - self.player.pos).length() <= self.data.foe(enemy).sight
-                    && self.map.clear(enemy.pos, self.player.pos)
-                {
-                    *seen = true;
+                if *seen || enemy.hp <= 0.0 || enemy.frozen() {
+                    continue;
                 }
+                let sight = self.data.foe(enemy).sight;
+                let gap = (enemy.pos - self.player.pos).length();
+                let hunting = !matches!(enemy.state, EnemyState::Idle | EnemyState::Return { .. });
+                // Quem já persegue mantém o bando atrás dele, mesmo depois que o da frente cai.
+                *seen = hunting && gap <= sight * LOSES_SIGHT
+                    || gap <= sight && self.map.clear(enemy.pos, self.player.pos);
             }
         }
         alerted

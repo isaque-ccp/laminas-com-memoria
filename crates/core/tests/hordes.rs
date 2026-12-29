@@ -289,3 +289,40 @@ fn a_small_viper_gives_forty_percent_of_the_venom() {
     };
     assert!((bite(true) - 0.4 * bite(false)).abs() < 0.0001);
 }
+
+/// Um bando com um na frente, a 90 pixels do jogador, e os outros fora da vista dele.
+fn spread_band() -> World {
+    let mut w = room(Place::Forest, 0);
+    w.call_horde(0, Some(false));
+    w.player.pos = vec2(200., 300.);
+    for (i, e) in w.enemies.iter_mut().enumerate() {
+        let far = if i == 0 { 90. } else { 170. + i as f32 * 5. };
+        e.pos = w.player.pos + vec2(far, 0.);
+        e.home = e.pos;
+    }
+    w.step(&NONE);
+    w
+}
+
+#[test]
+fn the_band_keeps_coming_after_the_first_one_falls() {
+    let mut w = spread_band();
+    // Já perto o bastante para o bando continuar, mas ainda fora da vista de todos.
+    w.enemies[1].pos = w.player.pos + vec2(120., 0.);
+    w.enemies[0].hp = 0.;
+    advance(&mut w, 2);
+    assert_eq!(w.enemies.len(), 11);
+    assert!(w.enemies.iter().all(|e| e.state == EnemyState::Chase));
+}
+
+#[test]
+fn a_band_gives_up_when_the_player_runs_and_turns_back_when_called() {
+    let mut w = spread_band();
+    let near = w.player.pos;
+    w.player.pos = near - vec2(150., 0.);
+    w.step(&NONE);
+    assert!(w.enemies.iter().all(|e| matches!(e.state, EnemyState::Return { .. })));
+    w.player.pos = near;
+    advance(&mut w, 2);
+    assert!(w.enemies.iter().all(|e| e.state == EnemyState::Chase));
+}

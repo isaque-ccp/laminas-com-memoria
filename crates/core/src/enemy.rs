@@ -16,8 +16,11 @@ const STUN_S: f32 = 1.5;
 const HELD: u32 = 20;
 const POSTURE_WAIT_S: f32 = 3.0;
 /// Quem persegue desiste além destas medidas, em vezes a distância em que percebe o jogador.
-const LOSES_SIGHT: f32 = 1.5;
+pub(crate) const LOSES_SIGHT: f32 = 1.5;
 const LEASH: f32 = 3.5;
+/// Chamado de novo pelo bando, quem volta para casa só dá meia-volta a menos disto dela. Mais longe,
+/// ficaria indo e vindo no limite da perseguição.
+const TURN_BACK: f32 = 1.5;
 /// Se não chegar em casa nesse tempo, reaparece lá.
 const RETURN_S: f32 = 6.0;
 /// Distância em que os lobos rodeiam o jogador.
@@ -898,7 +901,9 @@ impl Enemy {
             }
             EnemyState::Return { left } => {
                 let home = self.home - self.pos;
-                if left == 0 || home.length() < 2.0 {
+                if called && home.length() <= def.sight * TURN_BACK {
+                    self.state = EnemyState::Chase;
+                } else if left == 0 || home.length() < 2.0 {
                     self.pos = self.home;
                     self.hp = def.hp;
                     self.posture = def.posture;
