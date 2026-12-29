@@ -9,7 +9,18 @@ RPG de ação em pixel art, em Rust com Macroquad. Este arquivo diz onde cada co
 - Nunca leia, mude ou apague `~/Library/Application Support/laminas-com-memoria/`: são os jogos salvos de verdade.
 - Teste primeiro. Um teste antigo só muda se o desenho mudar a regra dele; nunca afrouxe para passar.
 - Responda em português, direto: o que mudou, o que foi verificado e o que falta. Não repita o pedido, o plano nem o código já salvo.
-- Commits em português, sem coautoria nem assinatura do Claude. Push só quando o usuário pedir.
+- Commits e PRs em português, sem coautoria nem assinatura do Claude.
+
+## Ao terminar uma tarefa
+
+Toda tarefa pronta vai para o GitHub sem precisar pedir. O usuário só aceita.
+
+1. Trabalhe em uma branch própria, criada a partir de `origin/main` atualizada. Se a tarefa depende de um PR ainda não aceito, parta da branch dele e diga isso no PR.
+2. Com testes e clippy passando, faça o commit e `git push -u origin <branch>`.
+3. Abra o PR com `gh pr create --base main`: o que mudou para quem joga, o que foi testado e o que falta. Mande o link ao usuário.
+4. Quem aceita é o usuário: nunca faça o merge, nem push direto na `main`, nem push forçado.
+
+Um PR por tarefa pedida, não por pedaço dela. Um agente que recebeu só um pedaço não faz commit nem push: quem orquestra junta, testa tudo e abre o PR. O repositório é público: nunca suba senhas, chaves, saves nem dados pessoais.
 
 ## Onde fica
 
