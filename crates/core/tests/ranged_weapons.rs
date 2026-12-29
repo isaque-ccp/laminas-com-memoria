@@ -1009,6 +1009,7 @@ fn the_shots_of_a_realm_piece_leave_the_mark_of_the_realm() {
         let mut w = arena(SwordId::VentoRaso);
         let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
         (gear.affixes, gear.effect, gear.origin) = (Vec::new(), None, Some(Realm::Forge));
+        gear.level = Realm::Forge.level();
         let piece = gear.id;
         w.collect_gear(gear, &mut Vec::new());
         assert!(w.player.equip_gear(0, piece));

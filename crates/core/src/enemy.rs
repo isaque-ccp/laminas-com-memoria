@@ -116,6 +116,7 @@ pub enum EnemyState {
 pub struct Enemy {
     pub id: EntityId,
     pub kind: EnemyKind,
+    pub(crate) rematch: Option<u32>,
     pub pos: Vec2,
     pub hp: f32,
     pub posture: f32,
@@ -266,6 +267,7 @@ impl Enemy {
         Enemy {
             id,
             kind: def.kind,
+            rematch: None,
             pos,
             hp: def.hp,
             posture: def.posture,

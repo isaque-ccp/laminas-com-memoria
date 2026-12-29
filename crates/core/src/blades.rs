@@ -3,8 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use crate::data::{ClassId, EnemyKind, GameData, SwordId};
-use crate::gear::{AffixKind, Gear, GearId};
-use crate::lands::{Place, Realm};
+use crate::gear::{Family, AffixKind, Gear, GearId};
+use crate::lands::Realm;
 use crate::loot::{Rarity, Reward, promote, roll};
 use crate::math::Rng;
 use crate::player::Player;
@@ -49,14 +49,14 @@ impl Player {
         self.gear.iter().find(|g| g.id == id)
     }
 
-    /// A peça desta arma que vale: a em uso. Se ela sumiu, a de maior grau.
+    /// A peça desta arma que vale: a em uso. Se ela sumiu, a mais forte.
     pub fn gear_of(&self, sword: SwordId) -> Option<&Gear> {
         let used = self.in_use[sword as usize].and_then(|id| self.gear_by(id));
         used.filter(|g| g.sword() == Some(sword))
             .or_else(|| self.best_gear(sword))
     }
 
-    /// A mais forte, contando reino e grau; entre iguais, a mais antiga.
+    /// A mais forte, contando nível e grau; entre iguais, a mais antiga.
     pub(crate) fn best_gear(&self, sword: SwordId) -> Option<&Gear> {
         let mine = self.gear.iter().filter(|g| g.sword() == Some(sword));
         mine.min_by(|a, b| b.strength().total_cmp(&a.strength()))
@@ -102,7 +102,7 @@ impl Player {
         self.gear_of(id).map_or(1.0, Gear::strength)
     }
 
-    /// Quanto o reino da peça que vale multiplica o dano base da arma.
+    /// Quanto o nível da peça que vale multiplica o dano base da arma.
     pub(crate) fn birth_of(&self, id: SwordId) -> f32 {
         self.gear_of(id).map_or(1.0, Gear::birth)
     }
@@ -155,6 +155,20 @@ pub(crate) fn pick_blade(
     (!from.is_empty()).then(|| from[luck.below(from.len())])
 }
 
+/// Primeiro o tema, depois a arma. As cinco do viajante cabem em todos os temas.
+pub(crate) fn themed_blade(
+    data: &GameData, player: &Player, chests: [bool; 2], rng: &mut Rng,
+) -> (SwordId, Option<Realm>) {
+    let realm = Family::draw(rng).realm();
+    let pool: Vec<_> = SwordId::ALL.into_iter().filter(|id| {
+        id.traveler() || (!id.exclusive() && id.realm() == realm
+            && (realm.is_some() || player.owned.contains(id)
+                || (chests == [true; 2] && SwordId::STARTERS.contains(id))))
+    }).collect();
+    let id = pick_blade(data, player.class, &pool, rng).expect("há armas do viajante");
+    (id, realm.filter(|_| id.traveler()))
+}
+
 /// A raridade sorteada com estas chances.
 pub(crate) fn rarity_of(rare: f32, legendary: f32, luck: &mut Rng) -> Rarity {
     let at = roll(luck);
@@ -177,9 +191,13 @@ impl World {
 
     /// O mesmo, nascida em um reino: os status puxam para ele.
     pub fn roll_born(&mut self, item: Item, rarity: Rarity, origin: Option<Realm>) -> Gear {
+        self.roll_at(item, rarity, origin, origin.or(item.realm()).map_or(1, Realm::level))
+    }
+
+    pub fn roll_at(&mut self, item: Item, rarity: Rarity, origin: Option<Realm>, level: u32) -> Gear {
         let id = self.player.fresh_id();
         let dice = &mut self.player.dice;
-        Gear::roll_born(id, item, rarity, origin, &self.data.loot, dice)
+        Gear::roll_born(id, item, rarity, origin, level, &self.data.loot, dice)
     }
 
     /// Guarda uma peça que o jogador pegou.
@@ -219,59 +237,26 @@ impl World {
         self.collect_gear(gear, events);
     }
 
-    /// A peça de uma arma que caiu aqui. As do viajante nascem com o reino do lugar.
-    pub(crate) fn roll_fallen(&mut self, id: SwordId, rarity: Rarity) -> Gear {
-        let origin = self.place.realm().filter(|_| id.traveler());
-        self.roll_born(Item::Weapon(id), rarity, origin)
-    }
-
-    /// As armas que podem cair aqui: as antigas pela regra delas e as do viajante, em todo lugar.
-    pub(crate) fn droppable(&self) -> Vec<SwordId> {
-        let mut pool: Vec<SwordId> = match self.place.realm() {
-            Some(realm) => SwordId::of(realm).filter(|id| !id.exclusive()).collect(),
-            // Fora dos reinos, só cópias das que o jogador já conquistou: as das missões não caem de
-            // graça.
-            None => {
-                let mine = self.player.owned.iter().copied();
-                mine.filter(|id| id.realm().is_none() && !id.traveler())
-                    .collect()
-            }
-        };
-        // Quem começa com outra classe não recebe todas as três do ferreiro: depois dos dois baús,
-        // as que faltaram aparecem na Floresta.
-        if self.place == Place::Forest && self.flags.chests == [true; 2] {
-            let given = self.player.class.starters();
-            for id in SwordId::STARTERS {
-                if !given.contains(&id) && !pool.contains(&id) {
-                    pool.push(id);
-                }
-            }
-        }
-        pool.extend(SwordId::ALL.into_iter().filter(|id| id.traveler()));
-        pool
-    }
-
     /// A arma que um inimigo deixa.
-    pub(crate) fn draw_blade(&mut self, kind: EnemyKind, share: f32) -> Option<Blade> {
+    pub(crate) fn draw_blade(&mut self, kind: EnemyKind, share: f32) -> Option<(Blade, Option<Realm>)> {
         let def = self.data.loot.drop(kind);
         let (chance, rare, legendary) = def.blade;
         if roll(&mut self.luck) >= chance * share * (1.0 + self.player.stat(AffixKind::Luck)) {
             return None;
         }
-        let pool = self.droppable();
-        let id = pick_blade(&self.data, self.player.class, &pool, &mut self.luck)?;
+        let (id, origin) = themed_blade(&self.data, &self.player, self.flags.chests, &mut self.luck);
         let rarity = rarity_of(rare, legendary, &mut self.luck);
         let rarity = if kind.vassal().is_some() {
             rarity.max(Rarity::Rare)
         } else {
             rarity
         };
-        Some(Blade { id, rarity })
+        Some((Blade { id, rarity }, origin))
     }
 
-    /// Conta a vitória e entrega uma arma do reino do chefe. A exclusiva dele vem por sorte, ou com
+    /// Conta a vitória e entrega uma arma. A exclusiva dele vem por sorte, ou com
     /// certeza depois de muitas vitórias sem ela.
-    pub(crate) fn boss_spoils(&mut self, kind: EnemyKind, fortune: u32) -> Option<Reward> {
+    pub(crate) fn boss_spoils(&mut self, kind: EnemyKind, fortune: u32, level: u32) -> Option<Reward> {
         let n = boss_index(kind)?;
         let loot = &self.data.loot;
         let (_, rare, legendary) = loot.drop(kind).blade;
@@ -279,15 +264,15 @@ impl World {
         tally.wins += 1;
         tally.dry += 1;
         let lucky = roll(&mut self.luck) < loot.exclusive || tally.dry >= loot.patience;
-        let mut ids: Vec<SwordId> = SwordId::of(Realm::ALL[n]).collect();
-        ids.retain(|id| id.exclusive() == lucky);
-        if lucky {
+        let (id, origin) = if lucky {
             tally.dry = 0;
-        }
-        let id = ids[self.luck.below(ids.len())];
+            (exclusive_of(kind)?, None)
+        } else {
+            themed_blade(&self.data, &self.player, self.flags.chests, &mut self.luck)
+        };
         let rarity = rarity_of(rare, legendary, &mut self.luck).max(Rarity::Rare);
         let grade = promote(rarity, fortune, &mut self.luck);
-        Some(self.grant(Item::Weapon(id), grade, grade != rarity))
+        Some(self.grant_at(Item::Weapon(id), grade, grade != rarity, origin, level))
     }
 }
 

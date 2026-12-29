@@ -26,6 +26,7 @@ pub fn piece(w: &mut World, sword: SwordId, origin: Option<Realm>, rarity: Rarit
     let mut gear = w.roll_gear(Item::Weapon(sword), rarity);
     gear.affixes.clear();
     gear.origin = origin;
+    gear.level = origin.map_or_else(|| reference_level(sword), Realm::level);
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, id));

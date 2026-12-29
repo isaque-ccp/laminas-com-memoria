@@ -253,6 +253,7 @@ fn the_pool_weighs_three_for_the_realm_of_the_piece() {
         check(&gear, id.realm());
         if id.traveler() {
             gear.origin = Some(Realm::Blood);
+            gear.level = gear.realm().map_or(1, |r| r.level());
             check(&gear, Some(Realm::Blood));
         }
     }
@@ -335,7 +336,7 @@ fn upgrading_opens_a_space_without_filling_it() {
     let loot = data().loot;
     for seed in 0..300 {
         let mut rng = Rng::new(seed);
-        let item = Item::Weapon(SwordId::VentoRaso);
+        let item = Item::Weapon(SwordId::Mandibula);
         let mut gear = Gear::roll(1, item, Rarity::Common, &loot, &mut rng);
         for rarity in Rarity::ALL.into_iter().skip(1) {
             let before = gear.clone();
@@ -358,13 +359,13 @@ fn upgrading_opens_a_space_without_filling_it() {
 }
 
 #[test]
-fn a_celestial_is_born_with_a_five() {
+fn a_celestial_is_born_at_its_limit() {
     let loot = data().loot;
     let mut rng = Rng::new(3);
     for (_, item) in every_item() {
         for id in 0..2_000 {
             let gear = Gear::roll(id, item, Rarity::Celestial, &loot, &mut rng);
-            assert!(gear.affixes.iter().any(|a| a.tier == 5), "{gear:?}");
+            assert!(gear.affixes.iter().any(|a| a.tier == gear.top_tier()), "{gear:?}");
         }
     }
 }

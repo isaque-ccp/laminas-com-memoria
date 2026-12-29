@@ -155,7 +155,7 @@ fn essence_fits(g: &Gear, family: Family, k: AffixKind, loot: &LootDef) -> Resul
     }
     if open.next().is_none()
         && first.kind == k
-        && first.tier == g.rarity.top_tier()
+        && first.tier == g.top_tier()
         && !can_vary(g, first, loot)
         && first.value == g.range(k, first.tier, loot).0
     {
@@ -178,7 +178,7 @@ fn fits(
         Measure if !free(g).any(|a| can_vary(g, a, loot)) => Err(Refusal::NothingChanges),
         Void if empty => Err(Refusal::NothingToTake),
         Ether if !g.may_be_ethereal() => Err(Refusal::NotArmor),
-        Temper if !free(g).any(|a| a.tier < g.rarity.top_tier()) => Err(Refusal::TopTier),
+        Temper if !free(g).any(|a| a.tier < g.top_tier()) => Err(Refusal::TopTier),
         Seal => match choice {
             _ if g.affixes.is_empty() => Err(Refusal::NothingToTake),
             None if empty => Err(Refusal::NothingChanges),
@@ -314,18 +314,22 @@ fn pick(g: &Gear, rng: &mut Rng, eligible: impl Fn(&Affix) -> bool) -> Option<us
     choices.nth(rng.below(count)).map(|(i, _)| i)
 }
 
+fn curse_tier(g: &Gear, tier: u8) -> u8 {
+    (crate::gear::level_tier(g.level).max(tier) + 1).min(6)
+}
+
 fn reroll(g: &mut Gear, guaranteed: Option<AffixKind>, loot: &LootDef, rng: &mut Rng) {
     let n = g.affixes.len();
     g.affixes.retain(|a| Some(a.kind) == g.sealed);
     if let Some(k) = guaranteed {
-        g.affixes.push(g.draw(k, g.rarity.top_tier(), loot, rng));
+        g.affixes.push(g.draw(k, g.top_tier(), loot, rng));
     }
     g.fill(n, loot, rng);
     if g.rarity == Rarity::Celestial
-        && g.affixes.iter().all(|a| a.tier < 5)
+        && g.affixes.iter().all(|a| a.tier < g.top_tier())
         && let Some(i) = pick(g, rng, |_| true)
     {
-        g.affixes[i] = g.draw(g.affixes[i].kind, 5, loot, rng);
+        g.affixes[i] = g.draw(g.affixes[i].kind, g.top_tier(), loot, rng);
     }
 }
 
@@ -351,7 +355,7 @@ fn change(g: &mut Gear, orb: OrbKind, choice: Option<AffixKind>, loot: &LootDef,
         }
         Ether => g.ethereal = !g.ethereal,
         Temper => {
-            let i = pick(g, rng, |a| a.tier < g.rarity.top_tier()).unwrap();
+            let i = pick(g, rng, |a| a.tier < g.top_tier()).unwrap();
             let a = g.affixes[i];
             g.affixes[i] = g.draw(a.kind, a.tier + 1, loot, rng);
         }
@@ -368,7 +372,7 @@ fn change(g: &mut Gear, orb: OrbKind, choice: Option<AffixKind>, loot: &LootDef,
                 3 if !Effect::of(g.item).is_empty() => g.extra = Some(other_effect(g, rng)),
                 _ => {
                     if let Some(i) = pick(g, rng, |_| true) {
-                        g.affixes[i] = g.draw(g.affixes[i].kind, 6, loot, rng);
+                        g.affixes[i] = g.draw(g.affixes[i].kind, curse_tier(g, g.affixes[i].tier), loot, rng);
                     }
                 }
             }
@@ -450,7 +454,7 @@ impl Chances {
         for group in groups {
             let each = group.expected / group.kinds.len() as f64;
             for kind in group.kinds {
-                self.add(kind, g.rarity.top_tier(), each);
+                self.add(kind, g.top_tier(), each);
             }
         }
     }
@@ -461,7 +465,7 @@ impl Chances {
         if let Some(k) = guaranteed {
             kept.affixes.push(Affix {
                 kind: k,
-                tier: g.rarity.top_tier(),
+                tier: g.top_tier(),
                 value: 0,
             });
         }
@@ -527,8 +531,8 @@ impl World {
                 for a in &g.affixes {
                     let open = Some(a.kind) != g.sealed;
                     let tier = match orb {
-                        Curse if open => 6,
-                        Temper if open => (a.tier + 1).min(g.rarity.top_tier()),
+                        Curse if open => curse_tier(g, a.tier),
+                        Temper if open && a.tier < g.top_tier() => a.tier + 1,
                         _ => a.tier,
                     };
                     let chance = match orb {

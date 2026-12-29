@@ -20,7 +20,7 @@ use crate::loadout::Loadout;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-pub const SAVE_VERSION: u32 = 8;
+pub const SAVE_VERSION: u32 = 9;
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -219,10 +219,17 @@ fn open(
     strict: bool,
 ) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
-    if version != SAVE_VERSION {
+    if version != 8 && version != SAVE_VERSION {
         return Err(SaveError::Version(version));
     }
-    let file: SaveFile = read(text)?;
+    let mut file: SaveFile = read(text)?;
+    if version == 8 {
+        let ground = file.ground.iter_mut().map(|drop| &mut drop.prize);
+        for gear in file.gear.iter_mut().chain(ground) {
+            gear.level = gear.realm().map_or(1, Realm::level);
+            gear.ancient = matches!(gear.sword(), Some(SwordId::LuaPartida | SwordId::EspinhoDaRainha));
+        }
+    }
     let lands = lands.into();
     check(&file, &lands)
         .and_then(|()| check_growth(&file, &data.tree, strict))
@@ -384,6 +391,9 @@ fn check_gear(file: &SaveFile, loot: &LootDef) -> Result<(), &'static str> {
 /// O que vale para qualquer peça, na mochila ou no chão.
 fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
     let rule = |ok: bool, why: &'static str| if ok { Ok(()) } else { Err(why) };
+    rule((1..=MAX_LEVEL).contains(&gear.level), "nível da peça inválido")?;
+    rule(!gear.ancient || matches!(gear.sword(), Some(SwordId::LuaPartida | SwordId::EspinhoDaRainha)),
+        "só armas de missão conservam a força antiga")?;
     let spaces = gear.rarity.spaces();
     rule(gear.affixes.len() <= spaces, "status demais para o grau")?;
     for side in [Side::Force, Side::Way] {
@@ -418,7 +428,7 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
         let again = gear.affixes[..i].iter().any(|a| a.kind == affix.kind);
         rule(!again, "status repetido")?;
         // O tier VI só existe em peça amaldiçoada.
-        let cursed = gear.cursed && affix.tier == 6;
+        let cursed = gear.cursed && (1..=6).contains(&affix.tier);
         rule(
             cursed || (1..=gear.rarity.top_tier()).contains(&affix.tier),
             "tier acima do grau",

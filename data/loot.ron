@@ -2,16 +2,16 @@
 // `powers`: a força do amuleto em cada grau, do comum ao celestial.
 // `charm`: chance de deixar um amuleto. Dentro dela, `rare` e `legendary` incluem também épicos e míticos/celestiais, respectivamente.
 // `wear`: chance de armadura ou anel, com as mesmas faixas de raridade do amuleto.
-// `likes`: metade dos amuletos deste inimigo é deste tipo. A outra metade é do reino onde ele caiu.
-// `blade`: chance de deixar uma arma do reino e, dentro dela, a de ser rara e a de ser lendária. Fora
-// dos reinos, só caem cópias das espadas que o jogador já tem. Um chefe sempre deixa uma, no mínimo rara.
+// `likes`: metade dos amuletos deste inimigo é deste tipo. A outra metade pode ser qualquer um dos nove.
+// `blade`: chance de deixar uma arma de qualquer tema e, dentro dela, a de ser rara e a de ser lendária.
+// Armas de missão só caem depois da conquista. Um chefe sempre deixa uma, no mínimo rara.
 // `exclusive`: chance de a arma do chefe ser a exclusiva dele. Na vitória de número `patience` sem ela,
 // ela vem com certeza.
 // `orb`: chance de deixar uma gota de vida, que cura `orb_heal` da vida máxima.
 // `affixes`: os 30 status, primeiro os de Força e depois os de Jeito. `tiers` é a faixa de armadura, anel
 // e amuleto, do tier I ao V, em porcentagem (mana e fôlego em pontos). A arma vale o dobro. `spots` diz
 // em que peças o status nasce; o escudo máximo, só nas etéreas.
-// `odds`: por grau, do comum ao celestial, a chance em % de cada tier. Cada linha soma 100.
+// `odds`: por grau, do comum ao celestial, a chance em % de cada tier. Cada linha soma 100. O nível da peça limita o resultado.
 // `effects`: os efeitos das míticas e celestiais.
 (
     orb_heal: 0.10,

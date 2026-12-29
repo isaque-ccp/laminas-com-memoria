@@ -3,7 +3,6 @@ mod common;
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::EnemyState;
-use laminas_core::gear::Family;
 use laminas_core::horde::{HORDE_S, SPREAD, band};
 use laminas_core::lands::Place;
 use laminas_core::loot::{Prize, Rarity};
@@ -217,23 +216,26 @@ fn a_leader_always_leaves_an_orb_and_a_rare_piece() {
     for place in Place::WORLDS {
         let mut w = room(place, 0);
         let mut essences = 0;
+        let mut themes = [0; 4];
         for _ in 0..300 {
             // Aqui não passam os 90 segundos em que secariam as poças do sapo líder.
             w.venom.puddles.clear();
             w.call_horde(0, Some(true));
             w.enemies.retain(|e| e.leads());
             assert_eq!(w.enemies.len(), 1);
+            let level = w.data.foe(&w.enemies[0]).level;
             kill(&mut w);
             assert!(w.drops.iter().any(|d| matches!(d.prize, Prize::Orb)));
-            assert!(w.drops.iter().any(|d| matches!(d.prize, Prize::Gear(ref g) if g.rarity >= Rarity::Rare)));
+            assert!(w.drops.iter().any(|d| matches!(d.prize, Prize::Gear(ref g) if g.rarity >= Rarity::Rare && g.level == level)));
             assert!(w.drops.iter().any(|d| matches!(d.prize, Prize::Craft(OrbKind::Chance | OrbKind::Growth | OrbKind::Measure))));
             for d in w.drops.drain(..) {
                 if let Prize::Craft(OrbKind::Essence(f)) = d.prize {
-                    assert_eq!(f, Family::of(place.realm()));
+                    themes[f as usize] += 1;
                     essences += 1;
                 }
             }
         }
+        assert!(themes.iter().all(|&n| n > 0));
         assert!((120..=180).contains(&essences), "{essences}");
     }
 }

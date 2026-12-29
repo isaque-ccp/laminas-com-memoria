@@ -23,7 +23,7 @@ const TABLE: &str = include_str!("attack_table.txt");
 
 /// Põe na mão uma peça desta arma sem status nenhum.
 fn arm(w: &mut World, slot: usize, sword: SwordId) {
-    let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
+    let mut gear = w.roll_at(Item::Weapon(sword), Rarity::Common, None, reference_level(sword));
     gear.affixes.clear();
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());

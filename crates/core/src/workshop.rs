@@ -95,7 +95,7 @@ impl Player {
                 .gear
                 .iter()
                 .filter(|g| g.item == item)
-                .min_by_key(|g| std::cmp::Reverse(g.rarity)),
+                .min_by_key(|g| std::cmp::Reverse((g.rarity, g.level))),
         }
         .map(|g| g.id)
     }
@@ -135,7 +135,7 @@ impl Player {
                     .any(|other| other.id != piece && other.item == g.item))
     }
 
-    /// De cada arma ou amuleto fica ao menos uma peça. Entre as desprotegidas, fica a melhor.
+    /// De cada arma ou amuleto fica a melhor peça, além das protegidas.
     pub fn leftovers(&self) -> Vec<Piece> {
         let hands = self.hands();
         let mut keep = HashMap::new();
@@ -155,10 +155,7 @@ impl Player {
             let used = gear
                 .sword()
                 .is_some_and(|s| self.in_use[s as usize] == Some(gear.id));
-            // Nas armas do viajante, a mais forte fica mesmo que outra cópia esteja protegida.
-            let travels = gear.sword().is_some_and(SwordId::traveler);
-            let kept_first = if travels { gear.strength() } else { 0.0 };
-            let rank = (kept_first, protected, gear.strength(), used);
+            let rank = (gear.strength(), gear.level, protected, used);
             let best = keep.entry(gear.item).or_insert((rank, gear.id));
             if rank > best.0 {
                 *best = (rank, gear.id);
@@ -178,7 +175,7 @@ impl Player {
         self.recycle_pieces(&self.leftovers()).unwrap_or_default()
     }
 
-    /// Quem perdeu a peça em uso passa à de maior grau.
+    /// Quem perdeu a peça em uso passa à mais forte.
     fn discard(&mut self, pieces: &[Piece]) {
         let gone: HashSet<Piece> = pieces.iter().copied().collect();
         let before = self.held_gear();
@@ -267,25 +264,25 @@ impl World {
 
     /// Uma cópia comum de uma arma que o jogador já tem, do reino da peça em uso.
     pub fn craft_copy(&mut self, id: SwordId) -> bool {
-        let origin = self.player.gear_of(id).and_then(|g| g.origin);
-        self.copy_of(id, origin)
+        let Some(gear) = self.player.gear_of(id) else { return false };
+        self.copy_of(id, gear.origin, gear.level)
     }
 
     /// O mesmo, do reino da peça escolhida.
     pub fn craft_copy_of(&mut self, piece: GearId) -> bool {
         let chosen = self.player.gear_by(piece);
-        let Some((id, origin)) = chosen.and_then(|g| Some((g.sword()?, g.origin))) else {
+        let Some((id, origin, level)) = chosen.and_then(|g| Some((g.sword()?, g.origin, g.level))) else {
             return false;
         };
-        self.copy_of(id, origin)
+        self.copy_of(id, origin, level)
     }
 
-    fn copy_of(&mut self, id: SwordId, origin: Option<Realm>) -> bool {
+    fn copy_of(&mut self, id: SwordId, origin: Option<Realm>, level: u32) -> bool {
         if !self.player.owned.contains(&id) || self.player.workshop.fragments < Player::COPY_COST {
             return false;
         }
         self.player.workshop.fragments -= Player::COPY_COST;
-        let gear = self.roll_born(Item::Weapon(id), Rarity::Common, origin);
+        let gear = self.roll_at(Item::Weapon(id), Rarity::Common, origin, level);
         self.player.receive_gear(gear, true);
         true
     }

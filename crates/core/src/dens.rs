@@ -1,7 +1,7 @@
 //! Os covis: em cada mundo, três esconderijos com um campeão que guarda um baú. Descansar traz os
 //! dois de volta.
 
-use crate::blades::{pick_blade, rarity_of};
+use crate::blades::{themed_blade, rarity_of};
 use crate::data::EnemyKind;
 use crate::enemy::Enemy;
 use crate::gear::Family;
@@ -55,6 +55,7 @@ impl World {
     pub(crate) fn unlock_den(&mut self, champion: &Enemy, events: &mut Vec<Event>) {
         let Some(n) = champion.den else { return };
         self.dens[usize::from(n)] = Den::Open;
+        self.den_levels[usize::from(n)] = self.data.foe(champion).level;
         self.let_fall(Prize::Orb, champion.pos + vec2(0.0, 5.0));
         events.push(Event::DenOpened);
     }
@@ -72,44 +73,39 @@ impl World {
                     _ => {}
                 }
                 if let Some(at) = self.map.first(Marker::Den(n)) {
-                    self.den_prizes(at, events);
+                    self.den_prizes(at, self.den_levels[usize::from(n)], events);
                 }
                 events.push(Event::DenLooted);
             }
         }
     }
 
-    /// Uma arma, um amuleto e uma peça do reino deste mundo. A arma é uma das que podem cair aqui.
-    fn den_prizes(&mut self, at: Vec2, events: &mut Vec<Event>) {
+    /// Uma arma, um amuleto e uma peça de vestir, todos do nível do campeão.
+    fn den_prizes(&mut self, at: Vec2, level: u32, events: &mut Vec<Event>) {
         let fortune = self.fortune();
-        let realm = self.place.realm();
-        let weapons = self.droppable();
-        let charms: Vec<CharmKind> = match realm {
-            Some(realm) => CharmKind::of(realm).collect(),
-            None => CharmKind::ALL.to_vec(),
-        };
-        if let Some(id) = pick_blade(&self.data, self.player.class, &weapons, &mut self.luck) {
+        {
+            let (id, origin) = themed_blade(&self.data, &self.player, self.flags.chests, &mut self.luck);
             let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
             let rarity = self.lucky_grade(rarity, fortune, events);
-            let gear = self.roll_fallen(id, rarity);
+            let gear = self.roll_at(Item::Weapon(id), rarity, origin, level);
             self.let_fall(Prize::Gear(gear), at + vec2(-9.0, 15.0));
         }
-        let kind = charms[self.luck.below(charms.len())];
+        let kind = CharmKind::draw(&mut self.luck);
         let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
         let rarity = self.lucky_grade(rarity, fortune, events);
-        let gear = self.roll_gear(Item::Amulet(kind), rarity);
+        let gear = self.roll_at(Item::Amulet(kind), rarity, None, level);
         self.let_fall(Prize::Gear(gear), at + vec2(9.0, 15.0));
 
-        let item = draw_wear(realm, &mut self.luck);
+        let item = draw_wear(&mut self.luck);
         let rarity = rarity_of(RARE, LEGENDARY, &mut self.luck);
         let rarity = self.lucky_grade(rarity, fortune, events);
-        let gear = self.roll_gear(item, rarity);
+        let gear = self.roll_at(item, rarity, None, level);
         self.let_fall(Prize::Gear(gear), at + vec2(0.0, 22.0));
         for x in [-12.0, 12.0] {
             let orb = OrbKind::simple(&mut self.orb_luck);
             self.let_fall(Prize::Craft(orb), at + vec2(x, 5.0));
         }
-        let essence = OrbKind::Essence(Family::of(realm));
+        let essence = OrbKind::Essence(Family::draw(&mut self.orb_luck));
         self.let_fall(Prize::Craft(essence), at + vec2(0.0, 10.0));
     }
 }

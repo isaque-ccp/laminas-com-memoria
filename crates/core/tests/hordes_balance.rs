@@ -39,7 +39,6 @@ fn ready(place: Place, n: u8, seed: u64) -> World {
     }
     let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
     gear.affixes.clear();
-    gear.origin = place.realm();
     let id = gear.id;
     w.collect_gear(gear, &mut vec![]);
     assert!(w.player.equip_gear(0, id));

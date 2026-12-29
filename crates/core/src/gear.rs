@@ -44,6 +44,10 @@ pub enum Family {
 impl Family {
     pub const ALL: [Self; 4] = [Self::Wanderer, Self::Forge, Self::Blood, Self::Venom];
 
+    pub(crate) fn draw(rng: &mut Rng) -> Self {
+        Self::ALL[rng.below(Self::ALL.len())]
+    }
+
     pub fn realm(self) -> Option<Realm> {
         match self {
             Self::Wanderer => None,
@@ -281,22 +285,47 @@ pub const CURSE_REACH: f32 = 1.3;
 /// Quanto os status de uma arma valem a mais que os das outras peças.
 pub const WEAPON_WORTH: f32 = 2.0;
 
-/// Os multiplicadores de `origins.ron`, na ordem de `Realm::ALL`.
-static ORIGINS: LazyLock<[f32; 3]> = LazyLock::new(|| {
-    let text = include_str!("../../../data/origins.ron");
-    let (forge, blood, venom) = ron::from_str(text).expect("origins.ron faz parte do programa");
-    [forge, blood, venom]
+pub fn level_tier(level: u32) -> u8 {
+    match level {
+        ..=4 => 1,
+        5..=9 => 2,
+        10..=17 => 3,
+        18..=25 => 4,
+        _ => 5,
+    }
+}
+
+static ORIGINS: LazyLock<Vec<(u32, f32, f32)>> = LazyLock::new(|| {
+    ron::from_str(include_str!("../../../data/origins.ron")).expect("curvas das armas")
 });
+
+fn curve(level: u32, themed: bool) -> f32 {
+    let value = |(_, theme, smith)| if themed { theme } else { smith };
+    let mut prev = ORIGINS[0];
+    for &next in &ORIGINS[1..] {
+        if level < next.0 {
+            let t = level.saturating_sub(prev.0) as f32 / (next.0 - prev.0) as f32;
+            return value(prev) + t * (value(next) - value(prev));
+        }
+        prev = next;
+    }
+    value(prev)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Gear {
     pub id: GearId,
+    #[serde(default)]
+    pub level: u32,
+    /// Arma de missão da versão 8, que conserva a força original.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ancient: bool,
     pub item: Item,
     pub rarity: Rarity,
     pub affixes: Vec<Affix>,
     pub effect: Option<Effect>,
     pub favorite: bool,
-    /// O reino em que a peça nasceu. Só as armas do viajante têm; sem ele, a força é a do ferreiro.
+    /// Tema sorteado para a arma do viajante. Sem reino, ela usa a curva do ferreiro.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Realm>,
     /// Troca parte da vida máxima por escudo.
@@ -326,10 +355,16 @@ impl Rarity {
 }
 
 impl Gear {
+    pub fn top_tier(&self) -> u8 {
+        self.rarity.top_tier().min(level_tier(self.level))
+    }
+
     /// Uma peça sem status nem efeito.
     pub fn plain(id: GearId, item: Item, rarity: Rarity) -> Self {
         Gear {
             id,
+            level: item.realm().map_or(1, Realm::level),
+            ancient: false,
             item,
             rarity,
             affixes: Vec::new(),
@@ -344,7 +379,7 @@ impl Gear {
     }
 
     pub fn roll(id: GearId, item: Item, rarity: Rarity, loot: &LootDef, rng: &mut Rng) -> Self {
-        Gear::roll_born(id, item, rarity, None, loot, rng)
+        Gear::roll_born(id, item, rarity, None, item.realm().map_or(1, Realm::level), loot, rng)
     }
 
     /// O mesmo, para uma arma do viajante que nasce em um reino: os status já puxam para ele.
@@ -353,11 +388,13 @@ impl Gear {
         item: Item,
         rarity: Rarity,
         origin: Option<Realm>,
+        level: u32,
         loot: &LootDef,
         rng: &mut Rng,
     ) -> Self {
         let mut gear = Gear::plain(id, item, rarity);
         gear.origin = origin;
+        gear.level = level;
         // Sorteada só ao nascer, para melhorar a manter como veio, e antes dos status, porque o
         // escudo máximo só entra em peça etérea. O sorteio é à parte, para não deslocar o resto.
         gear.ethereal = gear.may_be_ethereal() && rng.aside().below(3) == 0;
@@ -395,8 +432,8 @@ impl Gear {
         }
     }
 
-    /// O reino da peça: o da família ou do amuleto e, nas armas, o da espada. A do viajante é do
-    /// reino em que nasceu.
+    /// O reino da peça: o da família ou do amuleto e, nas armas, o da espada. Nas do viajante,
+    /// vale o tema sorteado.
     pub fn realm(&self) -> Option<Realm> {
         self.origin.or(self.item.realm())
     }
@@ -474,22 +511,22 @@ impl Gear {
             let Some((kind, _)) = found else {
                 break;
             };
-            let tier = draw_tier(&loot.odds[self.rarity as usize], rng);
+            let tier = draw_tier(&loot.odds[self.rarity as usize], rng).min(self.top_tier());
             let affix = self.draw(kind, tier, loot, rng);
             self.affixes.push(affix);
         }
     }
 
-    /// O que o grau dá além dos espaços: o efeito das míticas e o tier V da celestial.
+    /// O que o grau dá além dos espaços: o efeito das míticas e o tier garantido da celestial.
     fn finish(&mut self, loot: &LootDef, rng: &mut Rng) {
         let effects = Effect::of(self.item);
         if self.rarity >= Rarity::Mythic && self.effect.is_none() && !effects.is_empty() {
             self.effect = Some(effects[rng.below(effects.len())]);
         }
-        let short = self.affixes.iter().all(|a| a.tier < 5);
+        let short = self.affixes.iter().all(|a| a.tier < self.top_tier());
         if self.rarity == Rarity::Celestial && short && !self.affixes.is_empty() {
             let at = rng.below(self.affixes.len());
-            self.affixes[at] = self.draw(self.affixes[at].kind, 5, loot, rng);
+            self.affixes[at] = self.draw(self.affixes[at].kind, self.top_tier(), loot, rng);
         }
     }
 
@@ -511,15 +548,27 @@ impl Gear {
         }
     }
 
-    /// Quanto a peça multiplica o dano da arma, contando o reino em que nasceu e o grau. É o que
+    /// Quanto a peça multiplica o dano da arma, contando o nível e o grau. É o que
     /// decide qual de duas peças da mesma arma é a melhor.
     pub fn strength(&self) -> f32 {
         self.birth() * EDGE[self.rarity as usize]
     }
 
-    /// Quanto o reino em que a peça nasceu multiplica o dano.
+    /// A base de cada arma já inclui a força do nível de casa.
     pub(crate) fn birth(&self) -> f32 {
-        self.origin.map_or(1.0, |realm| ORIGINS[realm as usize])
+        let Some(id) = self.sword() else { return 1.0 };
+        if self.origin.is_some() {
+            return curve(self.level, true);
+        }
+        if let Some(realm) = id.realm() {
+            return curve(self.level, true) / curve(realm.level(), true);
+        }
+        let home = match id {
+            SwordId::LuaPartida => 8,
+            SwordId::EspinhoDaRainha => 18,
+            _ => 1,
+        };
+        if self.ancient { 1.0 } else { curve(self.level, false) / curve(home, false) }
     }
 
     /// Dano por segundo do golpe leve, para comparar armas, com a velocidade e a média dos críticos. 0

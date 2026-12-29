@@ -73,7 +73,7 @@ impl Boss {
         (target, margin): (Option<Vec2>, f32),
         mut stage: Stage,
     ) -> BossStep {
-        let (def, her) = (data.enemy(self.kind), &data.murasaki);
+        let (def, her) = (data.foe(body), &data.murasaki);
         let mut out = BossStep::default();
         self.t += 1;
         body.recover_posture(def);
@@ -210,7 +210,7 @@ impl Boss {
         target: Option<Vec2>,
         stage: &mut Stage,
     ) {
-        let (def, her) = (data.enemy(self.kind), &data.murasaki);
+        let (def, her) = (data.foe(body), &data.murasaki);
         let phase = usize::from(self.phase) - 1;
         let to = target.map_or(body.dir, |t| t - body.pos);
         let (aim, far) = (to.normalized(), to.length());
@@ -299,7 +299,7 @@ impl Boss {
         stage: &mut Stage,
         out: &mut BossStep,
     ) {
-        let (def, her) = (data.enemy(self.kind), &data.murasaki);
+        let (def, her) = (data.foe(body), &data.murasaki);
         let phase = usize::from(self.phase) - 1;
         let aim = target.map_or(body.dir, |t| t - body.pos).normalized();
         let last = left <= 1;
@@ -451,7 +451,7 @@ impl Boss {
 
     /// Cospe um globo embaixo do jogador e os outros em volta, dentro da arena.
     fn spit(&self, body: &Enemy, data: &GameData, target: Vec2, stage: &mut Stage) {
-        let (def, her) = (data.enemy(self.kind), &data.murasaki);
+        let (def, her) = (data.foe(body), &data.murasaki);
         let mut spots = vec![target];
         for _ in 1..her.spit_globs[usize::from(self.phase) - 1] {
             for _ in 0..TRIES {

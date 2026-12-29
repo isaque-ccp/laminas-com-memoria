@@ -512,6 +512,7 @@ fn born(w: &mut World, sword: SwordId, origin: Option<Realm>) {
     let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
     gear.affixes.clear();
     gear.origin = origin;
+    gear.level = gear.realm().map_or(1, |r| r.level());
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, id));

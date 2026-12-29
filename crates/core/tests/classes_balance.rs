@@ -20,6 +20,7 @@ fn piece(w: &mut World, sword: SwordId, origin: Option<Realm>, rarity: Rarity) {
     // A mesma peça, sem sorte no sorteio dos atributos.
     gear.affixes.clear();
     gear.origin = origin;
+    gear.level = origin.map_or_else(|| reference_level(sword), Realm::level);
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, id));

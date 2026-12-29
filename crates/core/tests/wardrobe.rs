@@ -4,10 +4,11 @@ mod common;
 use common::*;
 use laminas_core::gear::AffixKind;
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::gear::{Family, Slot};
+use laminas_core::gear::Slot;
 use laminas_core::lands::Place;
 use laminas_core::loot::{Rarity, Treasure};
 use laminas_core::math::vec2;
+use laminas_core::orb::OrbKind;
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
 use std::sync::LazyLock;
@@ -121,22 +122,24 @@ fn one_in_five_is_a_ring() {
 }
 
 #[test]
-fn the_family_follows_the_place() {
+fn every_family_falls_everywhere() {
     for place in Place::ALL {
         let mut w = arena(SwordId::VentoRaso);
         w.place = place;
-        let mut seen = 0;
-        for _ in 0..100 {
+        let mut seen = [0; 4];
+        for _ in 0..N {
             defeat(&mut w, EnemyKind::Slime);
             for d in &w.drops {
                 if let Some((Item::Wear(_, family), _)) = d.prize.equipment() {
-                    assert_eq!(family, Family::of(place.realm()));
+                    seen[family as usize] += 1;
                     assert!(!d.kept);
-                    seen += 1;
                 }
             }
         }
-        assert!(seen > 0);
+        for count in seen {
+            let rate = count as f32 / seen.iter().sum::<usize>() as f32;
+            assert!((rate - 0.25).abs() < 0.04, "{place:?} {seen:?}");
+        }
     }
 }
 
@@ -160,32 +163,42 @@ fn boss_chest(w: &mut World, boss: EnemyKind) -> Treasure {
 
 #[test]
 fn every_boss_chest_has_wear_and_never_more_than_seven() {
-    for (boss, family) in [
-        (EnemyKind::Bragar, Family::Forge),
-        (EnemyKind::Akane, Family::Blood),
-        (EnemyKind::Murasaki, Family::Venom),
-    ] {
+    for boss in [EnemyKind::Bragar, EnemyKind::Akane, EnemyKind::Murasaki] {
         let mut w = arena(SwordId::VentoRaso);
         let player = w.player.clone();
         let mut types = [0; 3];
+        let mut essences = [0; 4];
+        let mut themes = [0; 4];
         for _ in 0..N {
             w.player.clone_from(&player);
             let chest = boss_chest(&mut w, boss);
             let rewards = &chest.rewards;
+            for orb in &chest.orbs {
+                if let OrbKind::Essence(family) = orb {
+                    essences[*family as usize] += 1;
+                }
+            }
+            let blade = w.player.gear_by(rewards[0].piece).unwrap();
+            if !blade.sword().unwrap().exclusive() {
+                themes[laminas_core::gear::Family::of(blade.realm()) as usize] += 1;
+            }
             assert!((4..=7).contains(&rewards.len()));
             assert!(matches!(rewards[0].item, Item::Weapon(_)));
             assert!(matches!(rewards[1].item, Item::Amulet(_)));
-            assert!(matches!(rewards[2].item, Item::Wear(_, f) if f == family));
+            assert!(matches!(rewards[2].item, Item::Wear(..)));
             assert!(rewards[2].rarity >= Rarity::Rare);
             for r in &rewards[3..] {
                 match r.item {
                     Item::Weapon(_) => types[0] += 1,
-                    Item::Wear(_, f) => {
-                        assert_eq!(f, family);
-                        types[1] += 1;
-                    }
+                    Item::Wear(..) => types[1] += 1,
                     Item::Amulet(_) => types[2] += 1,
                 }
+            }
+        }
+        assert_eq!(essences.iter().sum::<usize>(), N);
+        for counts in [themes, essences] {
+            for count in counts {
+                near(count, counts.iter().sum(), 0.25);
             }
         }
         for (count, rate) in types.into_iter().zip([0.35, 0.45, 0.20]) {
@@ -218,7 +231,7 @@ fn a_chest_without_an_amulet_still_guarantees_wear_and_promotes_it_once() {
         shortest = shortest.min(chest.rewards.len());
         assert!((3..=6).contains(&chest.rewards.len()));
         let wear = &chest.rewards[1];
-        assert!(matches!(wear.item, Item::Wear(_, Family::Forge)));
+        assert!(matches!(wear.item, Item::Wear(..)));
         assert_eq!(
             wear.rarity,
             if wear.lucky {

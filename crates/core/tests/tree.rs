@@ -581,7 +581,7 @@ fn grown() -> World {
 fn the_tree_survives_closing_the_game() {
     let w = grown();
     let text = to_text(&w);
-    assert!(text.contains("version: 8"), "{text}");
+    assert!(text.contains("version: 9"), "{text}");
     let again = load(&text).unwrap();
     assert_eq!(again.player.tree_nodes(), w.player.tree_nodes());
     assert_eq!(again.player.points, w.player.points);
@@ -630,6 +630,6 @@ fn a_save_with_impossible_houses_is_refused() {
 
 #[test]
 fn saves_of_version_seven_are_refused() {
-    let seven = to_text(&grown()).replacen("version: 8", "version: 7", 1);
+    let seven = to_text(&grown()).replacen("version: 9", "version: 7", 1);
     assert_eq!(load(&seven).err(), Some(SaveError::Version(7)));
 }

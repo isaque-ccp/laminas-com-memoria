@@ -6,7 +6,6 @@ use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
-use laminas_core::lands::Realm;
 use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::{Dir8, Vec2, vec2};
@@ -183,7 +182,7 @@ fn if_the_player_falls_the_exit_opens_and_bragar_recovers() {
 }
 
 #[test]
-fn defeating_bragar_gives_a_forge_weapon_and_opens_the_exit() {
+fn defeating_bragar_gives_a_weapon_and_opens_the_exit() {
     let mut w = facing_bragar(ClassId::Ronin, 1);
     w.step(&NONE);
     set_hp(&mut w, 1.0);
@@ -194,7 +193,7 @@ fn defeating_bragar_gives_a_forge_weapon_and_opens_the_exit() {
     assert!(events.contains(&Event::BossDefeated));
     let blades = prize(&events);
     assert_eq!(blades.len(), 1);
-    assert_eq!(blades[0].id.realm(), Some(Realm::Forge));
+    assert!(!blades[0].id.exclusive() || blades[0].id == SwordId::Juramento);
     assert!(blades[0].rarity >= Rarity::Rare);
     assert!(w.flags.bragar && !w.arena_locked);
     use_marker(&mut w, Marker::Campfire(8));

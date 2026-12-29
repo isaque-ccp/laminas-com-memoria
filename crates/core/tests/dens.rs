@@ -6,7 +6,7 @@ use common::*;
 use laminas_core::workshop::Item;
 use laminas_core::data::{CHAMPION_SIZE, ClassId, EnemyKind, SwordId};
 use laminas_core::dens::Den;
-use laminas_core::lands::{Place, Realm};
+use laminas_core::lands::Place;
 use laminas_core::loot::{CharmKind, Prize};
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
@@ -121,23 +121,21 @@ fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
 }
 
 #[test]
-fn each_chest_gives_a_weapon_and_a_charm_of_its_realm() {
-    for (place, realm) in [
-        (Place::Ruins, Realm::Forge),
-        (Place::Crimson, Realm::Blood),
-        (Place::Swamp, Realm::Venom),
-    ] {
+fn every_den_gives_the_champions_level_and_no_exclusive() {
+    for place in Place::WORLDS {
         for den in 0..3 {
             let mut w = arrived(place);
-            let (blade, charm) = prizes(&mut w, den);
-            assert_eq!(blade.realm(), Some(realm), "{place:?}");
-            assert!(!blade.exclusive(), "a arma do chefe só cai dele: {blade:?}");
-            assert!(CharmKind::of(realm).any(|kind| kind == charm), "{charm:?}");
+            let foe = w.enemies.iter().find(|e| e.den == Some(den)).unwrap();
+            let level = w.data.foe(foe).level;
+            let (blade, _) = prizes(&mut w, den);
+            assert!(!blade.exclusive(), "{blade:?}");
+            for drop in &w.drops {
+                if let Prize::Gear(g) = &drop.prize {
+                    assert_eq!(g.level, level);
+                }
+            }
         }
     }
-    // Na Floresta, a arma é cópia de uma que o jogador já tem: as outras são de missões.
-    let (blade, _) = prizes(&mut arrived(Place::Forest), 1);
-    assert_eq!(blade, SwordId::VentoRaso);
 }
 
 #[test]
@@ -176,7 +174,7 @@ fn a_den_leaves_three_pieces() {
             assert!(
                 items
                     .iter()
-                    .any(|i| matches!(i, Item::Wear(..)) && i.realm() == place.realm())
+                    .any(|i| matches!(i, Item::Wear(..)))
             );
         }
     }

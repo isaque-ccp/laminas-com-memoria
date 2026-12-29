@@ -5,7 +5,6 @@ use laminas_core::blades::{Blade, EDGE};
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::gear::{GearId, Slot};
 use laminas_core::lands::Place;
-use laminas_core::lands::Realm;
 use laminas_core::loot::{Charm, CharmKind, Rarity, Reward, Treasure};
 use laminas_core::save::{from_text, to_text};
 use laminas_core::workshop::{Item, Salvage, promotion_chance};
@@ -370,18 +369,11 @@ fn each_miniboss_guarantees_a_weapon_and_boss_chests_are_already_saved() {
         for reward in &chest.rewards {
             let (item, r) = (reward.item, reward.rarity);
             assert!(restored.player.stock(item)[r as usize] > 0, "{item:?}");
-            match item {
-                Item::Wear(..) => assert_eq!(item.realm(), place.realm()),
-                Item::Weapon(id) => {
-                    assert_eq!(id.realm(), place.realm());
-                    // Só a arma garantida do chefe pode ser a exclusiva.
-                    assert!(!id.exclusive() || reward.piece == chest.rewards[0].piece);
-                }
-                // O amuleto garantido é o preferido do chefe, que pode ser de outro reino.
-                Item::Amulet(k) if reward.piece != chest.rewards[1].piece => {
-                    assert_eq!(Some(k.realm()), place.realm());
-                }
-                Item::Amulet(_) => {}
+            let gear = restored.player.gear_by(reward.piece).unwrap();
+            assert_eq!(gear.level, w.data.enemy(boss).level);
+            if let Item::Weapon(id) = item {
+                assert!(!id.exclusive() || (reward.piece == chest.rewards[0].piece
+                    && id.realm() == place.realm()));
             }
         }
         assert_eq!(restored.player.workshop.fragments, chest.fragments);
@@ -441,13 +433,13 @@ fn every_boss_prize_is_in_the_chest_and_already_saved() {
     }
 }
 
-/// Guarda peças comuns e amuletos celestiais de tudo que este reino dá, para nada ser novo nem o
+/// Guarda peças comuns e amuletos celestiais de todos os temas, para nada ser novo nem o
 /// melhor que o jogador tem.
-fn already_had(w: &mut World, realm: Realm) {
-    for id in SwordId::of(realm) {
+fn already_had(w: &mut World) {
+    for id in SwordId::ALL {
         piece(w, id, Rarity::Common);
     }
-    for kind in CharmKind::of(realm) {
+    for kind in CharmKind::ALL {
         let rarity = Rarity::Celestial;
         w.collect(Charm { kind, rarity }, &mut Vec::new());
     }
@@ -457,7 +449,7 @@ fn already_had(w: &mut World, realm: Realm) {
 fn refusing_pays_the_value_of_each_piece_once() {
     for (place, boss) in BOSSES {
         let mut w = inside(place, ClassId::Knight, 5);
-        already_had(&mut w, place.realm().unwrap());
+        already_had(&mut w);
         w.enemies.retain(|e| e.kind == boss);
         w.enemies[0].hp = 0.0;
         let chest = chest_of(&w.step(&NONE));
@@ -558,7 +550,7 @@ fn the_first_copy_cannot_be_refused() {
             let (mut w, events) = victory(place, boss, seed);
             let chest = chest_of(&events);
             // Cada arma ou tipo de amuleto é novo só na primeira vez que aparece.
-            let mut seen = Vec::new();
+            let mut seen = vec![Item::Weapon(SwordId::VentoRaso)];
             for reward in &chest.rewards {
                 let protected = !matches!(reward.item, Item::Wear(..)) && !seen.contains(&reward.item);
                 assert_eq!(reward.first, protected, "{chest:?}");

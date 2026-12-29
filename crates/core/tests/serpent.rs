@@ -8,7 +8,7 @@ use laminas_core::boss::BossMove;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::{COIL_GAP, Enemy, EnemyState};
 use laminas_core::input::Input;
-use laminas_core::lands::{Place, Realm};
+use laminas_core::lands::Place;
 use laminas_core::loot::Rarity;
 use laminas_core::map::Marker;
 use laminas_core::math::{Dir8, Vec2, vec2};
@@ -478,11 +478,7 @@ fn beating_her_gives_a_weapon_a_legendary_charm_and_a_boon() {
         },
         _ => None,
     });
-    let (rarity, kind) = charm.unwrap();
-    assert_eq!(
-        (rarity, kind.realm()),
-        (Rarity::Legendary, Realm::Venom)
-    );
+    assert_eq!(charm.unwrap().0, Rarity::Legendary);
     assert!(w.flags.murasaki && !w.arena_locked && w.venom.puddles.is_empty());
     w.player.boons = vec![Boon::IronSkin, Boon::RedVeil];
     assert_eq!(w.owed_boon(), Some(EnemyKind::Murasaki));

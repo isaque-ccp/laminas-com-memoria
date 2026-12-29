@@ -38,6 +38,10 @@ pub enum Realm {
 }
 
 impl Realm {
+    pub fn level(self) -> u32 {
+        [10, 20, 30][self as usize]
+    }
+
     pub const ALL: [Realm; 3] = [Realm::Forge, Realm::Blood, Realm::Venom];
 }
 

@@ -99,13 +99,13 @@ fn wear_follows_the_grade() {
         let empty = [1, 2, 3, 4, 5, 6, 6][r] - g.affixes.len();
         assert!(empty <= usize::from(g.rarity >= Rarity::Rare));
         for a in &g.affixes {
-            assert!(([1, 1, 1, 1, 2, 3, 3][r]..=[1, 2, 3, 3, 4, 5, 5][r]).contains(&a.tier));
+            assert!(([1u8, 1, 1, 1, 2, 3, 3][r].min(g.top_tier())..=g.top_tier()).contains(&a.tier));
             let (lo, hi) = loot.affixes[a.kind as usize].tiers[a.tier as usize - 1];
             let range = (lo * 10.0).round() as u32..=(hi * 10.0).round() as u32;
             assert!(range.contains(&a.value), "{a:?}");
         }
         if g.rarity == Rarity::Celestial {
-            assert!(g.affixes.iter().any(|a| a.tier == 5));
+            assert!(g.affixes.iter().any(|a| a.tier == g.top_tier()));
         }
     });
 }
@@ -166,7 +166,7 @@ fn raising_wear_keeps_what_it_had() {
                 assert!(g.affixes.iter().all(|a| allowed(slot).contains(&a.kind)));
                 assert!(old.affixes.iter().all(|a| g.affixes.contains(a)
                     || (grade == Rarity::Celestial
-                        && g.affixes.iter().any(|b| b.kind == a.kind && b.tier == 5))));
+                        && g.affixes.iter().any(|b| b.kind == a.kind && b.tier == g.top_tier()))));
                 assert_eq!(
                     g.effect.is_some(),
                     grade >= Rarity::Mythic && matches!(slot, Ring | Amulet)

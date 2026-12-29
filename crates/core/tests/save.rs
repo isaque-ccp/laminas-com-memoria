@@ -140,7 +140,7 @@ fn gear_survives_closing_the_game() {
     let mut before = armoury();
     let mut after = load(&to_text(&before)).unwrap();
     assert_eq!(version_of(&to_text(&before)), Some(SAVE_VERSION));
-    assert_eq!(SAVE_VERSION, 8);
+    assert_eq!(SAVE_VERSION, 9);
     assert_eq!(after.player.gear(), before.player.gear());
     let id = SwordId::VentoRaso;
     assert_eq!(after.player.gear_of(id), before.player.gear_of(id));
@@ -326,7 +326,7 @@ fn impossible_loadouts_are_refused() {
 /// Os jogos de antes desta versão: os três formatos que o jogo já gravou.
 fn older() -> [String; 3] {
     let now = to_text(&armoury());
-    let as_of = |version| now.replacen("version: 8", &format!("version: {version}"), 1);
+    let as_of = |version| now.replacen("version: 9", &format!("version: {version}"), 1);
     [include_str!("saves/v5_pinned.ron").to_string(), as_of(6), as_of(7)]
 }
 
@@ -338,7 +338,7 @@ fn saves_of_older_versions_are_refused() {
         assert_eq!(why, SaveError::Version(version));
         assert_eq!(
             why.to_string(),
-            format!("é da versão {version}, e este jogo lê a versão 8")
+            format!("é da versão {version}, e este jogo lê a versão 9")
         );
     }
 }
