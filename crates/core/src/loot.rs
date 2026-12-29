@@ -551,12 +551,12 @@ impl World {
     }
 
     /// Sorteia o que um inimigo deixa. O prêmio de um chefe vai direto para a mochila.
-    pub(crate) fn leave_loot(&mut self, kind: EnemyKind, pos: Vec2, events: &mut Vec<Event>) {
+    pub(crate) fn leave_loot(&mut self, kind: EnemyKind, pos: Vec2, share: f32, events: &mut Vec<Event>) {
         let fortune = self.fortune();
         let def = self.data.loot.drop(kind).clone();
         let realm = self.place.realm();
         let mut amulet = None;
-        if roll(&mut self.luck) < def.charm * (1.0 + self.player.stat(AffixKind::Luck)) {
+        if roll(&mut self.luck) < def.charm * share * (1.0 + self.player.stat(AffixKind::Luck)) {
             let realm = realm.unwrap_or(def.likes.realm());
             let mut charm = draw(&def, realm, &mut self.luck);
             if kind.boss() {
@@ -573,18 +573,18 @@ impl World {
             let weapon = self.boss_spoils(kind, fortune);
             let rewards = weapon.into_iter().chain(amulet).collect();
             self.treasure(kind, fortune, rewards, events);
-        } else if let Some(mut blade) = self.draw_blade(kind) {
+        } else if let Some(mut blade) = self.draw_blade(kind, share) {
             blade.rarity = self.lucky_grade(blade.rarity, fortune, events);
             let aside = Vec2 { x: 0.0, y: -7.0 };
             let gear = self.roll_fallen(blade.id, blade.rarity);
             self.leave(Prize::Gear(gear), pos + aside, kind.elite());
         }
         let feast = if self.player.bonus.feast { FEAST } else { 0.0 };
-        if roll(&mut self.luck) < def.orb + feast {
+        if roll(&mut self.luck) < (def.orb + feast) * share {
             let aside = self.luck.below(17) as f32 - 8.0;
             self.let_fall(Prize::Orb, pos + Vec2 { x: aside, y: 5.0 });
         }
-        if !kind.boss() && roll(&mut self.luck) < def.wear * (1.0 + self.player.stat(AffixKind::Luck)) {
+        if !kind.boss() && roll(&mut self.luck) < def.wear * share * (1.0 + self.player.stat(AffixKind::Luck)) {
             let item = draw_wear(realm, &mut self.luck);
             let mut base = rarity_of(def.rare, def.legendary, &mut self.luck);
             if kind.elite() {

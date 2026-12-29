@@ -44,4 +44,4 @@ O sino com ondas, mundos novos, mapas maiores, nível acima de 40, sinal dos ban
 - **Frascos:** a cada quatro pequenos, um quarto de carga, como um inimigo comum. O líder vale um quarto.
 - **Alerta:** quando um do bando vê o jogador, todos vêm.
 - **Bando pela metade:** quem sobrou volta ao lugar. O relógio só começa quando o último cai. Descansar, viajar e trocar de mundo trazem todos de volta, como já é com os outros.
-- **Distâncias:** 8 blocos da trilha, 20 das fogueiras, 9 dos outros lugares especiais e 25 entre bandos.
+- **Distâncias:** 8 blocos da trilha, 20 das fogueiras, 9 dos outros lugares especiais e 25 entre bandos. Ninguém do bando nasce atrás de uma parede, nem de onde já veja a trilha ou a pedra da provação.

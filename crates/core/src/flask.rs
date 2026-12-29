@@ -113,11 +113,15 @@ impl Sip {
 }
 
 /// Quantos quartos um inimigo derrotado devolve aos frascos.
-pub(crate) fn quarters_for(enemy: &Enemy, boss_fight: bool) -> u8 {
+pub(crate) fn quarters_for(enemy: &Enemy, boss_fight: bool, small_kills: &mut u8) -> u8 {
     if enemy.brood || boss_fight {
         return 0;
     }
-    if enemy.elite() {
+    if enemy.small() {
+        *small_kills = (*small_kills + 1) % 4;
+        return u8::from(*small_kills == 0);
+    }
+    if enemy.elite() && !enemy.leads() {
         FLASK_QUARTERS
     } else {
         1

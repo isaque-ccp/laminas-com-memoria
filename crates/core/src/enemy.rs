@@ -16,8 +16,11 @@ const STUN_S: f32 = 1.5;
 const HELD: u32 = 20;
 const POSTURE_WAIT_S: f32 = 3.0;
 /// Quem persegue desiste além destas medidas, em vezes a distância em que percebe o jogador.
-const LOSES_SIGHT: f32 = 1.5;
+pub(crate) const LOSES_SIGHT: f32 = 1.5;
 const LEASH: f32 = 3.5;
+/// Chamado de novo pelo bando, quem volta para casa só dá meia-volta a menos disto dela. Mais longe,
+/// ficaria indo e vindo no limite da perseguição.
+const TURN_BACK: f32 = 1.5;
 /// Se não chegar em casa nesse tempo, reaparece lá.
 const RETURN_S: f32 = 6.0;
 /// Distância em que os lobos rodeiam o jogador.
@@ -458,7 +461,7 @@ impl Enemy {
 
     /// O que deixa armado no chão ao cair.
     pub(crate) fn last_mark(&self) -> Option<Mark> {
-        (self.kind == EnemyKind::Toad).then_some(Mark {
+        (self.kind == EnemyKind::Toad && !self.small()).then_some(Mark {
             kind: Burst::Venom,
             pos: self.pos,
             radius: LAST_RADIUS,
@@ -596,6 +599,11 @@ impl Enemy {
             self.rooted = ticks(ROOT_S);
             self.state = EnemyState::Recover { left: self.rooted };
         }
+    }
+
+    pub(crate) fn has_effects(&self) -> bool {
+        self.rooted > 0 || self.stitch_left > 0 || self.stitches > 0 || self.bleed.is_some()
+            || self.dose_left > 0 || self.doses > 0 || self.burning > 0 || self.marks.wounded()
     }
 
     /// Passa o tempo do que as espadas deixaram nele. Devolve o pulso de sangue deste passo.
@@ -840,7 +848,7 @@ impl Enemy {
     /// Empurrões e postura, que andam em qualquer estado.
     pub(crate) fn settle(&mut self, def: &EnemyDef, map: &Map) {
         let pushed = self.push.advance();
-        if self.rooted == 0 {
+        if self.rooted == 0 && (pushed != Vec2::ZERO || self.horde.is_none()) {
             self.shift(def, map, pushed);
         }
         self.recover_posture(def);
@@ -867,18 +875,24 @@ impl Enemy {
         (target, margin): (Option<Vec2>, f32),
         map: &Map,
         may_attack: bool,
+        called: bool,
     ) -> bool {
         self.settle(def, map);
         let to_target = target.map(|t| t - self.pos);
         let distance = to_target.map_or(f32::INFINITY, Vec2::length);
+        if self.state == EnemyState::Idle && !called && distance > def.sight
+            && self.kind != EnemyKind::Viper
+        {
+            self.guarding = false;
+            return false;
+        }
         let aim = to_target.map(Vec2::normalized).filter(|d| *d != Vec2::ZERO);
         if self.lurk(def, distance, map, may_attack) {
             return false;
         }
 
         if self.state == EnemyState::Idle
-            && distance <= def.sight
-            && target.is_some_and(|t| map.clear(self.pos, t))
+            && (called || distance <= def.sight && target.is_some_and(|t| map.clear(self.pos, t)))
         {
             self.state = EnemyState::Chase;
         }
@@ -888,7 +902,7 @@ impl Enemy {
             EnemyState::Chase => {
                 self.dir = aim.unwrap_or(self.dir);
                 let from_home = (self.pos - self.home).length();
-                if distance > def.sight * LOSES_SIGHT || from_home > def.sight * LEASH {
+                if (!called && distance > def.sight * LOSES_SIGHT) || from_home > def.sight * LEASH {
                     self.state = EnemyState::Return {
                         left: ticks(RETURN_S),
                     };
@@ -898,7 +912,9 @@ impl Enemy {
             }
             EnemyState::Return { left } => {
                 let home = self.home - self.pos;
-                if left == 0 || home.length() < 2.0 {
+                if called && home.length() <= def.sight * TURN_BACK {
+                    self.state = EnemyState::Chase;
+                } else if left == 0 || home.length() < 2.0 {
                     self.pos = self.home;
                     self.hp = def.hp;
                     self.posture = def.posture;

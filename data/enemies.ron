@@ -22,7 +22,7 @@
     (kind: Skeleton, name: "Esqueleto guerreiro", hp: 125, damage: 24, posture: 80, xp: 70, level: 6,
         size: 7, speed: 40, sight: 110, range: 26, windup_s: 0.60, lunge_s: 0.25, lunge: 18, rest_s: 0.80, blocks_light: true,
         trick: Some((range: 28, windup_s: 0.75, strike_s: 0.30, reach: 34)),
-        champion: Some((name: "Capitão dos Ossos", hp: 420, damage: 28, xp: 260, level: 6)), small: Some((22, 9))),
+        champion: Some((name: "Capitão dos Ossos", hp: 420, damage: 28, xp: 260, level: 6)), small: Some((15, 9))),
     (kind: Duelist, name: "Duelista do cemitério", hp: 340, damage: 26, posture: 120, xp: 260, level: 8,
         size: 7, speed: 56, sight: 120, range: 34, windup_s: 0.45, lunge_s: 0.22, lunge: 30, rest_s: 0.65, strikes: 2,
         trick: Some((range: 100, windup_s: 0.60, strike_s: 0.25)),

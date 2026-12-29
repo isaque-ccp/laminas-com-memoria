@@ -57,6 +57,16 @@ impl Trial {
 }
 
 impl World {
+    pub(crate) fn fits_on(&self, ground: &[bool], p: Vec2, body: f32, dry: bool) -> bool {
+        let open = |at: Vec2| {
+            let i = (at.y / TILE) as usize * self.map.w + (at.x / TILE) as usize;
+            !self.map.solid_at(at) && ground.get(i) == Some(&true) && (!dry || !self.green_at(at))
+        };
+        // O corpo pode cobrir um bloco inteiro entre os cantos.
+        let offsets = [-body, 0.0, body];
+        offsets.iter().all(|&x| offsets.iter().all(|&y| open(p + vec2(x, y))))
+    }
+
     pub(crate) fn begin_trial(&mut self, prize: Marker, sword: SwordId, events: &mut Vec<Event>) {
         let Some(at) = self.map.first(prize) else {
             return;
@@ -117,15 +127,7 @@ impl World {
     fn call_wave(&mut self, trial: &mut Trial) {
         let kinds = Trial::waves(trial.prize)[trial.wave];
         let ground = self.map.flood(self.player.pos);
-        let open = |p: Vec2| {
-            let i = (p.y / TILE) as usize * self.map.w + (p.x / TILE) as usize;
-            !self.map.solid_at(p) && ground.get(i) == Some(&true)
-        };
-        // O corpo inteiro precisa caber, e não só o meio dele.
-        let free = |p: Vec2| {
-            let corners = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)];
-            corners.iter().all(|(x, y)| open(p + vec2(*x, *y) * BODY))
-        };
+        let free = |p| self.fits_on(&ground, p, BODY, false);
         let mut spots = Vec::new();
         for (n, _) in kinds.iter().enumerate() {
             let turn = n as f32 / kinds.len() as f32 * std::f32::consts::TAU + 0.6;

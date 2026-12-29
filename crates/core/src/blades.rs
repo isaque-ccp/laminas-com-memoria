@@ -252,10 +252,10 @@ impl World {
     }
 
     /// A arma que um inimigo deixa.
-    pub(crate) fn draw_blade(&mut self, kind: EnemyKind) -> Option<Blade> {
+    pub(crate) fn draw_blade(&mut self, kind: EnemyKind, share: f32) -> Option<Blade> {
         let def = self.data.loot.drop(kind);
         let (chance, rare, legendary) = def.blade;
-        if roll(&mut self.luck) >= chance * (1.0 + self.player.stat(AffixKind::Luck)) {
+        if roll(&mut self.luck) >= chance * share * (1.0 + self.player.stat(AffixKind::Luck)) {
             return None;
         }
         let pool = self.droppable();

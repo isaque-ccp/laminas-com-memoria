@@ -1,0 +1,22 @@
+# Um bando com líder em cada mundo, já reunido em volta do jogador.
+classe ronin
+menu confirma
+tudo
+equipa
+espada 2
+vai floresta
+horda 1
+90 defesa
+foto 01-floresta
+vai ruinas
+horda 3
+90 defesa
+foto 02-ruinas
+vai carmesim
+horda 2
+90 defesa
+foto 03-carmesim
+vai pantano
+horda 2
+90 defesa
+foto 04-pantano

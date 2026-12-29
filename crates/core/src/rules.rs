@@ -13,7 +13,7 @@ use crate::ascent::Deed;
 use crate::data::{ClassId, EnemyDef};
 use crate::deeds_b::{ARCANE_ECHO_POWER, CENTER_KI_LOST, FAR_EYE_POWER};
 use crate::enemy::{Enemy, EnemyState};
-use crate::math::{Vec2, ticks};
+use crate::math::ticks;
 use crate::player::{DODGE_S, Move, Player};
 use crate::skill::SkillId;
 use crate::strike::Blow;
@@ -84,9 +84,6 @@ pub(crate) struct Landing<'a> {
     pub enemy: &'a Enemy,
     pub def: &'a EnemyDef,
     pub distance: f32,
-    /// Para onde o golpe vai, para as regras que olham a direção.
-    #[allow(dead_code)]
-    pub dir: Vec2,
 }
 
 impl Player {

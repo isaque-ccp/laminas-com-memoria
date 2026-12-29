@@ -455,6 +455,9 @@ pub struct World {
     /// Sorteios do que cai, separados dos golpes dos chefes.
     pub(crate) luck: Rng,
     pub(crate) orb_luck: Rng,
+    pub(crate) horde_luck: Rng,
+    pub(crate) horde_wait: [Option<u32>; Marker::HORDES],
+    small_kills: u8,
     /// Peças do último baú concluído, para não repetir a escolha.
     pub(crate) closed_rewards: Vec<crate::workshop::Piece>,
     /// Passos desde que o jogador caiu.
@@ -527,6 +530,9 @@ impl World {
             rng: Rng::new(seed),
             luck: Rng::new(!seed),
             orb_luck: Rng::new(!seed).aside(),
+            horde_luck: Rng::new(seed).aside(),
+            horde_wait: [None; Marker::HORDES],
+            small_kills: 0,
             closed_rewards: Vec::new(),
             fallen: 0,
             passing: None,
@@ -659,6 +665,7 @@ impl World {
         self.thread = None;
         self.open_ways();
         self.fill_dens();
+        self.horde_wait.fill(None);
         for (marker, at) in self.map.markers().to_vec() {
             match marker {
                 Marker::Spawn(EnemyKind::Duelist) if self.flags.duelist => {}
@@ -675,6 +682,10 @@ impl World {
                     }
                 }
             }
+        }
+        // Por último, para os outros nascerem na mesma ordem de sempre.
+        for n in 0..Marker::HORDES as u8 {
+            self.call_horde(n, None);
         }
     }
 
@@ -925,6 +936,7 @@ impl World {
         self.pillars_react();
         self.deeds_b_react(&mut events);
         self.reward(&mut events);
+        self.watch_hordes();
         self.watch_trial(&mut events);
         self.gather(&mut events);
         self.enemies.retain(|e| e.hp > 0.0);
@@ -1255,7 +1267,7 @@ impl World {
                 self.blood
                     .mark(mark.kind, (mark.pos, mark.radius), mark.wait, damage);
             }
-            if !enemy.kind.boss() && self.map.bloody() {
+            if !enemy.small() && !enemy.kind.boss() && self.map.bloody() {
                 self.blood.spill(enemy.pos);
             }
             if let Some(n) = enemy.kind.vassal() {
@@ -1267,7 +1279,8 @@ impl World {
                 continue;
             }
             if self.player.alive() {
-                let q = quarters_for(enemy, self.boss.is_some() || self.arena_locked);
+                let fighting = self.boss.is_some() || self.arena_locked;
+                let q = quarters_for(enemy, fighting, &mut self.small_kills);
                 self.player.charge_flasks(q, events);
             }
             let def = self.data.foe(enemy);
@@ -1294,8 +1307,11 @@ impl World {
             // O prêmio de um campeão está no baú dele.
             if enemy.den.is_some() {
                 self.unlock_den(&enemy, events);
+            } else if enemy.leads() {
+                self.leader_prizes(enemy.pos, events);
             } else {
-                self.leave_loot(enemy.kind, enemy.pos, events);
+                let share = if enemy.small() { crate::horde::SMALL_LOOT } else { 1.0 };
+                self.leave_loot(enemy.kind, enemy.pos, share, events);
             }
             self.player.heal_on_kill(&enemy, events);
         }
@@ -1335,19 +1351,19 @@ impl World {
             .filter(|(marker, _)| self.map.first(*marker).is_some())
             .map(|(_, kind)| kind)
             .collect();
+        let alerted = self.alerted_bands();
         let mut escaped = false;
         let mut crushed = 0.0;
         let mut bites = false;
         let mut brood = Vec::new();
-        let young = self.enemies.iter().filter(|e| e.brood).count();
-        let busy = |e: &&Enemy| !e.frozen() && e.attacking();
-        let mut attackers = self.enemies.iter().filter(busy).count();
-        let mut pouncing = self
-            .enemies
-            .iter()
-            .filter(busy)
-            .filter(|e| self.data.foe(e).circles)
-            .count();
+        let (mut young, mut attackers, mut pouncing) = (0, 0, 0);
+        for enemy in &self.enemies {
+            young += usize::from(enemy.brood);
+            if !enemy.frozen() && enemy.attacking() {
+                attackers += 1;
+                pouncing += usize::from(self.data.foe(enemy).circles);
+            }
+        }
         for enemy in &mut self.enemies {
             if enemy.hp <= 0.0 || enemy.frozen() {
                 continue;
@@ -1386,8 +1402,9 @@ impl World {
                 (did.touching, resist)
             } else {
                 let (before, hidden) = (enemy.attacking(), enemy.submerged);
-                let may_attack = attackers < MAX_ATTACKERS && !(def.circles && pouncing > 0);
-                if enemy.kind == EnemyKind::Leech {
+                let limit = if enemy.horde.is_some() { 4 } else { MAX_ATTACKERS };
+                let may_attack = attackers < limit && !(def.circles && pouncing > 0);
+                if enemy.kind == EnemyKind::Leech && !enemy.small() {
                     let reach = def.trick.map_or(0.0, |t| t.range);
                     if enemy.tricking() && warned && !self.blood.has(enemy.mark) {
                         enemy.stagger(def);
@@ -1398,7 +1415,8 @@ impl World {
                         enemy.drink(def, pool);
                     }
                 }
-                let touching = enemy.step(def, target, &self.map, may_attack);
+                let called = enemy.horde.is_some_and(|m| alerted[m.spot as usize]);
+                let touching = enemy.step(def, target, &self.map, may_attack, called);
                 if hidden && !enemy.submerged {
                     events.push(Event::Surfaced { pos: enemy.pos });
                 }
@@ -1479,6 +1497,7 @@ impl World {
                     self.player.take_venom(bite, events);
                 }
                 let venom = match (enemy.kind, enemy.special) {
+                    (EnemyKind::Viper, _) if enemy.small() => VIPER_BITE * 0.4,
                     (EnemyKind::Viper, _) => VIPER_BITE,
                     (EnemyKind::Toad, true) => SPLASH,
                     _ => 0.0,
@@ -1543,7 +1562,7 @@ impl World {
     fn bleed(&mut self, events: &mut Vec<Event>) {
         let mut died = Vec::new();
         for enemy in &mut self.enemies {
-            if enemy.hp <= 0.0 {
+            if enemy.hp <= 0.0 || !enemy.has_effects() {
                 continue;
             }
             let fever = self.player.fever_on(enemy);

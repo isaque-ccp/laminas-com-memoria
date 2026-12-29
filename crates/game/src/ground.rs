@@ -1,4 +1,9 @@
-//! O chão do mundo, pintado uma vez na abertura: texturas contínuas com bordas orgânicas.
+//! O chão do mundo, pintado aos pedaços perto da câmera: texturas contínuas com bordas orgânicas.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 
 use laminas_core::lands::Place;
 use laminas_core::map::{Map, Marker, TILE, Tile};
@@ -106,91 +111,162 @@ enum Soil {
     Shallow,
 }
 
-pub struct Ground {
-    chunks: Vec<Texture2D>,
-    across: i32,
+/// As folhas de textura do chão. Ficam na memória porque o chão é pintado durante o jogo.
+pub struct Cloths {
+    ground: Image,
+    /// Musgo e terra do Jardim Carmesim.
+    garden: Image,
+    /// Musgo, lama e escamas do reino de Murasaki.
+    swamp: Image,
+    /// Ferro da Fortaleza e mármore do Palácio.
+    halls: Image,
 }
 
-impl Ground {
-    pub fn new(map: &Map, scenery: &Scenery, images: &[Image]) -> Self {
-        let across = map.w.div_ceil(CHUNK as usize) as i32;
-        let total = across * map.h.div_ceil(CHUNK as usize) as i32;
-        let painter = Painter {
-            map,
-            scenery,
-            texture: &images[Sheet::Ground as usize],
-            garden: &images[Sheet::Garden as usize],
-            swamp: &images[Sheet::Swamp as usize],
-            halls: &images[Sheet::Halls as usize],
-            arena: map
-                .first(Marker::Arena)
-                .map(|p| (p.x * DENSITY, p.y * DENSITY)),
-        };
-        let workers = std::thread::available_parallelism().map_or(4, usize::from) as i32;
-        let mut parts: Vec<(i32, Vec<u8>)> = std::thread::scope(|scope| {
-            let painter = &painter;
-            let jobs: Vec<_> = (0..workers)
-                .map(|w| {
-                    scope.spawn(move || {
-                        (w..total)
-                            .step_by(workers as usize)
-                            .map(|n| (n, painter.chunk(n % across, n / across)))
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            jobs.into_iter()
-                .flat_map(|job| job.join().expect("a pintura do chão não falha"))
-                .collect()
-        });
-        parts.sort_by_key(|(n, _)| *n);
-        let chunks = parts
-            .into_iter()
-            .map(|(_, bytes)| {
-                let texture = Texture2D::from_rgba8(SIDE as u16, SIDE as u16, &bytes);
-                texture.set_filter(FilterMode::Nearest);
-                texture
-            })
-            .collect();
-        Ground { chunks, across }
-    }
-
-    pub fn draw(&self, view: Rect) {
-        let size = CHUNK as f32 * TILE;
-        let params = || DrawTextureParams {
-            dest_size: Some(vec2(size, size)),
-            ..Default::default()
-        };
-        let first = (view.x / size).floor() as i32..=(view.right() / size).floor() as i32;
-        for y in (view.y / size).floor() as i32..=(view.bottom() / size).floor() as i32 {
-            for x in first
-                .clone()
-                .filter(|x| (0..self.across).contains(x) && y >= 0)
-            {
-                if let Some(chunk) = self.chunks.get((y * self.across + x) as usize) {
-                    let at = (x as f32 * size, y as f32 * size);
-                    draw_texture_ex(chunk, at.0, at.1, WHITE, params());
-                }
-            }
+impl Cloths {
+    pub fn new(images: &[Image]) -> Self {
+        let of = |sheet: Sheet| images[sheet as usize].clone();
+        Cloths {
+            ground: of(Sheet::Ground),
+            garden: of(Sheet::Garden),
+            swamp: of(Sheet::Swamp),
+            halls: of(Sheet::Halls),
         }
     }
 }
 
-struct Painter<'a> {
-    map: &'a Map,
-    scenery: &'a Scenery,
-    texture: &'a Image,
-    /// Musgo e terra do Jardim Carmesim.
-    garden: &'a Image,
-    /// Musgo, lama e escamas do reino de Murasaki.
-    swamp: &'a Image,
-    /// Ferro da Fortaleza e mármore do Palácio.
-    halls: &'a Image,
+/// A coluna e a linha de um pedaço.
+type Spot = (i32, i32);
+
+/// Um pedaço pintado: onde fica e os pixels.
+type Painted = (Spot, Vec<u8>);
+
+/// Pedaços pintados ao mesmo tempo, sem tirar a vez do resto do jogo.
+const BRUSHES: usize = 3;
+/// Quantos pedaços além da tela são pintados antes de aparecer, e quantos continuam guardados.
+/// A folga entre os dois evita repintar quem anda para lá e para cá.
+const AHEAD: i32 = 1;
+const KEPT: i32 = 2;
+
+/// O chão de um lugar. Só o que está perto da câmera fica pintado, para o tamanho do mapa não pesar.
+pub struct Ground {
+    painter: Arc<Painter>,
+    /// Um pedaço sem textura já foi pedido e ainda está sendo pintado.
+    chunks: RefCell<HashMap<Spot, Option<Texture2D>>>,
+    done: (Sender<Painted>, Receiver<Painted>),
+}
+
+impl Ground {
+    pub fn new(map: &Map, scenery: &Arc<Scenery>, cloths: &Arc<Cloths>) -> Self {
+        Ground {
+            painter: Arc::new(Painter {
+                map: map.clone(),
+                scenery: scenery.clone(),
+                cloths: cloths.clone(),
+                arena: map
+                    .first(Marker::Arena)
+                    .map(|p| (p.x * DENSITY, p.y * DENSITY)),
+            }),
+            chunks: RefCell::default(),
+            done: channel(),
+        }
+    }
+
+    /// Solta as texturas de um lugar que ficou para trás.
+    pub fn forget(&self) {
+        self.chunks.borrow_mut().clear();
+    }
+
+    pub fn draw(&self, view: Rect) {
+        self.paint(view);
+        let size = CHUNK as f32 * TILE;
+        let chunks = self.chunks.borrow();
+        for spot in near(&self.painter.map, view, 0) {
+            if let Some(Some(chunk)) = chunks.get(&spot) {
+                let params = DrawTextureParams {
+                    dest_size: Some(vec2(size, size)),
+                    ..Default::default()
+                };
+                let at = (spot.0 as f32 * size, spot.1 as f32 * size);
+                draw_texture_ex(chunk, at.0, at.1, WHITE, params);
+            }
+        }
+    }
+
+    /// Guarda o que ficou pronto, pinta na hora o que já aparece e pede o que vem a seguir.
+    fn paint(&self, view: Rect) {
+        let painter = &self.painter;
+        let mut chunks = self.chunks.borrow_mut();
+        for (spot, bytes) in self.done.1.try_iter() {
+            // Quem já apareceu foi pintado na hora, e quem ficou longe não faz mais falta.
+            if let Some(slot @ None) = chunks.get_mut(&spot) {
+                *slot = Some(texture(&bytes));
+            }
+        }
+        let missing = |chunks: &HashMap<Spot, Option<Texture2D>>, margin| -> Vec<Spot> {
+            let near = near(&painter.map, view, margin).into_iter();
+            near.filter(|spot| !matches!(chunks.get(spot), Some(Some(_))))
+                .collect()
+        };
+        // Só acontece ao chegar a um lugar: quem anda encontra o pedaço já pintado.
+        let now = missing(&chunks, 0);
+        let painted: Vec<Vec<u8>> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = now
+                .iter()
+                .map(|&(x, y)| scope.spawn(move || painter.chunk(x, y)))
+                .collect();
+            jobs.into_iter()
+                .map(|job| job.join().expect("a pintura do chão não falha"))
+                .collect()
+        });
+        for (spot, bytes) in now.into_iter().zip(painted) {
+            chunks.insert(spot, Some(texture(&bytes)));
+        }
+        let kept = near(&painter.map, view, KEPT);
+        chunks.retain(|spot, _| kept.contains(spot));
+        let busy = chunks.values().filter(|chunk| chunk.is_none()).count();
+        let next = missing(&chunks, AHEAD)
+            .into_iter()
+            .filter(|spot| !chunks.contains_key(spot));
+        for spot in next.take(BRUSHES.saturating_sub(busy)).collect::<Vec<_>>() {
+            chunks.insert(spot, None);
+            let (painter, done) = (painter.clone(), self.done.0.clone());
+            std::thread::spawn(move || {
+                // O jogo pode ter fechado enquanto este pedaço era pintado.
+                let _ = done.send((spot, painter.chunk(spot.0, spot.1)));
+            });
+        }
+    }
+}
+
+/// Os pedaços do mapa que a tela mostra, com `margin` a mais para cada lado.
+fn near(map: &Map, view: Rect, margin: i32) -> Vec<Spot> {
+    let size = CHUNK as f32 * TILE;
+    let span = |from: f32, to: f32, blocks: usize| {
+        let last = blocks.div_ceil(CHUNK as usize) as i32 - 1;
+        let at = |v: f32| (v / size).floor() as i32;
+        (at(from) - margin).max(0)..=(at(to) + margin).min(last)
+    };
+    let across = span(view.x, view.right(), map.w);
+    span(view.y, view.bottom(), map.h)
+        .flat_map(|y| across.clone().map(move |x| (x, y)))
+        .collect()
+}
+
+fn texture(bytes: &[u8]) -> Texture2D {
+    let texture = Texture2D::from_rgba8(SIDE as u16, SIDE as u16, bytes);
+    texture.set_filter(FilterMode::Nearest);
+    texture
+}
+
+struct Painter {
+    map: Map,
+    scenery: Arc<Scenery>,
+    cloths: Arc<Cloths>,
     /// Centro da arena, em pixels de desenho.
     arena: Option<(f32, f32)>,
 }
 
-impl Painter<'_> {
+impl Painter {
     /// O material de um pixel. As bordas entre grama, terra, pedra e água ondulam.
     fn soil(&self, x: i32, y: i32) -> Soil {
         let tile = |x: i32, y: i32| self.map.tile(x.div_euclid(PX), y.div_euclid(PX));
@@ -239,12 +315,12 @@ impl Painter<'_> {
     fn sample(&self, soil: Soil, x: i32, y: i32) -> [f32; 3] {
         let place = self.map.place();
         let texture = match soil {
-            Soil::Slabs if matches!(place, Place::Forge | Place::Palace) => self.halls,
+            Soil::Slabs if matches!(place, Place::Forge | Place::Palace) => &self.cloths.halls,
             Soil::Grass | Soil::Earth | Soil::Slabs | Soil::Shallow if self.in_swamp() => {
-                self.swamp
+                &self.cloths.swamp
             }
-            Soil::Grass | Soil::Earth if self.in_garden(x, y) => self.garden,
-            _ => self.texture,
+            Soil::Grass | Soil::Earth if self.in_garden(x, y) => &self.cloths.garden,
+            _ => &self.cloths.ground,
         };
         let column = match soil {
             Soil::Slabs if place == Place::Forge => 0,
@@ -627,5 +703,42 @@ fn crest(c: &mut [f32; 3], x: f32, y: f32) {
         for (c, r) in c.iter_mut().zip([1.0, 0.84, 0.88]) {
             *c *= r;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SIZE: f32 = CHUNK as f32 * TILE;
+
+    #[test]
+    fn only_what_is_near_the_camera_is_painted() {
+        let map = Map::room(160, 96);
+        let view = |x: f32, y: f32| Rect::new(x, y, 320.0, 180.0);
+        // No meio, a tela cobre dois pedaços de largura e um de altura.
+        assert_eq!(near(&map, view(SIZE * 4.0, SIZE * 2.0), 0), [(4, 2), (5, 2)]);
+        // A folga cresce um pedaço para cada lado.
+        assert_eq!(near(&map, view(SIZE * 4.0, SIZE * 2.0), 1).len(), 4 * 3);
+        // Nada é pedido fora do mapa, nem com a câmera tremendo na beira.
+        let corners = [view(-3.0, -3.0), view(160.0 * TILE - 317.0, 96.0 * TILE - 177.0)];
+        for spot in corners.iter().flat_map(|corner| near(&map, *corner, KEPT)) {
+            assert!((0..10).contains(&spot.0) && (0..6).contains(&spot.1), "{spot:?}");
+        }
+        assert!(near(&map, corners[0], 0).contains(&(0, 0)));
+        assert!(near(&map, corners[1], 0).contains(&(9, 5)));
+    }
+
+    #[test]
+    fn a_bigger_map_does_not_keep_more_ground() {
+        let most = |w, h| {
+            let map = Map::room(w, h);
+            let steps = (0..w as i32).step_by(3).flat_map(|x| {
+                (0..h as i32).step_by(3).map(move |y| (x as f32 * TILE, y as f32 * TILE))
+            });
+            let kept = steps.map(|(x, y)| near(&map, Rect::new(x, y, 320.0, 180.0), KEPT).len());
+            kept.max().unwrap()
+        };
+        assert_eq!(most(160, 160), most(320, 320));
     }
 }

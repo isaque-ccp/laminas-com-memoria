@@ -1,11 +1,12 @@
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
+use std::sync::Arc;
 
 use laminas_core::blood::{Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
-use laminas_core::data::{CHAMPION_SIZE, EnemyKind, SwordId, SwordKind};
+use laminas_core::data::{EnemyKind, SwordId, SwordKind};
 use laminas_core::dens::Den;
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::field::WaveKind;
@@ -35,7 +36,7 @@ use crate::farewell::Farewell;
 use crate::font::Font;
 use crate::gauges;
 use crate::glow::{self, Glow};
-use crate::ground::Ground;
+use crate::ground::{Cloths, Ground};
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
 use crate::melee_fx;
 use crate::wraps;
@@ -135,18 +136,18 @@ fn rise(map: &Map, at: Pos) -> f32 {
     MOST * near * near * (3.0 - 2.0 * near)
 }
 
-/// O desenho de um lugar, pronto desde a abertura para a porta não travar o jogo.
+/// O desenho de um lugar. O chão é pintado aos poucos, perto da câmera.
 struct Stage {
-    scenery: Scenery,
+    scenery: Arc<Scenery>,
     ground: Ground,
     atlas: Atlas,
 }
 
 impl Stage {
-    fn new(map: &Map, images: &[Image]) -> Self {
-        let scenery = Scenery::new(map);
+    fn new(map: &Map, cloths: &Arc<Cloths>) -> Self {
+        let scenery = Arc::new(Scenery::new(map));
         Stage {
-            ground: Ground::new(map, &scenery, images),
+            ground: Ground::new(map, &scenery, cloths),
             atlas: Atlas::new(map, &scenery),
             scenery,
         }
@@ -159,11 +160,12 @@ impl Canvas {
         let target = render_target(size.x as u32, size.y as u32);
         target.texture.set_filter(FilterMode::Nearest);
         let maps = Place::ALL.into_iter().filter_map(|place| lands.map(place));
+        let cloths = Arc::new(Cloths::new(images));
         Canvas {
             sprites: Sprites::load(images),
             font,
             target,
-            stages: maps.map(|map| Stage::new(map, images)).collect(),
+            stages: maps.map(|map| Stage::new(map, &cloths)).collect(),
             here: Cell::new(Place::Village),
             glow: Glow::new(),
         }
@@ -193,7 +195,10 @@ impl Canvas {
         );
         if let (Some(session), true) = (&app.session, over_world) {
             let world = &session.world;
-            self.here.set(world.place);
+            if self.here.get() != world.place {
+                self.stage().ground.forget();
+                self.here.set(world.place);
+            }
             let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
             let at = world.player.pos;
             let pull = session.farewell.as_ref().map_or(Vec2::ZERO, |f| f.pull(at));
@@ -686,12 +691,10 @@ impl Canvas {
                 kind if kind.vassal().is_some() => 1.6,
                 _ => 1.0,
             };
-            let wide = if enemy.den.is_some() {
+            if enemy.crowned() {
                 aura::crown(enemy.pos, session.clock);
-                wide * CHAMPION_SIZE
-            } else {
-                wide
-            };
+            }
+            let wide = wide * enemy.scale();
             // A sombra encolhe com a altura do salto.
             self.shadow(
                 enemy.pos,
@@ -1208,22 +1211,17 @@ impl Canvas {
             look.turn = if look.flip_x { turn } else { turn - PI };
             at += vec2(look.turn.sin(), 1.0 - look.turn.cos()) * 8.0;
         }
-        if enemy.den.is_some() {
-            // O desenho cresce em volta do meio: sobe para o pé continuar no lugar.
-            look.scale = CHAMPION_SIZE;
-            at.y -= (foot - sheet.size().y / 2.0) * (CHAMPION_SIZE - 1.0);
-        }
+        let scale = enemy.scale();
+        // O desenho muda em volta do meio: ajusta para o pé continuar no lugar.
+        look.scale = scale;
+        at.y -= (foot - sheet.size().y / 2.0) * (scale - 1.0);
         self.sprite(sheet, frame, at.x, at.y - lift, look);
     }
 
     fn enemy_signs(&self, session: &Session, enemy: &Enemy) {
         let (x, y) = (enemy.pos.x.round(), enemy.pos.y.round());
         let boss = enemy.kind.boss();
-        let tall = if enemy.den.is_some() {
-            CHAMPION_SIZE
-        } else {
-            1.0
-        };
+        let tall = enemy.scale();
         let head = y - tall
             * match enemy.kind {
                 _ if enemy.submerged => 8.0,
@@ -1262,18 +1260,19 @@ impl Canvas {
             }
         }
         let def = session.world.data.foe(enemy);
-        // Os guardas de castelo e os campeões têm a barra no alto da tela.
-        if boss || enemy.kind.vassal().is_some() || enemy.den.is_some() {
+        // Os guardas de castelo, os campeões e os líderes têm a barra no alto da tela.
+        if boss || enemy.kind.vassal().is_some() || enemy.crowned() {
             return;
         }
+        let w = (16.0 * tall).round();
         if enemy.hp < def.hp {
-            bar(x - 8.0, y + 5.0, 16.0, 3.0, enemy.hp / def.hp, LIFE);
+            bar(x - w / 2.0, y + 5.0, w, 3.0, enemy.hp / def.hp, LIFE);
         }
-        if enemy.posture < def.posture && !enemy.stunned() {
+        if !enemy.small() && enemy.posture < def.posture && !enemy.stunned() {
             bar(
-                x - 8.0,
+                x - w / 2.0,
                 y + 7.0,
-                16.0,
+                w,
                 3.0,
                 enemy.posture / def.posture,
                 GOLD,

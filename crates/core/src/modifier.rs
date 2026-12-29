@@ -275,6 +275,10 @@ impl Marks {
         at.map_or(0, |i| self.wounds.swap_remove(i).left.round() as i32)
     }
 
+    pub(crate) fn wounded(&self) -> bool {
+        !self.wounds.is_empty()
+    }
+
     /// Um passo de cada efeito. Devolve os pulsos deste passo.
     pub fn pulse(&mut self) -> Vec<((i32, SwordId), Echo)> {
         let mut out = Vec::new();

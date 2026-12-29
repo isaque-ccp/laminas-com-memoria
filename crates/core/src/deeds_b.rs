@@ -165,18 +165,6 @@ impl Player {
         }
     }
 
-    /// O inimigo marcado pela Presa Marcada, se houver.
-    pub fn marked_prey(&self) -> Option<EntityId> {
-        self.deed(Deed::MarkedPrey)
-            .then_some(self.deeds_b.marked)
-            .flatten()
-    }
-
-    /// Se Alvo Parado já está ativo (1 segundo sem andar nem esquivar).
-    pub fn still_target_ready(&self) -> bool {
-        self.deed(Deed::StillTarget) && self.deeds_b.still >= ticks(STILL_TARGET_S)
-    }
-
     pub(crate) fn deeds_b_still_now(&self) -> bool {
         self.deeds_b.still >= ticks(STILL_TARGET_S)
     }
