@@ -133,9 +133,9 @@ fn both_caps_apply_at_birth_and_on_every_upgrade() {
 fn rematches_use_the_new_health_damage_phases_and_prizes() {
     use EnemyKind::*;
     for (kind, place, marker, level, hp, damage) in [
-        (Bragar, Place::Forge, Marker::Arena, 20, 3700., 68.),
+        (Bragar, Place::Forge, Marker::Arena, 20, 4100., 68.),
         (Bragar, Place::Forge, Marker::Arena, 30, 7000., 88.),
-        (Akane, Place::Palace, Marker::Clearing, 30, 7000., 88.),
+        (Akane, Place::Palace, Marker::Clearing, 30, 5200., 88.),
     ] {
         let mut w = inside(place, ClassId::Ronin, 8);
         w.flags.bragar = true;

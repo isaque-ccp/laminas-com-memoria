@@ -648,6 +648,10 @@ fn against_bragar(w: &World) -> Input {
         return input;
     }
     let go = |mv: Vec2| Input { mv, ..NONE };
+    // A Badalada já alcança o chefe antes de a espada encostar.
+    let bell = w.player.loadout.slots[0] == Some(SkillId::Badalada)
+        && w.player.can_cast(0, &w.data) && w.fuse_mark().is_none();
+    let reach = if bell { BADALADA_RADIUS } else { 28.0 };
     match her.state {
         EnemyState::Windup { left } if left <= 2 && free => Input {
             mv: aside,
@@ -655,7 +659,7 @@ fn against_bragar(w: &World) -> Input {
             ..NONE
         },
         EnemyState::Windup { .. } | EnemyState::Strike { .. } => go(aside),
-        EnemyState::Recover { .. } | EnemyState::Stunned { .. } if to.length() < 28.0 => Input {
+        EnemyState::Recover { .. } | EnemyState::Stunned { .. } if to.length() < reach => Input {
             mv: to.normalized() * 0.01,
             light: true,
             skills: [w.player.can_cast(0, &w.data), false, false],

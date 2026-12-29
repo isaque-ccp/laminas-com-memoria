@@ -303,7 +303,7 @@ fn review_5_sure_blow_beats_all_crit_sources() {
     take_pillar(&mut r, Pillar::AllOrNothing);
     take_pillar(&mut r, Pillar::PhantomBlade);
     take_deed(&mut r, Ascent::Duelist, Deed::FirstCut);
-    let mut ring = r.roll_gear(Item::Wear(Slot::Ring, Family::Wanderer), Rarity::Mythic);
+    let mut ring = r.roll_at(Item::Wear(Slot::Ring, Family::Wanderer), Rarity::Mythic, None, 30);
     ring.affixes = vec![Affix {
         kind: AffixKind::Keen,
         tier: 5,

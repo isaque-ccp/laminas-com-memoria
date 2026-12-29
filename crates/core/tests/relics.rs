@@ -448,6 +448,7 @@ fn the_best_gear_stays_near_todays_ceiling() {
     let best = |effect| {
         let mut w = knight(sword, None);
         let mut gear = Gear::plain(900, Item::Weapon(sword), Rarity::Celestial);
+        gear.level = 30;
         for (kind, value) in [(AffixKind::Edge, 150), (AffixKind::Keen, 90)] {
             gear.affixes.push(Affix {
                 kind,
@@ -466,7 +467,12 @@ fn the_best_gear_stays_near_todays_ceiling() {
         assert!(w.choose_boon(Boon::AnvilArm));
         w
     };
-    let bare = average(&mut knight(sword, None), |_| {});
+    let mut base = knight(sword, None);
+    let mut plain = Gear::plain(900, Item::Weapon(sword), Rarity::Common);
+    plain.level = 30;
+    base.collect_gear(plain, &mut Vec::new());
+    assert!(base.player.equip_gear(0, 900));
+    let bare = average(&mut base, |_| {});
     let harvest = average(&mut best(Effect::Harvest), |w| w.player.relic.harvest = 240);
     let thread = average(&mut best(Effect::LastThread), |w| {
         w.player.hp = w.player.max_hp * 0.2;

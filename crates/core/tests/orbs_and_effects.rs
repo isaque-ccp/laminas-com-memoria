@@ -28,6 +28,7 @@ fn modifier_dots_do_not_crit() {
             equip_skill(&mut w, SkillId::Roda);
             w.player.loadout.fits[0].effect = Some(mod_id);
             let mut ring = Gear::plain(99, Item::Wear(Slot::Ring, Family::Blood), Rarity::Mythic);
+            ring.level = 30;
             ring.affixes.push(Affix { kind: AffixKind::Keen, tier: 5, value: 500 });
             ring.affixes.push(Affix { kind: AffixKind::Cruel, tier: 5, value: 300 });
             let mut ev = Vec::new();
@@ -116,6 +117,7 @@ fn den_champion_triggers_thirst_heal() {
     let mut w = arena(SwordId::VentoRaso);
     w.player.level = 30;
     let mut helm = Gear::plain(1, Item::Wear(Slot::Helm, Family::Forge), Rarity::Mythic);
+    helm.level = 30;
     helm.affixes.push(Affix { kind: AffixKind::Thirst, tier: 5, value: 30 });
     let mut ev = Vec::new();
     w.collect_gear(helm, &mut ev);
