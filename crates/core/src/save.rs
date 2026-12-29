@@ -21,6 +21,12 @@ use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
 pub const SAVE_VERSION: u32 = 9;
+
+/// Se este jogo abre um save desta versão. Os da 8 ganham o nível das peças ao abrir.
+pub fn readable(version: u32) -> bool {
+    matches!(version, 8 | SAVE_VERSION)
+}
+
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
 const LAST_GEAR: GearId = u32::MAX / 2;
 
@@ -219,7 +225,7 @@ fn open(
     strict: bool,
 ) -> Result<World, SaveError> {
     let Header { version } = read(text)?;
-    if version != 8 && version != SAVE_VERSION {
+    if !readable(version) {
         return Err(SaveError::Version(version));
     }
     let mut file: SaveFile = read(text)?;
