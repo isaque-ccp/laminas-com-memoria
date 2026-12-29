@@ -169,6 +169,8 @@ pub struct Bonus {
     /// Os pilares e as notáveis que valem. Um golpe em curso leva os do momento em que começou.
     pillars: u16,
     deeds: u64,
+    /// Dano extra da árvore por categoria de skill (`Tag`).
+    pub tag_damage: [f32; crate::skill::Tag::ALL.len()],
 }
 
 /// O que duas peças do mesmo reino somam.
@@ -223,11 +225,30 @@ impl Bonus {
         self.deeds
     }
 
-    /// Marca os pilares das casas pegas e as notáveis dos ramos completos.
+    /// Soma os bônus de categoria da árvore para uma máscara de `Tag`.
+    pub fn tag_damage_for(&self, mask: u16) -> f32 {
+        crate::skill::Tag::ALL
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| mask & (1 << i) != 0)
+            .map(|(i, _)| self.tag_damage[i])
+            .sum()
+    }
+
+    /// Soma os bônus de categoria da árvore para a lista de tags de uma skill.
+    pub fn skill_tag_bonus(&self, tags: &[crate::skill::Tag]) -> f32 {
+        self.tag_damage_for(crate::skill::Tag::mask(tags))
+    }
+
+    /// Marca os pilares das casas pegas, bônus de categoria e as notáveis dos ramos completos.
     fn awaken(&mut self, player: &Player, data: &GameData) {
         for &id in player.tree_nodes() {
-            if let Some(pillar) = data.tree.node(id).pillar {
+            let node = data.tree.node(id);
+            if let Some(pillar) = node.pillar {
                 self.pillars |= 1 << pillar as u32;
+            }
+            for &(tag, amount) in &node.tags {
+                self.tag_damage[tag as usize] += amount;
             }
         }
         if let Some(ascent) = player.ascent {

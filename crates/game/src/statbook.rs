@@ -595,7 +595,7 @@ mod tests {
     use laminas_core::gear::{Affix, AffixKind, Family, GearId, Slot};
     use laminas_core::lands::Realm;
     use laminas_core::loot::{CharmKind, Rarity};
-    use laminas_core::tree::{Lane, NodeId};
+    use laminas_core::tree::NodeId;
     use laminas_core::workshop::Item;
     use laminas_core::world::World;
 
@@ -796,7 +796,7 @@ mod tests {
         w.flags.akane = true;
         assert!(w.choose_boon(Boon::ThickBlood));
         // Uma casa de vida da árvore, que aparece como "Árvore".
-        let house = NodeId::lane(5, Lane::Middle, 0);
+        let house = NodeId::arm_vit(0);
         w.player.points = w.path_to(house).unwrap().len() as u32;
         w.take_node(house).unwrap();
         let list = told(&w, AffixKind::Life);

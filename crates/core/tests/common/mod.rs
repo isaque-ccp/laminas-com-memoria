@@ -237,13 +237,20 @@ pub fn prepare(w: &mut World, level: u32, id: SwordId) {
     // velocidade por recuperação de fôlego depois do primeiro castelo.
     for i in 0..w.player.points {
         let cycle: &[&[_]] = match w.player.class {
-            ClassId::Knight if level > 20 => &[&[Edge], &[Life], &[Guard]],
-            ClassId::Knight if i >= 9 => &[&[Edge], &[Weight]],
-            ClassId::Berserker if i < 9 => &[&[Edge], &[Life], &[Haste]],
-            ClassId::Berserker => &[&[Edge], &[Life], &[Rhythm]],
+            ClassId::Ronin if i >= 19 => &[&[Life], &[Breath]],
+            ClassId::Knight if level > 20 => &[&[Edge], &[Life], &[Guard], &[Life]],
+            ClassId::Knight if i < 9 => &[&[Guard], &[Edge], &[Life]],
+            ClassId::Knight if i < 19 => &[&[Edge], &[Area, Weight], &[Edge], &[Life], &[Area, Weight]],
+            ClassId::Berserker if i < 9 => &[&[Life], &[Edge], &[Haste]],
+            ClassId::Berserker if i < 19 => &[&[Haste], &[Rhythm], &[Weight], &[Edge]],
+            ClassId::Berserker => &[&[Edge], &[Edge], &[Life], &[Rhythm]],
             ClassId::Assassin => &[&[Edge], &[Life, Guard]],
-            ClassId::Archer if i < 19 => &[&[Edge, Weight], &[Life]],
-            ClassId::Mage if (9..19).contains(&i) => &[&[Edge], &[Edge], &[Skill]],
+            ClassId::Archer if i < 9 => &[&[Edge, Weight], &[Life]],
+            ClassId::Archer if i < 19 => &[&[Edge], &[Edge], &[Life]],
+            ClassId::Archer => &[&[Life], &[Stride]],
+            ClassId::Mage if i < 9 => &[&[Edge]],
+            ClassId::Mage if (9..19).contains(&i) => &[&[Edge], &[Life], &[Skill]],
+            ClassId::Mage => &[&[Life], &[Mana]],
             ClassId::Monk => &[&[Edge, Weight], &[Life, Guard]],
             _ => &[&[Edge], &[Life]],
         };

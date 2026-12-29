@@ -1,6 +1,6 @@
 # 記憶の刃
 
-RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível, monta o caminho em uma árvore de 188 casas com 12 pilares e 14 ascendências, e coleciona 22 armas em sete raridades com 30 status sorteados e criação por orbes. Cada arma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills, modificadores, orbes, árvore e ascendência montam a sua build.
+RPG de ação em pixel art, feito em Rust com Macroquad. Você atravessa portais para cinco mundos, sobe de nível, monta o caminho em uma árvore de 215 casas (constelação planar com 7 portões de classe, ramos de categorias de skills, 12 pilares e 14 ascendências), e coleciona 22 armas em sete raridades com 30 status sorteados e criação por orbes. Cada arma guarda a memória do antigo dono: ao dominá-la, você aprende a skill dele e pode usá-la com qualquer lâmina. Skills, categorias, modificadores, orbes, árvore e ascendência montam a sua build.
 
 ## Abrir
 
@@ -18,11 +18,11 @@ Você escolhe uma ao começar. Toda classe usa toda arma e pode aprender toda sk
 |---|---:|---|---|---|
 | Ronin | 100 | Crítico | Cada acerto seguido dá 4% de dano, até 40%. Levar um golpe ou descansar zera | Vento Raso, Quebra-Muro, Agulha |
 | Cavaleiro | 125 | Defesa | Cada defesa certa guarda um impacto, até 3. O pesado gasta todos: 35% de dano a mais cada | Vento Raso, Quebra-Muro, Agulha |
-| Berserker | 110 | Postura | Quanto menos vida, mais dano, até 60% a mais | Vento Raso, Quebra-Muro, Agulha |
-| Assassino | 90 | Esquiva | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
-| Arqueiro | 95 | Sangue | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
+| Berserker | 110 | Fúria | Quanto menos vida, mais dano, até 60% a mais | Vento Raso, Quebra-Muro, Agulha |
+| Assassino | 90 | Sombra | Acertar pelas costas, logo depois de esquivar ou no aviso do ataque prepara o próximo golpe ou skill: 35% a mais | Duas Irmãs, Agulha, Vento Raso |
+| Arqueiro | 95 | Caça | Quanto mais longe o alvo, mais dano, até 30% a mais | Fim de Tarde, Agulha, Vento Raso |
 | Mago | 85 | Fogo | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
-| Monge | 105 | Magia | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
+| Monge | 105 | Fluxo | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
 
 A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos dois baús da Floresta. O estado da regra aparece ao lado do nível, na tela do jogo.
 
@@ -155,10 +155,10 @@ Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No 
 
 ## Árvore de passivas e ascendências
 
-Aperte **Tab quatro vezes** para abrir a **aba Árvore** (o aviso de pontos no canto aponta para ela). A roda tem **188 casas** no lugar dos antigos atributos de Força, Vigor e Fôlego: oito portões de estilo (um para cada classe, mais o Portão do Veneno), um anel ligando todos, três trilhas por estilo, fronteiras entre estilos e **12 pilares**.
+Aperte **Tab quatro vezes** para abrir a **aba Árvore** (o aviso de pontos no canto aponta para ela). A constelação planar tem **215 casas** no lugar dos antigos atributos de Força, Vigor e Fôlego: **sete portões de classe** (Crítico, Sombra, Fogo, Fluxo, Defesa, Fúria e Caça), um anel interno ligando todos, estradas duplas, anéis e asas temáticas em cada setor, fronteiras híbridas, **ramos de categorias de skill** (marcados com losango ciano), ramos de vida/resistência e **12 pilares** na borda externa.
 
 - Você ganha **1 ponto por nível** (até 39 no nível 40) e **1 ponto na primeira prece em cada um dos três santuários** (até 42 pontos no total).
-- **Controles na Árvore:** setas ou WASD vão à casa vizinha naquela direção; **E** ou **Enter** pega a casa (e o caminho mais curto até ela, se houver pontos) ou devolve uma ponta já pega; **V** alterna o zoom entre perto e a roda inteira; **F** realça um dos 30 status na roda; **M** abre a tela da ascendência; **X** devolve tudo (com confirmação).
+- **Controles na Árvore:** setas ou WASD vão à casa vizinha naquela direção; **Q** e **R** (**LB** e **RB** no controle) giram pelos ramos ligados ao redor da casa atual no zoom perto, ou saltam entre os sete portões de classe no zoom da roda; **mouse** também funciona (passar o cursor mira a casa, clique esquerdo pega/devolve, arrastar com botão direito ou do meio move a câmera e a rodinha alterna o zoom); **E** ou **Enter** pega a casa (e o caminho mais curto até ela, se houver pontos) ou devolve uma ponta já pega; **V** alterna o zoom entre perto e a roda inteira; **F** realça na constelação qualquer um dos 30 status ou das 9 categorias de skill; **M** abre a tela da ascendência; **X** devolve tudo (com confirmação).
 - Devolver casas é **grátis até o nível 10** e custa **5 fragmentos por casa** do nível 11 em diante. Mudar a árvore ou a ascendência salva na hora e nunca cura nem enche escudo ou mana.
 
 ### Os doze pilares
@@ -319,6 +319,8 @@ A reserva de mana é da classe, e não cresce com o nível: Mago 130, Monge 115,
 Aperte **Tab três vezes** para abrir a aba Skills. Ela mostra os três espaços, todas as skills e os modificadores, inclusive os que faltam e como conseguir cada um. Dá para ver em qualquer lugar; **trocar, só** na vila, perto de uma fogueira acesa ou na porta de um chefe.
 
 Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O segundo espaço abre no nível 6 e o terceiro, no 14. Todas gastam da mesma mana, cada uma com o seu custo, que aparece no botão dela e na aba Skills. A força vem do dano por segundo da arma que está na mão, então uma skill rende parecido com adaga, punho ou montante do mesmo degrau.
+
+**Categorias de skills:** toda skill pertence a até três das **9 categorias** (**Golpe**, **Projétil**, **Área**, **Movimento**, **Emboscada**, **Elemental**, **Postura**, **Sangue** e **Defesa**), exibidas na aba Skills e na Forja. A árvore de passivas traz casas pequenas (+8%) e notáveis (+8% a +16%) para cada categoria — por exemplo, nós de **Emboscada** no setor do Assassino fortalecem *Passo Sombrio*, *Kunai*, *Passo Cortante*, *Mil Pontos* e *Tiro Recuado*, e nós **Elementais** nos setores do Mago e do Monge fortalecem *Bola de Fogo*, *Prisão de Gelo*, *Palma de Vento* e *Serpente Viva*. Se uma skill tiver duas categorias (como *Passo Sombrio*: Golpe, Movimento, Emboscada), os bônus de todas se somam.
 
 | Skill | De quem é | O que faz |
 |---|---|---|

@@ -1,8 +1,10 @@
-//! A aba Árvore: a roda de 180 casas de passivas, com dois zooms, realce por status, caminho
-//! previsto e acesso à ascendência no miolo.
+//! A aba Árvore: constelação de 215 casas (7 regiões de classe, rodovias, clusters variados,
+//! categorias de skills e 12 pilares), com dois zooms, realce por status ou categoria, navegação
+//! por setas, Q/R para ramos ligados e suporte completo a mouse.
 
 use laminas_core::gear::AffixKind;
-use laminas_core::tree::{NODES, NodeId, NodeKind, Tree, TreeRefusal};
+use laminas_core::skill::Tag;
+use laminas_core::tree::{NODES, NodeId, NodeKind, STYLES, Tree, TreeRefusal};
 use laminas_core::world::World;
 use macroquad::prelude::*;
 
@@ -18,7 +20,7 @@ use crate::scenery::scatter;
 use crate::screens::MenuAction;
 use crate::sprites::{Sheet, Sprites};
 
-/// Área onde a roda é desenhada e o painel lateral da casa sob o cursor.
+/// Área onde a constelação é desenhada e o painel lateral da casa sob o cursor.
 const VIEW: Rect = Rect {
     x: 1.0,
     y: 13.0,
@@ -34,40 +36,76 @@ const SIDE: Rect = Rect {
 const SIDE_X: f32 = SIDE.x + 5.0;
 const SIDE_W: u32 = 105;
 
-const NEAR_SCALE: f32 = 0.86;
-const FAR_SCALE: f32 = 0.325;
-const HINT: &str = "E pegar  V zoom  F realçar  M asc.  X limpar";
+const NEAR_SCALE: f32 = 0.78;
+const FAR_SCALE: f32 = 0.27;
+const HINT: &str = "E pegar  Q/R ramos  V zoom  F realce  M asc.  X limpar";
 
-/// Nome curto de cada um dos oito estilos da roda.
-pub fn style_name(style: u8) -> &'static str {
-    match style % 8 {
-        0 => "Crítico",
-        1 => "Esquiva",
-        2 => "Veneno",
-        3 => "Fogo",
-        4 => "Magia",
-        5 => "Defesa",
-        6 => "Postura",
-        _ => "Sangue",
+/// O que está realçado na roda: um dos 30 status ou uma das 9 categorias de skills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Highlight {
+    Stat(AffixKind),
+    Tag(Tag),
+}
+
+impl Highlight {
+    pub fn count() -> usize {
+        AffixKind::ALL.len() + Tag::ALL.len()
+    }
+
+    pub fn from_index(i: usize) -> Option<Self> {
+        let stats = AffixKind::ALL.len();
+        if i < stats {
+            Some(Highlight::Stat(AffixKind::ALL[i]))
+        } else {
+            Tag::ALL.get(i - stats).copied().map(Highlight::Tag)
+        }
+    }
+
+    pub fn index(self) -> usize {
+        match self {
+            Highlight::Stat(k) => k as usize,
+            Highlight::Tag(t) => AffixKind::ALL.len() + t as usize,
+        }
     }
 }
 
-/// Cor própria de cada um dos oito estilos da roda.
+/// Entrada de mouse já convertida para coordenadas virtuais (320x180).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MouseInput {
+    pub pos: (f32, f32),
+    pub left_clicked: bool,
+    pub pan_held: bool,
+    pub wheel_y: f32,
+}
+
+/// Nome curto de cada uma das sete regiões da constelação.
+pub fn style_name(style: u8) -> &'static str {
+    match style % STYLES {
+        0 => "Crítico",
+        1 => "Sombra",
+        2 => "Fogo",
+        3 => "Fluxo",
+        4 => "Defesa",
+        5 => "Fúria",
+        _ => "Caça",
+    }
+}
+
+/// Cor própria de cada uma das sete regiões da constelação.
 pub fn style_color(style: u8) -> Color {
-    let (r, g, b) = match style % 8 {
-        0 => (0.94, 0.36, 0.44), // Crítico
-        1 => (0.74, 0.48, 0.98), // Esquiva
-        2 => (0.42, 0.88, 0.46), // Veneno
-        3 => (0.98, 0.56, 0.22), // Fogo
-        4 => (0.38, 0.84, 0.96), // Magia
-        5 => (0.52, 0.72, 0.98), // Defesa
-        6 => (0.96, 0.76, 0.30), // Postura
-        _ => (0.86, 0.24, 0.36), // Sangue
+    let (r, g, b) = match style % STYLES {
+        0 => (0.94, 0.36, 0.44), // Crítico (Ronin)
+        1 => (0.68, 0.46, 0.96), // Sombra (Assassino)
+        2 => (0.98, 0.56, 0.22), // Fogo (Mago)
+        3 => (0.36, 0.84, 0.96), // Fluxo (Monge)
+        4 => (0.50, 0.72, 0.98), // Defesa (Cavaleiro)
+        5 => (0.96, 0.74, 0.28), // Fúria (Berserker)
+        _ => (0.88, 0.28, 0.40), // Caça (Arqueiro)
     };
     Color::new(r, g, b, 1.0)
 }
 
-/// Resposta da aba Árvore a um comando de menu.
+/// Resposta da aba Árvore a um comando de menu ou mouse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
     Pass,
@@ -83,9 +121,14 @@ pub struct Treebook {
     pub cursor: NodeId,
     pub zoom_far: bool,
     pub cam: (f32, f32),
-    pub highlight: Option<AffixKind>,
+    pub highlight: Option<Highlight>,
     pub confirm_reset: Option<usize>,
     pub note: String,
+    /// Pivô para Q/R percorrer as vizinhas ligadas em torno de uma bifurcação.
+    branch_from: Option<NodeId>,
+    /// Quando o jogador arrasta a câmera com o mouse, ela para de puxar até usar teclado.
+    manual_cam: bool,
+    last_mouse: Option<(f32, f32)>,
     initialized: bool,
 }
 
@@ -98,6 +141,9 @@ impl Default for Treebook {
             highlight: None,
             confirm_reset: None,
             note: String::new(),
+            branch_from: None,
+            manual_cam: false,
+            last_mouse: None,
             initialized: false,
         }
     }
@@ -112,12 +158,16 @@ impl Treebook {
             self.initialized = true;
         }
         self.confirm_reset = None;
+        self.branch_from = None;
+        self.manual_cam = false;
+        self.last_mouse = None;
         self.note.clear();
         self.snap(world);
     }
 
     /// Centraliza a câmera imediatamente no alvo atual (útil ao abrir e nas capturas).
     pub fn snap(&mut self, world: &World) {
+        self.manual_cam = false;
         self.cam = if self.zoom_far {
             (0.0, 0.0)
         } else {
@@ -139,43 +189,48 @@ impl Treebook {
                     _ => (1.0, 0.0),
                 };
                 self.cursor = step_cursor(&world.data.tree, self.cursor, dir);
+                self.branch_from = None;
+                self.manual_cam = false;
                 self.note.clear();
                 Reply::Moved
             }
             More => {
                 self.zoom_far = !self.zoom_far;
+                self.branch_from = None;
+                self.manual_cam = false;
                 self.note.clear();
                 Reply::Moved
             }
             Filter => {
                 self.highlight = match self.highlight {
-                    None => Some(AffixKind::ALL[0]),
-                    Some(k) => {
-                        let i = k as usize + 1;
-                        AffixKind::ALL.get(i).copied()
-                    }
+                    None => Highlight::from_index(0),
+                    Some(h) => Highlight::from_index(h.index() + 1),
                 };
                 self.note.clear();
                 Reply::Moved
             }
             Previous | Next => {
-                if let Some(k) = self.highlight {
-                    let len = AffixKind::ALL.len();
-                    let i = k as usize;
-                    let next_i = if action == Next {
-                        (i + 1) % len
-                    } else {
-                        (i + len - 1) % len
-                    };
-                    self.highlight = Some(AffixKind::ALL[next_i]);
-                } else {
+                let forward = action == Next;
+                if let Some(h) = self.highlight {
+                    let len = Highlight::count();
+                    let i = h.index();
+                    let next_i = if forward { (i + 1) % len } else { (i + len - 1) % len };
+                    self.highlight = Highlight::from_index(next_i);
+                } else if self.zoom_far {
                     let style = world.data.tree.node(self.cursor).style;
-                    let next_style = if action == Next {
-                        (style + 1) % 8
+                    let next_style = if forward {
+                        (style + 1) % STYLES
                     } else {
-                        (style + 7) % 8
+                        (style + STYLES - 1) % STYLES
                     };
                     self.cursor = NodeId::gate(next_style);
+                    self.branch_from = None;
+                    self.manual_cam = false;
+                } else {
+                    // Em zoom perto, Q/R alterna entre os ramos ligados ao ponto atual (em ordem
+                    // horária), para nunca depender de ângulo diagonal nas setas.
+                    self.cycle_branch(&world.data.tree, forward);
+                    self.manual_cam = false;
                 }
                 self.note.clear();
                 Reply::Moved
@@ -195,41 +250,150 @@ impl Treebook {
                 }
             }
             Confirm => {
-                if world.player.taken(self.cursor) {
-                    match world.return_node(self.cursor) {
-                        Ok(0) => {
-                            self.note = "Devolvida (grátis)".into();
-                            Reply::Saved(Sfx::Block)
-                        }
-                        Ok(price) => {
-                            self.note = format!("Devolvida ({price} frag)");
-                            Reply::Saved(Sfx::Block)
-                        }
-                        Err(why) => {
-                            self.note = refusal_text(why);
-                            Reply::Refused
-                        }
-                    }
-                } else {
-                    match world.take_node(self.cursor) {
-                        Ok(1) => {
-                            self.note = "Casa pega!".into();
-                            Reply::Saved(Sfx::LevelUp)
-                        }
-                        Ok(n) => {
-                            self.note = format!("{n} casas pegas!");
-                            Reply::Saved(Sfx::LevelUp)
-                        }
-                        Err(why) => {
-                            self.note = refusal_text(why);
-                            Reply::Refused
-                        }
-                    }
-                }
+                self.branch_from = None;
+                self.confirm_node(world)
             }
             Inventory | Back | Pause => Reply::Pass,
             _ => Reply::Moved,
         }
+    }
+
+    fn cycle_branch(&mut self, tree: &Tree, forward: bool) {
+        let pivot = self.branch_from.unwrap_or(self.cursor);
+        let mut ring = neighbors_clockwise(tree, pivot);
+        if ring.is_empty() {
+            return;
+        }
+        self.branch_from = Some(pivot);
+        if self.cursor == pivot {
+            self.cursor = if forward { ring[0] } else { *ring.last().unwrap() };
+        } else if let Some(at) = ring.iter().position(|&id| id == self.cursor) {
+            let len = ring.len();
+            let next = if forward { (at + 1) % len } else { (at + len - 1) % len };
+            self.cursor = ring[next];
+        } else {
+            ring.sort_unstable();
+            self.cursor = ring[0];
+        }
+    }
+
+    fn confirm_node(&mut self, world: &mut World) -> Reply {
+        if world.player.taken(self.cursor) {
+            match world.return_node(self.cursor) {
+                Ok(0) => {
+                    self.note = "Devolvida (grátis)".into();
+                    Reply::Saved(Sfx::Block)
+                }
+                Ok(price) => {
+                    self.note = format!("Devolvida ({price} frag)");
+                    Reply::Saved(Sfx::Block)
+                }
+                Err(why) => {
+                    self.note = refusal_text(why);
+                    Reply::Refused
+                }
+            }
+        } else {
+            match world.take_node(self.cursor) {
+                Ok(1) => {
+                    self.note = "Casa pega!".into();
+                    Reply::Saved(Sfx::LevelUp)
+                }
+                Ok(n) => {
+                    self.note = format!("{n} casas pegas!");
+                    Reply::Saved(Sfx::LevelUp)
+                }
+                Err(why) => {
+                    self.note = refusal_text(why);
+                    Reply::Refused
+                }
+            }
+        }
+    }
+
+    /// Processa mouse na tela da árvore: hover seleciona nó, clique esquerdo pega/devolve,
+    /// arraste direito/meio move a câmera e roda do mouse alterna o zoom.
+    pub fn mouse(&mut self, world: &mut World, input: MouseInput) -> Reply {
+        let (mx, my) = input.pos;
+        let prev = self.last_mouse;
+        self.last_mouse = Some((mx, my));
+        let moved = prev.is_some_and(|(px, py)| (mx - px).abs() > 0.4 || (my - py).abs() > 0.4);
+
+        if let Some(choice) = self.confirm_reset {
+            let r = Rect::new(56.0, 50.0, 208.0, 74.0);
+            for i in 0..2 {
+                let bx = r.x + 26.0 + i as f32 * 86.0;
+                let by = r.y + 44.0;
+                let br = Rect::new(bx, by, 70.0, 18.0);
+                if br.contains(vec2(mx, my)) {
+                    if moved {
+                        self.confirm_reset = Some(i);
+                    }
+                    if input.left_clicked {
+                        return self.act_confirm(world, i, MenuAction::Confirm);
+                    }
+                }
+            }
+            if input.left_clicked && !r.contains(vec2(mx, my)) {
+                self.confirm_reset = None;
+                return Reply::Moved;
+            }
+            let _ = choice;
+            return Reply::Moved;
+        }
+
+        let in_view = VIEW.contains(vec2(mx, my));
+        if in_view && input.wheel_y.abs() > 0.01 {
+            let want_far = input.wheel_y < 0.0;
+            if want_far != self.zoom_far {
+                self.zoom_far = want_far;
+                self.manual_cam = false;
+                self.note.clear();
+            }
+        }
+
+        let scale = if self.zoom_far { FAR_SCALE } else { NEAR_SCALE };
+        if in_view && input.pan_held && !self.zoom_far {
+            if let Some((px, py)) = prev {
+                let dx = (mx - px) / scale;
+                let dy = (my - py) / scale;
+                if dx.abs() > 0.01 || dy.abs() > 0.01 {
+                    self.cam.0 = (self.cam.0 - dx).clamp(-260.0, 260.0);
+                    self.cam.1 = (self.cam.1 - dy).clamp(-260.0, 260.0);
+                    self.manual_cam = true;
+                }
+            }
+            return Reply::Moved;
+        }
+
+        let hit = if in_view {
+            pick_node(&world.data.tree, self.cam, scale, (mx, my))
+        } else {
+            None
+        };
+
+        if moved && let Some(id) = hit && id != self.cursor {
+            self.cursor = id;
+            self.branch_from = None;
+            self.note.clear();
+        }
+
+        if input.left_clicked && in_view {
+            if let Some(id) = hit {
+                self.cursor = id;
+                self.branch_from = None;
+                return self.confirm_node(world);
+            }
+            // Clicar no medalhão central abre a ascendência.
+            let (cx, cy) = world_to_screen((0.0, 0.0), self.cam, scale);
+            let r = (24.0 * scale).clamp(11.0, 26.0);
+            if (mx - cx).hypot(my - cy) <= r {
+                self.note.clear();
+                return Reply::OpenAscent;
+            }
+        }
+
+        Reply::Moved
     }
 
     fn act_confirm(&mut self, world: &mut World, choice: usize, action: MenuAction) -> Reply {
@@ -273,6 +437,9 @@ impl Treebook {
 
     /// Aproxima a câmera suavemente do alvo a cada quadro.
     pub fn follow(&mut self, world: &World) {
+        if self.manual_cam && !self.zoom_far {
+            return;
+        }
         let target = if self.zoom_far {
             (0.0, 0.0)
         } else {
@@ -287,6 +454,34 @@ impl Treebook {
             self.cam.1 += dy * 0.24;
         }
     }
+}
+
+/// Vizinhas ligadas a `pivot`, ordenadas no sentido horário a partir do alto.
+pub fn neighbors_clockwise(tree: &Tree, pivot: NodeId) -> Vec<NodeId> {
+    let (x0, y0) = tree.node(pivot).pos;
+    let mut list: Vec<NodeId> = tree.next_to(pivot).to_vec();
+    list.sort_by(|&a, &b| {
+        let ang = |id: NodeId| {
+            let (x, y) = tree.node(id).pos;
+            (y - y0).atan2(x - x0)
+        };
+        ang(a).total_cmp(&ang(b))
+    });
+    list
+}
+
+/// Encontra a casa sob o ponto virtual `(mx, my)`, se estiver dentro do raio de clique.
+pub fn pick_node(tree: &Tree, cam: (f32, f32), scale: f32, (mx, my): (f32, f32)) -> Option<NodeId> {
+    let limit = if scale < 0.4 { 7.5 } else { 11.5 };
+    let mut best: Option<(f32, NodeId)> = None;
+    for node in &tree.nodes {
+        let (x, y) = world_to_screen(node.pos, cam, scale);
+        let d = (x - mx).hypot(y - my);
+        if d <= limit && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, node.id));
+        }
+    }
+    best.map(|(_, id)| id)
 }
 
 /// Texto claro em português para uma recusa da árvore.
@@ -304,10 +499,10 @@ pub fn refusal_text(why: TreeRefusal) -> String {
 }
 
 /// Move o cursor para a casa ligada ou mais próxima na direção da seta, de modo previsível e sem
-/// travar: toda casa da roda pode ser alcançada a partir de qualquer outra.
+/// travar: toda casa da constelação pode ser alcançada a partir de qualquer outra.
 pub fn step_cursor(tree: &Tree, current: NodeId, dir: (f32, f32)) -> NodeId {
     let (x0, y0) = tree.node(current).pos;
-    let best_in = |candidates: &[NodeId], min_cos: f32, angle_pen: f32| -> Option<NodeId> {
+    let best_in = |candidates: &[NodeId], min_cos: f32, base: f32, weight: f32| -> Option<NodeId> {
         let mut best: Option<(f32, NodeId)> = None;
         for &id in candidates {
             if id == current {
@@ -323,24 +518,24 @@ pub fn step_cursor(tree: &Tree, current: NodeId, dir: (f32, f32)) -> NodeId {
             if cos < min_cos {
                 continue;
             }
-            let score = dist * (angle_pen - cos);
+            let score = dist * (base - weight * cos);
             if best.is_none_or(|(s, _)| score < s) {
                 best = Some((score, id));
             }
         }
         best.map(|(_, id)| id)
     };
-    // 1) Vizinha ligada na direção pedida.
-    if let Some(id) = best_in(tree.next_to(current), 0.45, 1.5) {
+    // 1) Vizinha diretamente ligada no grafo, com cone generoso para diagonais de clusters.
+    if let Some(id) = best_in(tree.next_to(current), 0.28, 2.2, 1.5) {
         return id;
     }
     let all: Vec<NodeId> = (0..NODES as u8).map(NodeId).collect();
     // 2) Casa mais próxima no cone da direção.
-    if let Some(id) = best_in(&all, 0.50, 2.0) {
+    if let Some(id) = best_in(&all, 0.55, 2.4, 1.5) {
         return id;
     }
     // 3) Fallback no semiplano à frente, para nunca travar em pontas.
-    if let Some(id) = best_in(&all, 0.10, 2.6) {
+    if let Some(id) = best_in(&all, 0.12, 2.8, 1.4) {
         return id;
     }
     current
@@ -391,8 +586,8 @@ fn inside(r: Rect, (x, y): (f32, f32), margin: f32) -> bool {
 fn starfield(cam: (f32, f32), scale: f32, clock: u32) {
     draw_rectangle(VIEW.x, VIEW.y, VIEW.w, VIEW.h, Color::new(0.05, 0.04, 0.11, 1.0));
     let (ox, oy) = world_to_screen((0.0, 0.0), cam, scale);
-    // Anéis sutis da constelação centrados na roda.
-    for (rad, a) in [(64.0, 0.11), (100.0, 0.07), (154.0, 0.09), (190.0, 0.06)] {
+    // Anéis sutis da constelação acompanhando as rodovias e bordas.
+    for (rad, a) in [(58.0, 0.11), (122.0, 0.08), (164.0, 0.07), (226.0, 0.06)] {
         let r = rad * scale;
         if inside(VIEW, (ox, oy), r + 2.0) {
             draw_circle_lines(ox, oy, r, 0.8, Color::new(0.46, 0.42, 0.72, a));
@@ -428,8 +623,9 @@ fn center_medallion(app: &App, sprites: &Sprites, cam: (f32, f32), scale: f32) {
     let class_col = emblem::color(p.class);
     let waiting = p.ascent_points > 0;
     if waiting {
-        let pulse = 0.35 + 0.35 * (app.clock as f32 * 0.10).sin();
-        draw_circle(cx, cy, r + 4.0, Color { a: pulse, ..GOLD });
+        let pulse = 0.45 + 0.35 * (app.clock as f32 * 0.12).sin();
+        draw_circle(cx, cy, r + 4.5, Color { a: pulse * 0.45, ..GOLD });
+        draw_circle_lines(cx, cy, r + 3.0, 1.2, Color { a: pulse, ..GOLD });
     }
     draw_circle(cx, cy, r + 2.0, DARK);
     let rim = if waiting || p.ascent.is_some() { GOLD } else { class_col };
@@ -448,35 +644,33 @@ fn center_medallion(app: &App, sprites: &Sprites, cam: (f32, f32), scale: f32) {
     }
 }
 
-/// Desenha um pilar com moldura em losango ornamentada.
+/// Desenha um pilar com moldura em losango duplo.
 fn draw_pillar_node((x, y): (f32, f32), r: f32, col: Color, flags: [bool; 4]) {
-    let [taken, avail, pending, lit] = flags;
-    if taken {
-        draw_poly(x, y, 4, r + 3.0, 0.0, Color { a: 0.28, ..GOLD });
-    } else if pending || lit {
-        draw_poly(x, y, 4, r + 2.5, 0.0, Color { a: 0.35, ..SKY });
+    let [taken, avail, pending, matches] = flags;
+    if taken || matches {
+        draw_poly(x, y, 4, r + 3.0, 0.0, Color { a: 0.25, ..GOLD });
     }
     let fill = if taken {
         col
     } else if pending {
-        Color::new(0.24, 0.30, 0.44, 1.0)
+        Color::new(0.24, 0.34, 0.50, 1.0)
     } else if avail {
-        Color::new(0.16, 0.15, 0.26, 1.0)
+        Color::new(0.20, 0.18, 0.32, 1.0)
     } else {
-        Color::new(0.10, 0.09, 0.17, 1.0)
+        Color::new(0.11, 0.10, 0.20, 1.0)
     };
     let rim = if taken {
         GOLD
     } else if pending {
         SKY
     } else if avail {
-        Color { a: 0.9, ..col }
+        col
     } else {
-        Color { a: 0.45, ..col }
+        Color { a: 0.55, ..col }
     };
     draw_poly(x, y, 4, r + 1.2, 0.0, DARK);
     draw_poly(x, y, 4, r, 0.0, fill);
-    draw_poly_lines(x, y, 4, r + 0.5, 0.0, 1.3, rim);
+    draw_poly_lines(x, y, 4, r + 0.6, 0.0, 1.4, rim);
     if taken {
         draw_poly(x, y, 4, (r * 0.42).max(1.5), 0.0, PAPER);
     }
@@ -516,7 +710,6 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     }
     let mut pending_edges: Vec<(NodeId, NodeId)> = Vec::new();
     if !pending_path.is_empty() {
-        // Liga a primeira casa do caminho à vizinha já pega.
         let first = pending_path[0];
         if let Some(&anchor) = tree.next_to(first).iter().find(|&&n| p.taken(n)) {
             pending_edges.push((anchor, first));
@@ -529,7 +722,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         pending_edges.contains(&(a, b)) || pending_edges.contains(&(b, a))
     };
 
-    // Ligações entre casas.
+    // Ligações entre casas (as ligadas ao cursor acendem para orientar a navegação).
     for &(a, b) in &tree.links {
         let pa = world_to_screen(tree.node(a).pos, cam, scale);
         let pb = world_to_screen(tree.node(b).pos, cam, scale);
@@ -538,6 +731,7 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         };
         let ta = p.taken(a);
         let tb = p.taken(b);
+        let touches_cursor = a == book.cursor || b == book.cursor;
         if ta && tb {
             let col = style_color(tree.node(a).style);
             draw_line(ca.0, ca.1, cb.0, cb.1, 3.0, Color { a: 0.28, ..col });
@@ -546,6 +740,8 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
             let pulse = 0.65 + 0.35 * (app.clock as f32 * 0.14).sin();
             draw_line(ca.0, ca.1, cb.0, cb.1, 2.8, Color { a: 0.32 * pulse, ..SKY });
             draw_line(ca.0, ca.1, cb.0, cb.1, 1.4, Color { a: pulse, ..SKY });
+        } else if touches_cursor {
+            draw_line(ca.0, ca.1, cb.0, cb.1, 1.4, Color::new(0.72, 0.76, 0.96, 0.92));
         } else if ta || tb {
             draw_line(ca.0, ca.1, cb.0, cb.1, 1.1, Color::new(0.46, 0.48, 0.66, 0.85));
         } else {
@@ -555,16 +751,16 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
 
     center_medallion(app, sprites, cam, scale);
 
-    // Casas da árvore.
+    // Casas da constelação.
     let own_gate = tree.gate_of(p.class);
     let filter = book.highlight;
     for node in &tree.nodes {
         let (x, y) = world_to_screen(node.pos, cam, scale);
         let r = match node.kind {
-            NodeKind::Small => if book.zoom_far { 2.0 } else { 3.5 },
-            NodeKind::Notable => if book.zoom_far { 3.2 } else { 5.6 },
-            NodeKind::Gate => if book.zoom_far { 3.5 } else { 6.0 },
-            NodeKind::Pillar => if book.zoom_far { 4.4 } else { 7.6 },
+            NodeKind::Small => if book.zoom_far { 1.8 } else { 3.4 },
+            NodeKind::Notable => if book.zoom_far { 3.0 } else { 5.4 },
+            NodeKind::Gate => if book.zoom_far { 3.3 } else { 5.8 },
+            NodeKind::Pillar => if book.zoom_far { 4.2 } else { 7.4 },
         };
         if !inside(VIEW, (x, y), r + 3.0) {
             continue;
@@ -572,8 +768,12 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
         let taken = p.taken(node.id);
         let avail = !taken && tree.next_to(node.id).iter().any(|&n| p.taken(n));
         let pending = in_path[usize::from(node.id.0)];
-        let matches = filter.is_some_and(|want| node.stats.iter().any(|&(k, _)| k == want));
+        let matches = filter.is_some_and(|want| match want {
+            Highlight::Stat(k) => node.stats.iter().any(|&(s, _)| s == k),
+            Highlight::Tag(t) => node.tags.iter().any(|&(tag, _)| tag == t),
+        });
         let dimmed = filter.is_some() && !matches && !taken && !pending;
+        let has_tag = !node.tags.is_empty();
         let mut col = style_color(node.style);
         if dimmed {
             col.a = 0.25;
@@ -614,6 +814,9 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
                 draw_circle_lines(x, y, r + 0.4, 1.2, rim);
                 if taken {
                     draw_circle(x, y, (r * 0.38).max(1.2), PAPER);
+                } else if has_tag && !book.zoom_far {
+                    // Marca sutil em losango para notáveis que fortalecem categorias de skills.
+                    draw_poly_lines(x, y, 4, r * 0.55, 0.0, 0.9, Color { a: 0.75, ..SKY });
                 }
             }
             NodeKind::Gate => {
@@ -661,8 +864,13 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
                 } else {
                     Color { a: if dimmed { 0.20 } else { 0.45 }, ..col }
                 };
-                draw_circle(x, y, r, fill);
-                draw_circle_lines(x, y, r + 0.2, 0.9, rim);
+                if has_tag {
+                    draw_poly(x, y, 4, r + 0.4, 0.0, fill);
+                    draw_poly_lines(x, y, 4, r + 0.5, 0.0, 0.9, rim);
+                } else {
+                    draw_circle(x, y, r, fill);
+                    draw_circle_lines(x, y, r + 0.2, 0.9, rim);
+                }
             }
         }
     }
@@ -672,15 +880,15 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     let (sx, sy) = world_to_screen(sel.pos, cam, scale);
     if inside(VIEW, (sx, sy), 12.0) {
         let cr = match sel.kind {
-            NodeKind::Small => if book.zoom_far { 2.5 } else { 4.2 },
-            NodeKind::Notable => if book.zoom_far { 3.6 } else { 6.2 },
-            NodeKind::Gate => if book.zoom_far { 3.8 } else { 6.5 },
-            NodeKind::Pillar => if book.zoom_far { 4.8 } else { 8.4 },
+            NodeKind::Small => if book.zoom_far { 2.3 } else { 4.1 },
+            NodeKind::Notable => if book.zoom_far { 3.4 } else { 6.0 },
+            NodeKind::Gate => if book.zoom_far { 3.6 } else { 6.3 },
+            NodeKind::Pillar => if book.zoom_far { 4.6 } else { 8.2 },
         };
         draw_cursor(sx, sy, cr, app.clock);
     }
 
-    // Moldura da área da árvore e faixas de cima/baixo (cobrem qualquer sobra nas bordas).
+    // Moldura da área da árvore e faixas de cima/baixo.
     draw_rectangle(0.0, 0.0, VIEW_W, VIEW.y, Color::new(0.08, 0.07, 0.15, 1.0));
     draw_rectangle(0.0, VIEW.bottom(), VIEW_W, VIEW_H - VIEW.bottom(), Color::new(0.08, 0.07, 0.15, 1.0));
     draw_rectangle(VIEW.right(), VIEW.y, VIEW_W - VIEW.right(), VIEW.h, Color::new(0.08, 0.07, 0.15, 1.0));
@@ -689,8 +897,11 @@ pub fn draw(app: &App, font: &Font, sprites: &Sprites) {
     // Cabeçalho.
     font.draw("Árvore", 5.0, 1.0, GOLD);
     let zoom_tag = if book.zoom_far { "Roda" } else { "Perto" };
-    if let Some(kind) = book.highlight {
-        let label = stat_label(kind, &app.data, font, 108);
+    if let Some(hl) = book.highlight {
+        let label = match hl {
+            Highlight::Stat(kind) => stat_label(kind, &app.data, font, 108),
+            Highlight::Tag(tag) => format!("Skill: {}", tree.tag_name(tag)),
+        };
         let tag = format!("Realce: {label}");
         font.draw(&tag, 52.0, 1.0, SKY);
     } else {
@@ -734,7 +945,7 @@ fn draw_side_panel(
 
     let kind_label = match node.kind {
         NodeKind::Gate => "Portão",
-        NodeKind::Small => "Casa",
+        NodeKind::Small => if !node.tags.is_empty() { "Categoria" } else { "Casa" },
         NodeKind::Notable => "Notável",
         NodeKind::Pillar => "Pilar",
     };
@@ -754,7 +965,7 @@ fn draw_side_panel(
     draw_rectangle(SIDE_X, y + 1.0, SIDE_W as f32, 1.0, Color { a: 0.55, ..col });
     y += 4.0;
 
-    // Descrição / status da casa (em português simples, cabendo no painel).
+    // Descrição / status da casa.
     let max_desc_y = SIDE.bottom() - 48.0;
     for raw_line in node.text.lines() {
         for line in font.wrap(raw_line, SIDE_W) {
@@ -914,11 +1125,13 @@ mod tests {
         for c in HINT.chars() {
             assert!(font.has(c), "falta '{c}' na fonte (HINT)");
         }
-        for s in 0..8 {
-            let h = format!("Notável - {}", style_name(s));
-            assert!(font.width(&h) <= SIDE_W, "cabeçalho longo: {h}");
-            for c in h.chars() {
-                assert!(font.has(c), "falta '{c}' na fonte ({h})");
+        for s in 0..STYLES {
+            for label in ["Notável", "Categoria"] {
+                let h = format!("{label} - {}", style_name(s));
+                assert!(font.width(&h) <= SIDE_W, "cabeçalho longo: {h}");
+                for c in h.chars() {
+                    assert!(font.has(c), "falta '{c}' na fonte ({h})");
+                }
             }
         }
         let root = crate::root();
@@ -936,8 +1149,7 @@ mod tests {
     }
 
     #[test]
-    fn tree_takes_paths_returns_confirms_reset_and_saves_immediately() {
-        use laminas_core::tree::Lane;
+    fn tree_takes_paths_cycles_branches_supports_mouse_and_saves_immediately() {
         let dir = std::env::temp_dir().join(format!("laminas-treebook-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let root = crate::root();
@@ -947,7 +1159,6 @@ mod tests {
             crate::load_texts(&root).unwrap(),
         );
         let mut app = App::new(data.clone(), lands.clone(), texts.clone(), dir.clone());
-        // Cria um Ronin.
         for action in [
             MenuAction::Confirm,
             MenuAction::Confirm,
@@ -977,45 +1188,62 @@ mod tests {
         app.act(MenuAction::More);
         assert!(!app.tree.zoom_far);
 
-        // Realçar percorre os 30 status e volta para None.
+        // Q/R em zoom perto percorre todos os ramos ligados ao portão inicial.
+        let gate = NodeId::gate(0);
+        app.tree.cursor = gate;
+        let expected_neighbors = neighbors_clockwise(&data.tree, gate);
+        let mut visited = Vec::new();
+        for _ in 0..expected_neighbors.len() {
+            app.act(MenuAction::Next);
+            visited.push(app.tree.cursor);
+        }
+        assert_eq!(visited, expected_neighbors);
+
+        // Realçar percorre os 30 status + 9 categorias e volta para None.
         assert_eq!(app.tree.highlight, None);
-        for kind in AffixKind::ALL {
+        for i in 0..Highlight::count() {
             app.act(MenuAction::Filter);
-            assert_eq!(app.tree.highlight, Some(kind));
+            assert_eq!(app.tree.highlight, Highlight::from_index(i));
         }
         app.act(MenuAction::Filter);
         assert_eq!(app.tree.highlight, None);
 
         // Tentar devolver o portão inicial recusa com mensagem.
+        app.tree.cursor = gate;
         app.act(MenuAction::Confirm);
         assert!(!app.tree.note.is_empty());
 
-        // Vai até a 3ª casa do caminho do meio do Ronin e pega o caminho inteiro (3 pontos).
-        let target = NodeId::lane(0, Lane::Middle, 2);
+        // Vai até a notável do cluster principal do Ronin e pega o caminho inteiro.
+        let target = NodeId::main_cluster(0, 2);
         app.tree.cursor = target;
+        let cost = app.session.as_ref().unwrap().world.path_to(target).unwrap().len();
         app.act(MenuAction::Confirm);
         {
             let p = &app.session.as_ref().unwrap().world.player;
-            assert_eq!(p.tree_nodes().len(), 3);
-            assert_eq!(p.points, start_points - 3);
+            assert_eq!(p.tree_nodes().len(), cost);
+            assert_eq!(p.points, start_points - cost as u32);
         }
         // Salvou imediatamente no disco.
         let reloaded = App::new(data.clone(), lands.clone(), texts.clone(), dir.clone());
         assert!(reloaded.has_save());
 
-        // Tentar devolver a 1ª casa (deixaria as outras soltas) recusa com explicação.
-        app.tree.cursor = NodeId::lane(0, Lane::Middle, 0);
-        app.act(MenuAction::Confirm);
-        assert_eq!(app.session.as_ref().unwrap().world.player.tree_nodes().len(), 3);
-        assert!(!app.tree.note.is_empty());
+        // Mouse: clicar em um nó não pego perto da câmera pega ele imediatamente.
+        app.tree.snap(&app.session.as_ref().unwrap().world);
+        let next_node = NodeId::main_cluster(0, 4);
+        let screen_pt = world_to_screen(data.tree.node(next_node).pos, app.tree.cam, NEAR_SCALE);
+        app.tree_mouse(MouseInput {
+            pos: screen_pt,
+            left_clicked: true,
+            ..Default::default()
+        });
+        assert!(app.session.as_ref().unwrap().world.player.taken(next_node));
 
-        // Devolver tudo pede confirmação; sem fragmentos no Nv 11 recusa; com fragmentos limpa tudo e salva.
+        // Devolver tudo pede confirmação; com fragmentos limpa tudo e salva.
         app.act(MenuAction::Erase);
         assert_eq!(app.tree.confirm_reset, Some(0));
         app.act(MenuAction::Confirm); // Voltar
         assert_eq!(app.tree.confirm_reset, None);
-        assert_eq!(app.session.as_ref().unwrap().world.player.tree_nodes().len(), 3);
-        app.session.as_mut().unwrap().world.player.workshop.fragments = 50;
+        app.session.as_mut().unwrap().world.player.workshop.fragments = 80;
         app.act(MenuAction::Erase);
         app.act(MenuAction::Right); // Devolver
         app.act(MenuAction::Confirm);

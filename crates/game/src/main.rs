@@ -203,6 +203,17 @@ async fn run() -> Result<(), String> {
         for action in read_menu(playing).into_iter().chain(frame.menu) {
             app.act(action);
         }
+        if app.screen == Screen::Tree {
+            let (mx, my) = mouse_position();
+            let (_, wheel_y) = mouse_wheel();
+            app.tree_mouse(treebook::MouseInput {
+                pos: canvas.view_pos(mx, my),
+                left_clicked: is_mouse_button_pressed(MouseButton::Left),
+                pan_held: is_mouse_button_down(MouseButton::Right)
+                    || is_mouse_button_down(MouseButton::Middle),
+                wheel_y,
+            });
+        }
         if playing && app.screen.runs_world() {
             latch.read(merge(read_input(), frame.input));
         } else {

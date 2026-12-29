@@ -32,7 +32,7 @@ pub enum SkillId {
     CemPunhos,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
 pub enum Tag {
     Blow,
     Area,
@@ -41,6 +41,27 @@ pub enum Tag {
     Posture,
     Blood,
     Guard,
+    Ambush,
+    Elemental,
+}
+
+impl Tag {
+    pub const ALL: [Tag; 9] = [
+        Tag::Blow,
+        Tag::Area,
+        Tag::Shot,
+        Tag::Motion,
+        Tag::Posture,
+        Tag::Blood,
+        Tag::Guard,
+        Tag::Ambush,
+        Tag::Elemental,
+    ];
+
+    /// Máscara de bits para guardar as categorias de uma skill no começo do uso.
+    pub fn mask(tags: &[Tag]) -> u16 {
+        tags.iter().fold(0, |acc, &t| acc | (1 << t as u32))
+    }
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -1,6 +1,7 @@
-//! A árvore de passivas: uma roda de oito estilos, igual para todas as classes. A forma (onde cada
-//! casa fica e a que se liga) é daqui, e é dela que sai o número de cada casa; o que cada uma dá vem
-//! de `data/tree.ron`. Aqui também se pega e se devolve casa.
+//! A árvore de passivas: uma constelação de sete regiões ligadas por duas rodovias (anel interno e
+//! estrada externa), clusters temáticos variados (rodas, garfos, losangos e arcos), casas de
+//! categorias de skills e doze pilares nas bordas. A forma (posições e ligações) é daqui; o
+//! conteúdo de cada casa vem de `data/tree.ron`.
 
 use std::collections::VecDeque;
 
@@ -10,17 +11,31 @@ use crate::data::ClassId;
 use crate::gear::AffixKind;
 use crate::loot::LootDef;
 use crate::player::Player;
+use crate::skill::Tag;
 use crate::world::World;
 
-/// As casas da roda, contando os oito portões.
-pub const NODES: usize = 188;
-const STYLES: u8 = 8;
-/// Onde começa cada trecho da numeração: portões (0), anel, caminhos, fronteiras e os pilares delas.
-const RING: u8 = 8;
-const PATHS: u8 = 24;
-const PATH_HOUSES: u8 = 17;
-const BORDERS: u8 = 160;
-const BORDER_PILLARS: u8 = 184;
+/// As casas da constelação, contando os sete portões das classes.
+pub const NODES: usize = 215;
+pub const STYLES: u8 = 7;
+
+/// Início de cada trecho na numeração estável:
+/// 0..7 portões, 7..21 anel interno, 21..49 saídas e encruzilhadas de setor, 49..77 estrada externa
+/// e fronteiras, 77..126 clusters principais, 126..161 clusters híbridos de fronteira, 161..182
+/// ramos de categoria de skill, 182..203 ramos secundários, 203..215 os 12 pilares.
+const RING: u8 = 7;
+const STARTERS: u8 = 21;
+const HIGHWAYS: u8 = 49;
+const MAIN_CLUSTERS: u8 = 77;
+const BORDER_CLUSTERS: u8 = 126;
+const CATEGORY_ARCS: u8 = 161;
+const SHOULDER_ARCS: u8 = 182;
+const BORDER_PILLARS: u8 = 203;
+const SECTOR_PILLARS: u8 = 210;
+const PLAGUE_PILLAR: u8 = 214;
+
+/// Setores que recebem um pilar na ponta do cluster principal (além dos 7 pilares de fronteira e
+/// da Praga no ramo de veneno do Assassino).
+pub const PILLAR_SECTORS: [u8; 4] = [1, 2, 3, 5];
 
 /// Devolver uma casa custa isto, do nível seguinte ao `FREE_RETURNS_UNTIL` em diante.
 pub const RETURN_PRICE: u32 = 5;
@@ -42,76 +57,95 @@ pub const LIFE_FIRST: [AffixKind; 5] = [
     AffixKind::Thirst,
 ];
 
-/// A roda em números: o raio dos portões, o passo de uma casa à seguinte, e os ângulos, em graus, dos
-/// caminhos dos lados e das três casas de fronteira.
-const GATE_RADIUS: f32 = 64.0;
-const STEP: f32 = 18.0;
-const SIDE_DEG: f32 = 11.0;
-const BORDER_DEG: [f32; 3] = [18.5, 22.5, 26.5];
-const BORDER_STEPS: [f32; 3] = [3.0, 4.0, 3.0];
+const STEP_DEG: f32 = 360.0 / 7.0;
 
-/// O número de uma casa. Sai da forma da roda, e não da ordem do arquivo.
+/// O número de uma casa. Sai da forma da árvore, e não da ordem do arquivo.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct NodeId(pub u8);
 
-/// Os três caminhos que saem de um portão.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lane {
-    Left,
-    Middle,
-    Right,
-}
-
-impl Lane {
-    pub const ALL: [Lane; 3] = [Lane::Left, Lane::Middle, Lane::Right];
-
-    /// Quantas casas o caminho tem.
-    #[allow(clippy::len_without_is_empty)]
-    pub const fn len(self) -> u8 {
-        match self {
-            Lane::Middle => 7,
-            Lane::Left | Lane::Right => 5,
-        }
-    }
-
-    const fn start(self) -> u8 {
-        match self {
-            Lane::Left => 0,
-            Lane::Middle => 5,
-            Lane::Right => 12,
-        }
-    }
-
-    /// O que há em cada casa do caminho, a partir do portão.
-    fn kind(self, at: u8) -> NodeKind {
-        match (self, at) {
-            (Lane::Middle, 6) => NodeKind::Pillar,
-            (Lane::Middle, 2 | 5) | (Lane::Left | Lane::Right, 2 | 4) => NodeKind::Notable,
-            _ => NodeKind::Small,
-        }
-    }
-}
-
 impl NodeId {
-    /// O portão de um estilo, de 0 (Crítico) a 7 (Sangue).
+    /// O portão de uma região, de 0 (Crítico / Ronin) a 6 (Caça / Arqueiro).
     pub const fn gate(style: u8) -> NodeId {
         NodeId(style)
     }
 
-    /// As duas casas do anel entre o portão deste estilo e o seguinte: 0 é a mais perto dele.
+    /// As duas casas do anel interno entre o portão `style` e o seguinte.
     pub const fn ring(style: u8, at: u8) -> NodeId {
         NodeId(RING + 2 * style + at)
     }
 
-    /// Uma casa de um caminho: 0 é a ligada ao portão.
-    pub const fn lane(style: u8, lane: Lane, at: u8) -> NodeId {
-        NodeId(PATHS + PATH_HOUSES * style + lane.start() + at)
+    /// Saída ofensiva (0), saída vital (1), notável inicial (2) e encruzilhada do setor (3).
+    pub const fn starter_part(style: u8, at: u8) -> NodeId {
+        NodeId(STARTERS + 4 * style + at)
     }
 
-    /// Uma das três casas da fronteira entre este estilo e o seguinte: 1 é a notável.
-    pub const fn border(style: u8, at: u8) -> NodeId {
-        NodeId(BORDERS + 3 * style + at)
+    pub const fn arm_off(style: u8) -> NodeId {
+        Self::starter_part(style, 0)
+    }
+
+    pub const fn arm_vit(style: u8) -> NodeId {
+        Self::starter_part(style, 1)
+    }
+
+    pub const fn starter_notable(style: u8) -> NodeId {
+        Self::starter_part(style, 2)
+    }
+
+    pub const fn hub(style: u8) -> NodeId {
+        Self::starter_part(style, 3)
+    }
+
+    /// Estrada externa (0 e 1), notável de bolso intermediária (2) e encruzilhada de fronteira (3).
+    pub const fn highway_part(style: u8, at: u8) -> NodeId {
+        NodeId(HIGHWAYS + 4 * style + at)
+    }
+
+    pub const fn highway(style: u8, at: u8) -> NodeId {
+        Self::highway_part(style, at)
+    }
+
+    pub const fn mid_notable(style: u8) -> NodeId {
+        Self::highway_part(style, 2)
+    }
+
+    pub const fn border_hub(style: u8) -> NodeId {
+        Self::highway_part(style, 3)
+    }
+
+    /// Uma das 7 casas do cluster principal de um setor.
+    pub const fn main_cluster(style: u8, at: u8) -> NodeId {
+        NodeId(MAIN_CLUSTERS + 7 * style + at)
+    }
+
+    /// Uma das 5 casas do cluster híbrido de fronteira entre `style` e o próximo setor.
+    pub const fn border_cluster(style: u8, at: u8) -> NodeId {
+        NodeId(BORDER_CLUSTERS + 5 * style + at)
+    }
+
+    /// Uma das 3 casas do ramo de categoria de skill de um setor.
+    pub const fn category_arc(style: u8, at: u8) -> NodeId {
+        NodeId(CATEGORY_ARCS + 3 * style + at)
+    }
+
+    /// Uma das 3 casas do ramo secundário (vitalidade/utilidade) ligado à estrada `style`.
+    pub const fn shoulder_arc(style: u8, at: u8) -> NodeId {
+        NodeId(SHOULDER_ARCS + 3 * style + at)
+    }
+
+    /// Um dos 7 pilares de fronteira (0..7).
+    pub const fn border_pillar(style: u8) -> NodeId {
+        NodeId(BORDER_PILLARS + style)
+    }
+
+    /// Um dos 4 pilares de ponta de setor (`PILLAR_SECTORS`).
+    pub const fn sector_pillar(slot: u8) -> NodeId {
+        NodeId(SECTOR_PILLARS + slot)
+    }
+
+    /// O pilar Praga, na ponta do ramo de veneno do Assassino.
+    pub const fn plague_pillar() -> NodeId {
+        NodeId(PLAGUE_PILLAR)
     }
 }
 
@@ -161,7 +195,7 @@ impl Pillar {
 pub struct Node {
     pub id: NodeId,
     pub kind: NodeKind,
-    /// De que estilo é a casa, para a cor. No anel e nas fronteiras, o do portão mais perto.
+    /// De que região é a casa, para a cor (0..7).
     pub style: u8,
     /// Onde fica, com o centro da roda em (0, 0) e o y para baixo.
     pub pos: (f32, f32),
@@ -169,6 +203,8 @@ pub struct Node {
     pub text: String,
     /// Na medida da `Sheet`: 0,04 é 4%, e mana e fôlego são pontos.
     pub stats: Vec<(AffixKind, f32)>,
+    /// Bônus de dano para skills com esta categoria (`Tag`): 0,08 é +8%.
+    pub tags: Vec<(Tag, f32)>,
     pub pillar: Option<Pillar>,
 }
 
@@ -181,6 +217,10 @@ pub struct Tree {
     /// A medida da casa pequena de cada status e a frase que a descreve.
     small: [f32; 30],
     says: Vec<String>,
+    /// Medida da casa pequena de categoria de skill e textos de cada categoria.
+    tag_small: f32,
+    tag_names: Vec<String>,
+    tag_says: Vec<String>,
 }
 
 /// Por que uma casa não pôde ser pega ou devolvida.
@@ -201,16 +241,19 @@ pub enum TreeRefusal {
     Fragments(u32),
 }
 
-/// O portão de cada classe. O do Veneno ainda não é de ninguém.
+/// O portão de cada classe no sentido horário, de modo que cada classe fique entre suas duas
+/// vizinhas mais afins:
+/// 0 Ronin (Crítico) - 1 Assassino (Sombra) - 2 Mago (Fogo) - 3 Monge (Fluxo)
+/// - 4 Cavaleiro (Defesa) - 5 Berserker (Fúria) - 6 Arqueiro (Caça).
 const fn gate_of(class: ClassId) -> NodeId {
     NodeId::gate(match class {
         ClassId::Ronin => 0,
         ClassId::Assassin => 1,
-        ClassId::Mage => 3,
-        ClassId::Monk => 4,
-        ClassId::Knight => 5,
-        ClassId::Berserker => 6,
-        ClassId::Archer => 7,
+        ClassId::Mage => 2,
+        ClassId::Monk => 3,
+        ClassId::Knight => 4,
+        ClassId::Berserker => 5,
+        ClassId::Archer => 6,
     })
 }
 
@@ -240,10 +283,26 @@ impl Tree {
         self.small[kind as usize]
     }
 
+    /// Quanto uma casa pequena de categoria de skill dá.
+    pub fn tag_small(&self) -> f32 {
+        self.tag_small
+    }
+
+    /// Nome curto em português de uma categoria de skill (para cabeçalhos e realce).
+    pub fn tag_name(&self, tag: Tag) -> &str {
+        &self.tag_names[tag as usize]
+    }
+
     /// Uma parcela de status escrita por extenso, como "+4% de dano".
     pub fn says(&self, kind: AffixKind, amount: f32) -> String {
         let value = written(kind, amount);
         self.says[kind as usize].replace("{}", &value)
+    }
+
+    /// Uma parcela de categoria escrita por extenso, como "+8% de dano de Emboscada".
+    pub fn tag_says(&self, tag: Tag, amount: f32) -> String {
+        let value = written_pct(amount);
+        self.tag_says[tag as usize].replace("{}", &value)
     }
 
     /// Se todas as casas de `taken` se ligam ao portão da classe passando só por elas. `taken` não
@@ -295,6 +354,15 @@ fn way(from: &[Option<NodeId>; NODES], id: NodeId) -> Option<Vec<NodeId>> {
     }
     path.reverse();
     (!path.is_empty()).then_some(path)
+}
+
+fn written_pct(amount: f32) -> String {
+    let tenths = (amount * 1000.0).round() as i32;
+    if tenths % 10 == 0 {
+        format!("{}%", tenths / 10)
+    } else {
+        format!("{},{}%", tenths / 10, (tenths % 10).abs())
+    }
 }
 
 /// O número como o jogo o escreve: "1,5%", "4%" ou "5".
@@ -446,7 +514,9 @@ impl World {
 #[derive(Deserialize)]
 struct TreeFile {
     stats: Vec<StatLine>,
-    styles: Vec<StyleFile>,
+    tag_small: f32,
+    tags: Vec<TagLine>,
+    sectors: Vec<SectorFile>,
     borders: Vec<BorderFile>,
     pillars: Vec<PillarFile>,
 }
@@ -459,19 +529,34 @@ struct StatLine {
 }
 
 #[derive(Deserialize)]
-struct StyleFile {
+struct TagLine {
+    tag: Tag,
+    name: String,
+    says: String,
+}
+
+#[derive(Deserialize)]
+struct SectorFile {
     name: String,
     text: String,
     ring: (AffixKind, AffixKind),
-    left: Vec<Entry>,
-    middle: Vec<Entry>,
-    right: Vec<Entry>,
+    arm_off: AffixKind,
+    arm_vit: AffixKind,
+    starter: Entry,
+    hub: AffixKind,
+    main: Vec<Entry>,
+    category: Vec<Entry>,
+    pillar: Option<Pillar>,
 }
 
 #[derive(Deserialize)]
 struct BorderFile {
-    nodes: Vec<Entry>,
-    pillar: Option<Pillar>,
+    highway: (AffixKind, AffixKind),
+    mid: Entry,
+    hub: AffixKind,
+    cluster: Vec<Entry>,
+    shoulder: Vec<Entry>,
+    pillar: Pillar,
 }
 
 #[derive(Deserialize)]
@@ -485,18 +570,17 @@ struct PillarFile {
 #[derive(Deserialize)]
 enum Entry {
     Small(AffixKind),
+    TagSmall(Tag),
     Notable(String, Vec<(AffixKind, f32)>),
-    Pillar(Pillar),
+    TagNotable(String, Vec<(AffixKind, f32)>, Vec<(Tag, f32)>),
 }
 
-/// A posição a `steps` passos dos portões, no ângulo `deg` contado do alto, no sentido do relógio.
-fn polar(steps: f32, deg: f32) -> (f32, f32) {
-    let radius = GATE_RADIUS + STEP * steps;
+/// Posição em coordenadas polares: raio `r`, ângulo `deg` contado do alto no sentido horário.
+fn polar(r: f32, deg: f32) -> (f32, f32) {
     let angle = (deg - 90.0).to_radians();
-    (radius * angle.cos(), radius * angle.sin())
+    (r * angle.cos(), r * angle.sin())
 }
 
-/// Monta a roda casa por casa, na ordem da numeração.
 struct Builder<'a> {
     tree: Tree,
     file: &'a TreeFile,
@@ -515,6 +599,7 @@ impl Builder<'_> {
             name,
             text,
             stats: Vec::new(),
+            tags: Vec::new(),
             pillar: None,
         });
         id
@@ -528,6 +613,14 @@ impl Builder<'_> {
         self.tree.nodes[usize::from(id.0)].stats = vec![(stat, amount)];
     }
 
+    fn tag_small(&mut self, style: u8, pos: (f32, f32), tag: Tag) {
+        let amount = self.tree.tag_small;
+        let name = format!("Skills: {}", self.tree.tag_name(tag));
+        let text = self.tree.tag_says(tag, amount);
+        let id = self.push(style, pos, (NodeKind::Small, name, text));
+        self.tree.nodes[usize::from(id.0)].tags = vec![(tag, amount)];
+    }
+
     fn pillar(&mut self, style: u8, pos: (f32, f32), pillar: Pillar) -> Result<(), String> {
         let found = self.file.pillars.iter().find(|p| p.pillar == pillar);
         let def = found.ok_or_else(|| format!("tree.ron: falta o pilar {pillar:?}"))?;
@@ -537,7 +630,6 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// Uma casa escrita nos dados, que precisa ser do tipo que a forma pede naquele lugar.
     fn entry(
         &mut self,
         style: u8,
@@ -547,7 +639,7 @@ impl Builder<'_> {
     ) -> Result<(), String> {
         match (kind, entry) {
             (NodeKind::Small, &Entry::Small(stat)) => self.small(style, pos, stat),
-            (NodeKind::Pillar, &Entry::Pillar(pillar)) => self.pillar(style, pos, pillar)?,
+            (NodeKind::Small, &Entry::TagSmall(tag)) => self.tag_small(style, pos, tag),
             (NodeKind::Notable, Entry::Notable(name, stats)) => {
                 let stats: Vec<(AffixKind, f32)> = stats
                     .iter()
@@ -559,7 +651,21 @@ impl Builder<'_> {
                 let id = self.push(style, pos, node);
                 self.tree.nodes[usize::from(id.0)].stats = stats;
             }
-            _ => return Err(format!("tree.ron: estilo {style} com casa fora do lugar")),
+            (NodeKind::Notable, Entry::TagNotable(name, stats, tags)) => {
+                let stats: Vec<(AffixKind, f32)> = stats
+                    .iter()
+                    .map(|&(k, v)| (k, if k.flat() { v } else { v / 100.0 }))
+                    .collect();
+                let tags: Vec<(Tag, f32)> = tags.iter().map(|&(t, v)| (t, v / 100.0)).collect();
+                let mut lines: Vec<String> =
+                    tags.iter().map(|&(t, v)| self.tree.tag_says(t, v)).collect();
+                lines.extend(stats.iter().map(|&(k, v)| self.tree.says(k, v)));
+                let node = (NodeKind::Notable, name.clone(), lines.join("\n"));
+                let id = self.push(style, pos, node);
+                self.tree.nodes[usize::from(id.0)].stats = stats;
+                self.tree.nodes[usize::from(id.0)].tags = tags;
+            }
+            _ => return Err(format!("tree.ron: setor {style} com casa fora do lugar")),
         }
         Ok(())
     }
@@ -571,21 +677,25 @@ impl Builder<'_> {
     }
 }
 
-/// Lê `tree.ron` e monta a roda.
+/// Lê `tree.ron` e monta a constelação.
 pub(crate) fn parse(text: &str, loot: &LootDef) -> Result<Tree, String> {
     let file: TreeFile = ron::from_str(text).map_err(|e| format!("tree.ron: {e}"))?;
     let rule = |ok: bool, why: &str| if ok { Ok(()) } else { Err(format!("tree.ron: {why}")) };
     rule(
-        file.styles.len() == usize::from(STYLES) && file.borders.len() == usize::from(STYLES),
-        "são oito estilos e oito fronteiras",
+        file.sectors.len() == usize::from(STYLES) && file.borders.len() == usize::from(STYLES),
+        "são sete setores e sete fronteiras",
     )?;
     rule(file.pillars.len() == Pillar::ALL.len(), "são doze pilares")?;
+    rule(file.tag_small > 0.0, "medida de categoria inválida")?;
     let mut tree = Tree {
         nodes: Vec::with_capacity(NODES),
         links: Vec::new(),
         near: vec![Vec::new(); NODES],
         small: [0.0; 30],
         says: vec![String::new(); 30],
+        tag_small: file.tag_small / 100.0,
+        tag_names: vec![String::new(); Tag::ALL.len()],
+        tag_says: vec![String::new(); Tag::ALL.len()],
     };
     rule(file.stats.len() == AffixKind::ALL.len(), "falta a medida de um status")?;
     for line in &file.stats {
@@ -599,92 +709,268 @@ pub(crate) fn parse(text: &str, loot: &LootDef) -> Result<Tree, String> {
         };
         tree.says[at] = line.says.clone();
     }
+    rule(file.tags.len() == Tag::ALL.len(), "falta uma categoria de skill")?;
+    for line in &file.tags {
+        let at = line.tag as usize;
+        rule(tree.tag_says[at].is_empty(), "categoria repetida")?;
+        rule(!line.name.is_empty() && line.says.contains("{}"), "texto de categoria inválido")?;
+        tree.tag_names[at] = line.name.clone();
+        tree.tag_says[at] = line.says.clone();
+    }
+
     let mut b = Builder {
         tree,
         file: &file,
         loot,
     };
-    let turn = |style: u8| 360.0 / f32::from(STYLES) * f32::from(style);
+    let turn = |s: u8| STEP_DEG * f32::from(s);
 
-    for (style, def) in (0..).zip(&file.styles) {
+    // 1. Sete portões das classes (0..7)
+    for (s, def) in (0u8..).zip(&file.sectors) {
         let node = (NodeKind::Gate, def.name.clone(), def.text.clone());
-        b.push(style, polar(0.0, turn(style)), node);
+        b.push(s, polar(58.0, turn(s)), node);
     }
-    for (style, def) in (0..).zip(&file.styles) {
-        for (at, stat) in [def.ring.0, def.ring.1].into_iter().enumerate() {
-            let near = (style + at as u8) % STYLES;
-            let deg = turn(style) + 15.0 * (at + 1) as f32;
-            b.small(near, polar(0.0, deg), stat);
+
+    // 2. Anel interno entre portões (7..21)
+    for (s, def) in (0u8..).zip(&file.sectors) {
+        let t = turn(s);
+        let ns = (s + 1) % STYLES;
+        b.small(s, polar(66.0, t + STEP_DEG / 3.0), def.ring.0);
+        b.small(ns, polar(66.0, t + 2.0 * STEP_DEG / 3.0), def.ring.1);
+    }
+
+    // 3. Saídas duplas (ofensiva e vital), notável inicial e encruzilhada do setor (21..49)
+    for (s, def) in (0u8..).zip(&file.sectors) {
+        let t = turn(s);
+        b.small(s, polar(90.0, t - 11.5), def.arm_off);
+        b.small(s, polar(90.0, t + 11.5), def.arm_vit);
+        b.entry(s, polar(96.0, t), NodeKind::Notable, &def.starter)?;
+        b.small(s, polar(122.0, t), def.hub);
+    }
+
+    // 4. Estrada externa, notável intermediária e encruzilhada de fronteira (49..77)
+    for (s, def) in (0u8..).zip(&file.borders) {
+        let t = turn(s);
+        let ns = (s + 1) % STYLES;
+        b.small(s, polar(136.0, t + STEP_DEG * 0.30), def.highway.0);
+        b.small(ns, polar(136.0, t + STEP_DEG * 0.70), def.highway.1);
+        b.entry(s, polar(104.0, t + STEP_DEG * 0.50), NodeKind::Notable, &def.mid)?;
+        b.small(s, polar(164.0, t + STEP_DEG * 0.50), def.hub);
+    }
+
+    // 5. Sete clusters principais (77..126), alternando roda dupla (pares) e garfo triplo (ímpares)
+    for (s, def) in (0u8..).zip(&file.sectors) {
+        rule(def.main.len() == 7, "cluster principal precisa de 7 casas")?;
+        let t = turn(s);
+        let layout: [(f32, f32, NodeKind); 7] = if s % 2 == 0 {
+            [
+                (150.0, t - 7.0, NodeKind::Small),
+                (150.0, t + 7.0, NodeKind::Small),
+                (180.0, t - 8.0, NodeKind::Notable),
+                (180.0, t + 8.0, NodeKind::Notable),
+                (208.0, t - 5.5, NodeKind::Small),
+                (208.0, t + 5.5, NodeKind::Small),
+                (226.0, t, NodeKind::Notable),
+            ]
+        } else {
+            [
+                (150.0, t, NodeKind::Small),
+                (174.0, t - 7.5, NodeKind::Small),
+                (174.0, t + 7.5, NodeKind::Small),
+                (202.0, t - 8.2, NodeKind::Notable),
+                (202.0, t + 8.2, NodeKind::Notable),
+                (178.0, t, NodeKind::Small),
+                (224.0, t, NodeKind::Notable),
+            ]
+        };
+        for ((r, deg, kind), entry) in layout.into_iter().zip(&def.main) {
+            b.entry(s, polar(r, deg), kind, entry)?;
         }
     }
-    for (style, def) in (0..).zip(&file.styles) {
-        for (lane, entries) in Lane::ALL.into_iter().zip([&def.left, &def.middle, &def.right]) {
-            rule(entries.len() == usize::from(lane.len()), "caminho do tamanho errado")?;
-            let aside = match lane {
-                Lane::Left => -SIDE_DEG,
-                Lane::Middle => 0.0,
-                Lane::Right => SIDE_DEG,
-            };
-            for (at, entry) in (0..).zip(entries) {
-                let pos = polar(f32::from(at) + 1.0, turn(style) + aside);
-                b.entry(style, pos, lane.kind(at), entry)?;
-            }
+
+    // 6. Sete clusters híbridos de fronteira (126..161), alternando arco-losango e pipa
+    for (s, def) in (0u8..).zip(&file.borders) {
+        rule(def.cluster.len() == 5, "cluster de fronteira precisa de 5 casas")?;
+        let t = turn(s) + STEP_DEG * 0.50;
+        let ns = (s + 1) % STYLES;
+        let layout: [(f32, f32, u8, NodeKind); 5] = if s % 2 == 0 {
+            [
+                (190.0, t - 5.8, s, NodeKind::Small),
+                (190.0, t + 5.8, ns, NodeKind::Small),
+                (214.0, t - 4.8, s, NodeKind::Small),
+                (214.0, t + 4.8, ns, NodeKind::Small),
+                (234.0, t, s, NodeKind::Notable),
+            ]
+        } else {
+            [
+                (190.0, t, s, NodeKind::Notable),
+                (212.0, t - 5.5, s, NodeKind::Small),
+                (212.0, t + 5.5, ns, NodeKind::Small),
+                (212.0, t, ns, NodeKind::Small),
+                (234.0, t, ns, NodeKind::Notable),
+            ]
+        };
+        for ((r, deg, st, kind), entry) in layout.into_iter().zip(&def.cluster) {
+            b.entry(st, polar(r, deg), kind, entry)?;
         }
     }
-    for (style, def) in (0..).zip(&file.borders) {
-        rule(def.nodes.len() == 3, "fronteira do tamanho errado")?;
-        for (at, entry) in def.nodes.iter().enumerate() {
-            let kind = if at == 1 {
-                NodeKind::Notable
-            } else {
-                NodeKind::Small
-            };
-            // A terceira casa já é do estilo seguinte.
-            let near = (style + u8::from(at == 2)) % STYLES;
-            let pos = polar(BORDER_STEPS[at], turn(style) + BORDER_DEG[at]);
-            b.entry(near, pos, kind, entry)?;
+
+    // 7. Sete ramos de categoria de skill (161..182)
+    for (s, def) in (0u8..).zip(&file.sectors) {
+        rule(def.category.len() == 3, "ramo de categoria precisa de 3 casas")?;
+        let t = turn(s) + 14.3;
+        let layout = [
+            (162.0, t, NodeKind::Small),
+            (188.0, t - 0.5, NodeKind::Small),
+            (216.0, t, NodeKind::Notable),
+        ];
+        for ((r, deg, kind), entry) in layout.into_iter().zip(&def.category) {
+            b.entry(s, polar(r, deg), kind, entry)?;
         }
     }
-    for (style, def) in (0..).zip(&file.borders) {
-        // Uma fronteira sim, uma não: assim o número de cada pilar não muda com os dados.
-        rule(def.pillar.is_some() == (style % 2 == 0), "pilar de fronteira fora do lugar")?;
-        if let Some(pillar) = def.pillar {
-            // Meia casa além do fim dos caminhos dos lados.
-            b.pillar(style, polar(5.45, turn(style) + BORDER_DEG[1]), pillar)?;
+
+    // 8. Sete ramos secundários (vitalidade / utilidade / resistências, 182..203)
+    for (s, def) in (0u8..).zip(&file.borders) {
+        rule(def.shoulder.len() == 3, "ramo secundário precisa de 3 casas")?;
+        let ns = (s + 1) % STYLES;
+        let t = turn(s) + STEP_DEG - 14.3;
+        let layout = [
+            (162.0, t, NodeKind::Small),
+            (188.0, t + 0.5, NodeKind::Small),
+            (216.0, t, NodeKind::Notable),
+        ];
+        for ((r, deg, kind), entry) in layout.into_iter().zip(&def.shoulder) {
+            b.entry(ns, polar(r, deg), kind, entry)?;
         }
     }
+
+    // 9. Os 12 pilares (203..215): 7 nas pontas de fronteira, 4 em pontas de setor e Praga no
+    //    ramo de veneno do Assassino.
+    for (s, def) in (0u8..).zip(&file.borders) {
+        let t = turn(s) + STEP_DEG * 0.50;
+        b.pillar(s, polar(258.0, t), def.pillar)?;
+    }
+    for &s in &PILLAR_SECTORS {
+        let pillar = file.sectors[usize::from(s)]
+            .pillar
+            .ok_or_else(|| format!("tree.ron: falta o pilar do setor {s}"))?;
+        b.pillar(s, polar(254.0, turn(s)), pillar)?;
+    }
+    for (s, def) in (0u8..).zip(&file.sectors) {
+        if !PILLAR_SECTORS.contains(&s) {
+            rule(def.pillar.is_none(), "pilar de setor fora do lugar")?;
+        }
+    }
+    b.pillar(1, polar(244.0, turn(1) + 14.3), Pillar::Plague)?;
+
     rule(b.tree.nodes.len() == NODES, "número de casas errado")?;
     for pillar in Pillar::ALL {
         let times = b.tree.nodes.iter().filter(|n| n.pillar == Some(pillar));
         rule(times.count() == 1, "cada pilar aparece uma vez")?;
     }
 
-    for style in 0..STYLES {
-        let next = (style + 1) % STYLES;
-        let (one, two) = (NodeId::ring(style, 0), NodeId::ring(style, 1));
-        b.link(NodeId::gate(style), one);
-        b.link(one, two);
-        b.link(two, NodeId::gate(next));
-        for lane in Lane::ALL {
-            b.link(NodeId::gate(style), NodeId::lane(style, lane, 0));
-            for at in 1..lane.len() {
-                b.link(NodeId::lane(style, lane, at - 1), NodeId::lane(style, lane, at));
-            }
+    // Ligações da constelação (100% planares, sem cruzamentos)
+    for s in 0..STYLES {
+        let ns = (s + 1) % STYLES;
+        let gate = NodeId::gate(s);
+        let (r0, r1) = (NodeId::ring(s, 0), NodeId::ring(s, 1));
+        b.link(gate, r0);
+        b.link(r0, r1);
+        b.link(r1, NodeId::gate(ns));
+
+        let (ao, av, sn, hb) = (
+            NodeId::arm_off(s),
+            NodeId::arm_vit(s),
+            NodeId::starter_notable(s),
+            NodeId::hub(s),
+        );
+        b.link(gate, ao);
+        b.link(gate, av);
+        b.link(ao, sn);
+        b.link(av, sn);
+        b.link(ao, hb);
+        b.link(av, hb);
+
+        let (ha, hwb, mn, bh) = (
+            NodeId::highway(s, 0),
+            NodeId::highway(s, 1),
+            NodeId::mid_notable(s),
+            NodeId::border_hub(s),
+        );
+        b.link(hb, ha);
+        b.link(ha, hwb);
+        b.link(hwb, NodeId::hub(ns));
+        b.link(av, ha);
+        b.link(NodeId::arm_off(ns), hwb);
+        b.link(r0, mn);
+        b.link(r1, mn);
+        b.link(mn, ha);
+        b.link(mn, hwb);
+        b.link(ha, bh);
+        b.link(hwb, bh);
+
+        // Cluster principal
+        let m = |i| NodeId::main_cluster(s, i);
+        if s % 2 == 0 {
+            b.link(hb, m(0));
+            b.link(m(0), m(2));
+            b.link(m(2), m(4));
+            b.link(m(4), m(6));
+            b.link(hb, m(1));
+            b.link(m(1), m(3));
+            b.link(m(3), m(5));
+            b.link(m(5), m(6));
+        } else {
+            b.link(hb, m(0));
+            b.link(m(0), m(1));
+            b.link(m(1), m(3));
+            b.link(m(3), m(6));
+            b.link(m(0), m(2));
+            b.link(m(2), m(4));
+            b.link(m(4), m(6));
+            b.link(m(0), m(5));
+            b.link(m(1), m(5));
+            b.link(m(2), m(5));
+            b.link(m(5), m(6));
         }
-        // O arco de fora: o fim dos lados se liga à quinta casa do meio.
-        for side in [Lane::Left, Lane::Right] {
-            let fifth = NodeId::lane(style, Lane::Middle, 4);
-            b.link(NodeId::lane(style, side, side.len() - 1), fifth);
+
+        // Cluster híbrido de fronteira
+        let bc = |i| NodeId::border_cluster(s, i);
+        if s % 2 == 0 {
+            b.link(bh, bc(0));
+            b.link(bc(0), bc(2));
+            b.link(bc(2), bc(4));
+            b.link(bh, bc(1));
+            b.link(bc(1), bc(3));
+            b.link(bc(3), bc(4));
+        } else {
+            b.link(bh, bc(0));
+            b.link(bc(0), bc(1));
+            b.link(bc(1), bc(4));
+            b.link(bc(0), bc(2));
+            b.link(bc(2), bc(4));
+            b.link(bc(0), bc(3));
+            b.link(bc(3), bc(4));
         }
-        let [first, middle, last] = [0, 1, 2].map(|at| NodeId::border(style, at));
-        b.link(NodeId::lane(style, Lane::Right, 1), first);
-        b.link(first, middle);
-        b.link(middle, last);
-        b.link(last, NodeId::lane(next, Lane::Left, 1));
-        if style % 2 == 0 {
-            b.link(middle, NodeId(BORDER_PILLARS + style / 2));
-        }
+
+        // Ramo de categoria e ramo secundário
+        b.link(ha, NodeId::category_arc(s, 0));
+        b.link(NodeId::category_arc(s, 0), NodeId::category_arc(s, 1));
+        b.link(NodeId::category_arc(s, 1), NodeId::category_arc(s, 2));
+
+        b.link(hwb, NodeId::shoulder_arc(s, 0));
+        b.link(NodeId::shoulder_arc(s, 0), NodeId::shoulder_arc(s, 1));
+        b.link(NodeId::shoulder_arc(s, 1), NodeId::shoulder_arc(s, 2));
+
+        // Pilar de fronteira
+        b.link(bc(4), NodeId::border_pillar(s));
     }
+
+    for (slot, &s) in PILLAR_SECTORS.iter().enumerate() {
+        b.link(NodeId::main_cluster(s, 6), NodeId::sector_pillar(slot as u8));
+    }
+    b.link(NodeId::category_arc(1, 2), NodeId::plague_pillar());
+
     for near in &mut b.tree.near {
         near.sort_unstable();
     }

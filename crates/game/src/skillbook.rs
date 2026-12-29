@@ -200,7 +200,7 @@ pub fn damage_of(world: &World, data: &GameData, skill: SkillId) -> Option<i32> 
         sword_level: p.memory(sword.id).level,
         class_mult: (1.0 + p.stat(AffixKind::Edge))
             * p.edge(sword.id)
-            * (1.0 + p.stat(AffixKind::Skill))
+            * (1.0 + p.stat(AffixKind::Skill) + p.bonus.skill_tag_bonus(&data.skill(skill).tags))
             * (1.0 + theme),
         posture_broken: false,
         crit: false,
@@ -227,6 +227,8 @@ fn tag_name(tag: Tag) -> &'static str {
         Tag::Posture => "postura",
         Tag::Blood => "sangue",
         Tag::Guard => "defesa",
+        Tag::Ambush => "emboscada",
+        Tag::Elemental => "elemental",
     }
 }
 

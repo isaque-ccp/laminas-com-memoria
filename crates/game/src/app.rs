@@ -470,13 +470,31 @@ impl App {
 
     /// Os comandos da aba Árvore. Devolve `false` para os que trocam de tela.
     fn in_tree(&mut self, action: MenuAction) -> bool {
-        use crate::treebook::Reply;
         let reply = {
             let Some(session) = &mut self.session else {
                 return false;
             };
             self.tree.act(&mut session.world, action)
         };
+        self.apply_tree_reply(reply)
+    }
+
+    /// Entrada de mouse na aba Árvore (hover, clique, arraste de câmera e roda de zoom).
+    pub fn tree_mouse(&mut self, input: crate::treebook::MouseInput) {
+        if self.screen != Screen::Tree {
+            return;
+        }
+        let reply = {
+            let Some(session) = &mut self.session else {
+                return;
+            };
+            self.tree.mouse(&mut session.world, input)
+        };
+        self.apply_tree_reply(reply);
+    }
+
+    fn apply_tree_reply(&mut self, reply: crate::treebook::Reply) -> bool {
+        use crate::treebook::Reply;
         match reply {
             Reply::Pass => return false,
             Reply::Moved => {}

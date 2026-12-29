@@ -158,6 +158,8 @@ pub struct Cast {
     pub(crate) worn: Option<Arc<Outfit>>,
     /// De onde saem os sorteios das chances de efeito deste uso. Zero não sorteia.
     pub(crate) seed: u64,
+    /// Categorias (`Tag`) da skill no momento em que o uso começou.
+    pub(crate) tags: u16,
 }
 
 impl Default for Cast {
@@ -170,6 +172,7 @@ impl Default for Cast {
             prepared: false,
             worn: None,
             seed: 0,
+            tags: 0,
         }
     }
 }
@@ -1159,6 +1162,7 @@ impl Player {
             boost: boost * crate::deeds_b::skill_boost(ki_paid, &worn),
             prepared,
             seed: self.seed_from(&worn),
+            tags: crate::skill::Tag::mask(&def.tags),
             worn: Some(worn),
         };
         self.face(stick);

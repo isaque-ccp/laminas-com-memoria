@@ -389,6 +389,14 @@ impl Canvas {
         draw_texture_ex(&self.target.texture, x * points, y * points, WHITE, params);
     }
 
+    /// Converte uma posição do mouse na janela para coordenadas virtuais (320x180).
+    pub fn view_pos(&self, mx: f32, my: f32) -> (f32, f32) {
+        let dpi = screen_dpi_scale();
+        let (scale, x, y) = fit(screen_width() * dpi, screen_height() * dpi);
+        let px_per_unit = DENSITY * scale / dpi;
+        ((mx - x / dpi) / px_per_unit, (my - y / dpi) / px_per_unit)
+    }
+
     pub fn save(&self, path: &Path) {
         self.target
             .texture

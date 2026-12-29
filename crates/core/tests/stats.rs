@@ -9,7 +9,7 @@ use laminas_core::lands::Realm;
 use laminas_core::loot::{CharmKind, Rarity};
 use laminas_core::math::{Rng, vec2};
 use laminas_core::player::Action;
-use laminas_core::tree::{Lane, NodeId};
+use laminas_core::tree::NodeId;
 use laminas_core::stats::{Sheet, Source, cap};
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
@@ -484,7 +484,7 @@ fn life_is_a_share_of_the_life_of_class_level_and_pieces() {
     close(w.player.max_hp, (bare + 10.0 + fixed) * 1.10);
     // A casa da árvore soma na mesma porcentagem, sem curar.
     let full = w.player.max_hp;
-    assert_eq!(w.take_node(NodeId::lane(5, Lane::Middle, 0)), Ok(1));
+    assert_eq!(w.take_node(NodeId::arm_vit(4)), Ok(1));
     close(w.player.max_hp, (bare + 10.0 + fixed) * 1.13);
     close(w.player.hp, full);
     // Outra peça, e tirar, voltam ao mesmo número, sem curar.

@@ -181,7 +181,9 @@ pub(crate) fn blow_of(attack: &AttackState, player: &Player, sword: &SwordDef, d
         Move::Skill(id) => Some(id),
         _ => None,
     };
-    let skilled = skill.map_or(0.0, |_| bonus.get(AffixKind::Skill));
+    let skilled = skill.map_or(0.0, |_| {
+        bonus.get(AffixKind::Skill) + bonus.tag_damage_for(attack.cast.tags)
+    });
     let ail = Ailing {
         power: [AffixKind::Fire, AffixKind::Venom, AffixKind::Blood].map(|k| bonus.get(k)),
         chance: [AffixKind::Burn, AffixKind::Poison, AffixKind::Bleed].map(|k| bonus.get(k)),

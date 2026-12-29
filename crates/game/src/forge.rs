@@ -72,6 +72,8 @@ pub fn tag_line(tags: &[Tag]) -> String {
             Tag::Posture => "postura",
             Tag::Blood => "sangue",
             Tag::Guard => "defesa",
+            Tag::Ambush => "emboscada",
+            Tag::Elemental => "elemental",
         })
         .collect::<Vec<_>>()
         .join(", ")

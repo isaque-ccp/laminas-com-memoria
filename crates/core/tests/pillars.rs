@@ -210,18 +210,18 @@ fn all_or_nothing_raises_crit_damage_by_60_percent_and_cuts_non_crit_by_20_perce
     let crit_hit = |take: bool| {
         let mut w = arena_high(ClassId::Ronin, SwordId::VentoRaso);
         reach_pillar(&mut w, AllOrNothing, take);
+        let cruel = w.player.stat(Cruel);
         dummy(&mut w, vec2(18.0, 0.0));
         let hold = ticks(0.55);
         let mut events = pinned_step(&mut w, HEAVY, hold);
         events.extend(pinned_step(&mut w, NONE, 60));
-        first_hit(&events)
+        (first_hit(&events), cruel)
     };
-    let (base_crit, was_crit) = crit_hit(false);
-    let (pillar_crit, pillar_was_crit) = crit_hit(true);
+    let ((base_crit, was_crit), base_cruel) = crit_hit(false);
+    let ((pillar_crit, pillar_was_crit), pillar_cruel) = crit_hit(true);
     assert!(was_crit && pillar_was_crit);
-    // Sem o pilar, o caminho do meio de Crítico soma +48% de dano do crítico (2,48x).
-    // Com Tudo ou Nada, soma mais +60% (3,08x).
-    let expected = 3.08 / 2.48;
+    assert!((pillar_cruel - base_cruel - 0.60).abs() < 0.001);
+    let expected = (2.0 + pillar_cruel) / (2.0 + base_cruel);
     ratio(
         pillar_crit as f32 / base_crit as f32,
         expected,
