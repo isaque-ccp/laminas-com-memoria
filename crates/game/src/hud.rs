@@ -195,7 +195,6 @@ pub fn skill_icon(sprites: &Sprites, id: SkillId, at: (f32, f32), scale: f32, ti
 }
 
 /// O ícone de um modificador. Na folha, eles vêm depois das skills.
-#[allow(dead_code)]
 pub fn mod_icon(sprites: &Sprites, id: ModId, at: (f32, f32), scale: f32, tint: Color) {
     build_icon(sprites, art::mod_frame(id), at, scale, tint);
 }

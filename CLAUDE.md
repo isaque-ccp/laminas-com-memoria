@@ -44,7 +44,7 @@ Um PR por tarefa pedida, não por pedaço dela. Um agente que recebeu só um ped
 
 **data**: números em `.ron`, mapas em `.txt` (legenda no começo de `village.txt`), textos em `texts.ron`. **roteiros**: sequências para as fotos. Prefira mudar números em `data`, não no código.
 
-**Testes**: os do núcleo em `crates/core/tests/<assunto>.rs`, com ajudas em `tests/common`; os da tela, dentro de cada arquivo de `crates/game/src`.
+**Testes**: os do núcleo em `crates/core/tests/<assunto>.rs`, com ajudas em `tests/common`; os da tela, dentro de cada arquivo de `crates/game/src` ou, nos maiores, em `<arquivo>/tests.rs`.
 
 **Desenhos e planos**: `docs/superpowers/specs` (o que manda) e `docs/superpowers/plans`. Leia só os da sua tarefa.
 
