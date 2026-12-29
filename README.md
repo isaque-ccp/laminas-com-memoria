@@ -81,6 +81,8 @@ Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça ra
 
 Nos menus: setas ou WASD para andar, Enter para confirmar e Esc para voltar. No controle, A confirma e B volta.
 
+O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia** para "não". A escolha fica guardada.
+
 ## Dicas
 
 - **Mapa:** cada mundo tem o seu, e M mostra só o que já passou pela sua tela. Fogueiras, covis, santuários e chefes aparecem quando você os encontra. O próximo castelo da trilha pisca sempre, e o nome dele fica embaixo do mapa.

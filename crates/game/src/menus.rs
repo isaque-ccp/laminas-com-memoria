@@ -27,7 +27,7 @@ use crate::naming::{self, piece_name};
 use crate::scenery::scatter;
 use crate::session::{fire_name, place_name};
 use crate::screens::{
-    CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
+    CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, FULLSCREEN, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
     title_items,
 };
 use crate::spoils::{Card, rival, sheet};
@@ -335,19 +335,19 @@ fn paused(app: &App, font: &Font, sprites: &Sprites) {
     if let Some(id) = sword {
         moves_of(app, font, sprites, id);
     }
-    panel(sprites, 90.0, top, 140.0, 86.0);
+    panel(sprites, 90.0, top, 140.0, 90.0);
     font.centered("Pausa", MIDDLE, top + 6.0, FADED);
     let volume = format!("{VOLUME}  ← {} →", app.settings.volume);
-    let shake = format!(
-        "{SHAKE}: {}",
-        if app.settings.shake { "sim" } else { "não" }
-    );
+    let choice = |name: &str, on: bool| format!("{name}: {}", if on { "sim" } else { "não" });
+    let shake = choice(SHAKE, app.settings.shake);
+    let fullscreen = choice(FULLSCREEN, app.settings.fullscreen);
     let labels = PAUSE_ITEMS.map(|item| match item {
         VOLUME => volume.as_str(),
         SHAKE => shake.as_str(),
+        FULLSCREEN => fullscreen.as_str(),
         other => other,
     });
-    options(font, &labels, app.cursor, top + 26.0);
+    options(font, &labels, app.cursor, top + 21.0);
 }
 
 /// Os golpes da espada na mão, para lembrar no meio da luta.

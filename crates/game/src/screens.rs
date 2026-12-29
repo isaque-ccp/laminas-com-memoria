@@ -87,8 +87,9 @@ pub const SAVES: &str = "Saves";
 pub const LEAVE: &str = "Sair";
 pub const VOLUME: &str = "Volume";
 pub const SHAKE: &str = "Tremor da tela";
+pub const FULLSCREEN: &str = "Tela cheia";
 pub const SAVE_AND_LEAVE: &str = "Salvar e sair";
-pub const PAUSE_ITEMS: [&str; 4] = [CONTINUE, VOLUME, SHAKE, SAVE_AND_LEAVE];
+pub const PAUSE_ITEMS: [&str; 5] = [CONTINUE, VOLUME, SHAKE, FULLSCREEN, SAVE_AND_LEAVE];
 pub const DOOR_ITEMS: [&str; 2] = ["Enfrentar de novo", "Sair do castelo"];
 pub const CONFIRM_ITEMS: [&str; 2] = ["Voltar", "Apagar"];
 /// As armas no inventário: as da vila e das missões, uma fila para cada reino, com a do chefe no fim, e
@@ -386,7 +387,7 @@ mod tests {
             assert_eq!(after, Screen::Playing, "{screen:?}");
         }
         assert_eq!(
-            next(&Screen::Paused, MenuAction::Confirm, &at(3, true)),
+            next(&Screen::Paused, MenuAction::Confirm, &at(4, true)),
             Screen::Title
         );
         assert_eq!(

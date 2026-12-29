@@ -1110,6 +1110,23 @@ fn volume_stays_between_zero_and_ten_and_is_remembered() {
 }
 
 #[test]
+fn full_screen_is_chosen_in_the_pause_and_remembered() {
+    let dir = folder("tela-cheia");
+    let mut app = open(&dir);
+    assert!(app.settings.fullscreen);
+    start(&mut app);
+    app.act(MenuAction::Pause);
+    for _ in 0..3 {
+        app.act(MenuAction::Down);
+    }
+    app.act(MenuAction::Confirm);
+    assert_eq!((app.settings.fullscreen, &app.screen), (false, &Screen::Paused));
+    assert!(!open(&dir).settings.fullscreen);
+    app.act(MenuAction::Right);
+    assert!(app.settings.fullscreen);
+}
+
+#[test]
 fn training_always_starts_with_full_flasks() {
     use laminas_core::flask::Flask;
     let dir = folder("treino-frascos");

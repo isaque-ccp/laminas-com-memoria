@@ -20,7 +20,7 @@ use laminas_core::gear::Gear;
 
 use crate::backpack::Backpack;
 use crate::forge;
-use crate::screens::{MenuAction, MenuCtx, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, next, stroll};
+use crate::screens::{FULLSCREEN, MenuAction, MenuCtx, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, next, stroll};
 use crate::session::{Moment, Session};
 use crate::storage::{self, LoadOutcome, SAVES, Settings};
 use crate::texts::Texts;
@@ -1044,6 +1044,9 @@ impl App {
             (VOLUME, MenuAction::Right) => settings.volume = (settings.volume + 1).min(10),
             (SHAKE, MenuAction::Left | MenuAction::Right | MenuAction::Confirm) => {
                 settings.shake = !settings.shake;
+            }
+            (FULLSCREEN, MenuAction::Left | MenuAction::Right | MenuAction::Confirm) => {
+                settings.fullscreen = !settings.fullscreen;
             }
             _ => return,
         }
