@@ -5,7 +5,7 @@ use std::path::Path;
 use laminas_core::blood::{Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
-use laminas_core::data::{CHAMPION_SIZE, EnemyKind, SwordId, SwordKind};
+use laminas_core::data::{EnemyKind, SwordId, SwordKind};
 use laminas_core::dens::Den;
 use laminas_core::enemy::{Enemy, EnemyState};
 use laminas_core::field::WaveKind;
@@ -686,12 +686,10 @@ impl Canvas {
                 kind if kind.vassal().is_some() => 1.6,
                 _ => 1.0,
             };
-            let wide = if enemy.den.is_some() {
+            if enemy.crowned() {
                 aura::crown(enemy.pos, session.clock);
-                wide * CHAMPION_SIZE
-            } else {
-                wide
-            };
+            }
+            let wide = wide * enemy.scale();
             // A sombra encolhe com a altura do salto.
             self.shadow(
                 enemy.pos,
@@ -1208,22 +1206,17 @@ impl Canvas {
             look.turn = if look.flip_x { turn } else { turn - PI };
             at += vec2(look.turn.sin(), 1.0 - look.turn.cos()) * 8.0;
         }
-        if enemy.den.is_some() {
-            // O desenho cresce em volta do meio: sobe para o pé continuar no lugar.
-            look.scale = CHAMPION_SIZE;
-            at.y -= (foot - sheet.size().y / 2.0) * (CHAMPION_SIZE - 1.0);
-        }
+        let scale = enemy.scale();
+        // O desenho muda em volta do meio: ajusta para o pé continuar no lugar.
+        look.scale = scale;
+        at.y -= (foot - sheet.size().y / 2.0) * (scale - 1.0);
         self.sprite(sheet, frame, at.x, at.y - lift, look);
     }
 
     fn enemy_signs(&self, session: &Session, enemy: &Enemy) {
         let (x, y) = (enemy.pos.x.round(), enemy.pos.y.round());
         let boss = enemy.kind.boss();
-        let tall = if enemy.den.is_some() {
-            CHAMPION_SIZE
-        } else {
-            1.0
-        };
+        let tall = enemy.scale();
         let head = y - tall
             * match enemy.kind {
                 _ if enemy.submerged => 8.0,
@@ -1262,18 +1255,19 @@ impl Canvas {
             }
         }
         let def = session.world.data.foe(enemy);
-        // Os guardas de castelo e os campeões têm a barra no alto da tela.
-        if boss || enemy.kind.vassal().is_some() || enemy.den.is_some() {
+        // Os guardas de castelo, os campeões e os líderes têm a barra no alto da tela.
+        if boss || enemy.kind.vassal().is_some() || enemy.crowned() {
             return;
         }
+        let w = (16.0 * tall).round();
         if enemy.hp < def.hp {
-            bar(x - 8.0, y + 5.0, 16.0, 3.0, enemy.hp / def.hp, LIFE);
+            bar(x - w / 2.0, y + 5.0, w, 3.0, enemy.hp / def.hp, LIFE);
         }
-        if enemy.posture < def.posture && !enemy.stunned() {
+        if !enemy.small() && enemy.posture < def.posture && !enemy.stunned() {
             bar(
-                x - 8.0,
+                x - w / 2.0,
                 y + 7.0,
-                16.0,
+                w,
                 3.0,
                 enemy.posture / def.posture,
                 GOLD,

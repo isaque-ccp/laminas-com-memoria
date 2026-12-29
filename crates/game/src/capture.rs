@@ -101,6 +101,8 @@ pub enum Cue {
     Vassals,
     /// Derruba o campeão deste covil.
     Den(u8),
+    /// Leva o jogador para perto deste ponto de horda e chama o bando com líder.
+    Horde(u8),
     /// O jogador cai.
     Fall,
     /// Equipa uma skill (ou esvazia) no espaço 0..3, ensinando se preciso.
@@ -341,6 +343,10 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             "portal" => Some(Cue::Portal),
             "guardas" => Some(Cue::Vassals),
             "covil" => Some(Cue::Den(number(word("o número do covil")?)? as u8)),
+            "horda" => match number(word("o número da horda")?)? {
+                n @ 0..=3 => Some(Cue::Horde(n as u8)),
+                _ => return Err(fail("as hordas vão de 0 a 3")),
+            },
             "morre" => Some(Cue::Fall),
             "mana" => Some(Cue::Mana(
                 number(word("a porcentagem")?)?.clamp(0, 100) as u32
@@ -667,6 +673,19 @@ mod tests {
     fn a_script_can_hold_the_use_button() {
         let cues = parse("30 segura").unwrap();
         assert!(matches!(&cues[..], [Cue::Steps(30, i)] if i.interact && i.interact_held));
+    }
+
+    #[test]
+    fn a_script_can_call_a_horde() {
+        assert_eq!(
+            parse("horda 0\nhorda 3").unwrap(),
+            [Cue::Horde(0), Cue::Horde(3)]
+        );
+        assert!(parse("horda -1").is_err());
+        assert!(parse("horda 4").is_err());
+        assert!(parse("horda").unwrap_err().contains("falta"));
+        let script = std::fs::read_to_string(crate::root().join("roteiros/hordas.txt")).unwrap();
+        assert!(parse(&script).unwrap().iter().any(|c| matches!(c, Cue::Horde(_))));
     }
 
     #[test]

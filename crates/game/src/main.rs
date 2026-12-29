@@ -507,6 +507,32 @@ async fn play_script(
                     }
                 }
             }
+            Cue::Horde(n) => {
+                if let Some(session) = &mut app.session {
+                    let world = &mut session.world;
+                    if let Some(center) = world.map.first(laminas_core::map::Marker::Horde(n)) {
+                        let (cx, cy) = laminas_core::map::tile_of(center);
+                        let free = |p| {
+                            !world.map.solid_at(p)
+                                && !world.map.shallow_at(p)
+                                && world.map.reachable(center, p)
+                                && world.map.clear(center, p)
+                        };
+                        let spot = (-4..=4)
+                            .flat_map(|dy| (-4..=4).map(move |dx| (dx, dy)))
+                            .map(|(dx, dy)| {
+                                let x = (cx + dx) as f32 + 0.5;
+                                let y = (cy + dy) as f32 + 0.5;
+                                (dx * dx + dy * dy, laminas_core::math::vec2(x, y) * TILE)
+                            })
+                            .filter(|(_, p)| free(*p))
+                            .min_by_key(|(d2, _)| (d2 - 5).abs())
+                            .map_or(center, |(_, p)| p);
+                        world.player.pos = spot;
+                        world.call_horde(n, Some(true));
+                    }
+                }
+            }
             Cue::Vassals => {
                 if let Some(session) = &mut app.session {
                     session.world.flags.vassals = [true; EnemyKind::VASSALS.len()];
