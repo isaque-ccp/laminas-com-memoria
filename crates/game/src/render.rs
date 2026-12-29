@@ -1,6 +1,7 @@
 use std::cell::Cell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
+use std::sync::Arc;
 
 use laminas_core::blood::{Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
@@ -35,7 +36,7 @@ use crate::farewell::Farewell;
 use crate::font::Font;
 use crate::gauges;
 use crate::glow::{self, Glow};
-use crate::ground::Ground;
+use crate::ground::{Cloths, Ground};
 use crate::hud::{self, DARK, FADED, GOLD, LIFE, ORANGE, PAPER, SKY, bar, rarity_color};
 use crate::melee_fx;
 use crate::wraps;
@@ -135,18 +136,18 @@ fn rise(map: &Map, at: Pos) -> f32 {
     MOST * near * near * (3.0 - 2.0 * near)
 }
 
-/// O desenho de um lugar, pronto desde a abertura para a porta não travar o jogo.
+/// O desenho de um lugar. O chão é pintado aos poucos, perto da câmera.
 struct Stage {
-    scenery: Scenery,
+    scenery: Arc<Scenery>,
     ground: Ground,
     atlas: Atlas,
 }
 
 impl Stage {
-    fn new(map: &Map, images: &[Image]) -> Self {
-        let scenery = Scenery::new(map);
+    fn new(map: &Map, cloths: &Arc<Cloths>) -> Self {
+        let scenery = Arc::new(Scenery::new(map));
         Stage {
-            ground: Ground::new(map, &scenery, images),
+            ground: Ground::new(map, &scenery, cloths),
             atlas: Atlas::new(map, &scenery),
             scenery,
         }
@@ -159,11 +160,12 @@ impl Canvas {
         let target = render_target(size.x as u32, size.y as u32);
         target.texture.set_filter(FilterMode::Nearest);
         let maps = Place::ALL.into_iter().filter_map(|place| lands.map(place));
+        let cloths = Arc::new(Cloths::new(images));
         Canvas {
             sprites: Sprites::load(images),
             font,
             target,
-            stages: maps.map(|map| Stage::new(map, images)).collect(),
+            stages: maps.map(|map| Stage::new(map, &cloths)).collect(),
             here: Cell::new(Place::Village),
             glow: Glow::new(),
         }
@@ -193,7 +195,10 @@ impl Canvas {
         );
         if let (Some(session), true) = (&app.session, over_world) {
             let world = &session.world;
-            self.here.set(world.place);
+            if self.here.get() != world.place {
+                self.stage().ground.forget();
+                self.here.set(world.place);
+            }
             let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
             let at = world.player.pos;
             let pull = session.farewell.as_ref().map_or(Vec2::ZERO, |f| f.pull(at));
