@@ -32,6 +32,17 @@ Vale para todos os modelos. Ele substitui as skills do Superpowers, que só entr
 - **Tarefa grande** (sistema novo, regra nova do jogo ou várias partes): entreviste o usuário até conseguir escrever o desenho. Grave um desenho curto em `docs/superpowers/specs`, com o que conta como pronto, e espere ele aprovar. Depois, sugira uma conversa nova para construir e escreva a mensagem que ele deve colar nela.
 - **No final de qualquer tarefa no código:** a suíte completa e uma única revisão do resultado inteiro, não de cada etapa. Se mexeu em `crates/core`, prefira um modelo de outro fornecedor para revisar.
 
+## Quem faz o quê
+
+Em toda conversa nova, o Opus orquestra e escolhe o modelo de cada parte, sem o usuário precisar pedir. Ao abrir uma conversa para construir algo, abra com o Opus, em esforço médio.
+
+- **Antes de começar,** o Opus divide a tarefa, escolhe o modelo mais barato que dá conta de cada parte e mostra a divisão em uma tabela curta. Não espera resposta para seguir.
+- **Ele não escreve as partes:** delega com `delegate_task`, em paralelo e em cópias separadas quando der. Depois junta, confere, testa e abre o PR. Se a tarefa for tão pequena que explicar custa mais que fazer, ele mesmo faz.
+- **Ponto de partida,** que ele muda conforme a dificuldade e a cota: núcleo e equilíbrio no GPT Astra, telas no Gemini Carbon, textos e tarefas fáceis no GPT Luna, revisão final no Gemini Neon.
+- **Se uma parte falhar,** sobe o modelo só dela. Se a cota de um fornecedor acabar, avisa e troca.
+- **No final,** diz qual modelo fez cada parte.
+- Quem recebeu só um pedaço faz o pedaço e não delega.
+
 ## Como o usuário trabalha
 
 - Textos do jogo, comentários, commits e PRs em português simples; nomes de código em inglês. Commits e PRs sem coautoria nem assinatura do Claude.
