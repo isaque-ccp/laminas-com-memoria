@@ -458,7 +458,7 @@ impl Enemy {
 
     /// O que deixa armado no chão ao cair.
     pub(crate) fn last_mark(&self) -> Option<Mark> {
-        (self.kind == EnemyKind::Toad).then_some(Mark {
+        (self.kind == EnemyKind::Toad && !self.small()).then_some(Mark {
             kind: Burst::Venom,
             pos: self.pos,
             radius: LAST_RADIUS,
@@ -867,6 +867,7 @@ impl Enemy {
         (target, margin): (Option<Vec2>, f32),
         map: &Map,
         may_attack: bool,
+        called: bool,
     ) -> bool {
         self.settle(def, map);
         let to_target = target.map(|t| t - self.pos);
@@ -877,8 +878,7 @@ impl Enemy {
         }
 
         if self.state == EnemyState::Idle
-            && distance <= def.sight
-            && target.is_some_and(|t| map.clear(self.pos, t))
+            && (called || distance <= def.sight && target.is_some_and(|t| map.clear(self.pos, t)))
         {
             self.state = EnemyState::Chase;
         }
@@ -888,7 +888,7 @@ impl Enemy {
             EnemyState::Chase => {
                 self.dir = aim.unwrap_or(self.dir);
                 let from_home = (self.pos - self.home).length();
-                if distance > def.sight * LOSES_SIGHT || from_home > def.sight * LEASH {
+                if (!called && distance > def.sight * LOSES_SIGHT) || from_home > def.sight * LEASH {
                     self.state = EnemyState::Return {
                         left: ticks(RETURN_S),
                     };
