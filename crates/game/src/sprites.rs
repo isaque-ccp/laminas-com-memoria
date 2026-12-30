@@ -32,6 +32,11 @@ pub enum Sheet {
     /// Bragar e Akane caindo.
     BragarFall,
     AkaneFall,
+    /// Os inimigos das dez áreas: javali, arqueiro de ossos, lanterna e o Galhada.
+    Boar,
+    BoneArcher,
+    Lantern,
+    Stag,
     /// A cabeça da serpente, em 16 direções.
     Murasaki,
     Swords,
@@ -107,11 +112,15 @@ pub enum Sheet {
     Orbs,
     /// Projéteis e efeitos das armas e skills novas.
     Shots,
+    /// As raízes do Galhada: rachadura, broto, erguidas e murchas.
+    Roots,
+    /// A flecha do Arqueiro de Ossos, apontando para a direita.
+    BoneArrow,
 }
 
 impl Sheet {
     /// Arquivo, largura e altura de cada quadro, em pixels do desenho.
-    const FILES: [(&str, u16, u16); 77] = [
+    const FILES: [(&str, u16, u16); 83] = [
         ("player.png", 64, 64),
         ("people.png", 64, 64),
         ("slime.png", 64, 64),
@@ -135,6 +144,10 @@ impl Sheet {
         ("akane.png", 128, 96),
         ("bragar_fall.png", 192, 192),
         ("akane_fall.png", 128, 96),
+        ("boar.png", 64, 64),
+        ("bone_archer.png", 96, 64),
+        ("lantern.png", 64, 64),
+        ("stag.png", 128, 112),
         ("murasaki.png", 112, 112),
         ("swords.png", 80, 32),
         ("ground.png", 128, 128),
@@ -189,6 +202,8 @@ impl Sheet {
         ("flasks.png", 32, 32),
         ("orbs.png", 32, 32),
         ("shots.png", 64, 64),
+        ("roots.png", 64, 64),
+        ("bone_arrow.png", 32, 32),
     ];
 
     fn cell(self) -> (u16, u16) {
@@ -433,7 +448,7 @@ mod tests {
     fn every_sheet_of_the_game_loads() {
         let (images, warnings) = load_images(&crate::root().join("assets/sprites"));
         assert!(warnings.is_empty(), "{warnings:?}");
-        assert_eq!(images.len(), Sheet::Shots as usize + 1);
+        assert_eq!(images.len(), Sheet::BoneArrow as usize + 1);
     }
 
     #[test]

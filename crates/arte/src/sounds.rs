@@ -313,6 +313,59 @@ fn croak() -> Vec<i16> {
     })
 }
 
+/// Cascos batendo na terra, quatro vezes depressa: o galope da investida.
+fn hooves() -> Vec<i16> {
+    render(0.40, |_, p, n| {
+        let since = (p * 4.4).fract() * 0.4 / 4.4;
+        let thud = (since * 95.0 * TAU).sin() * (-since * 38.0).exp();
+        (thud + n.next() * 0.35 * (-since * 160.0).exp()) * (1.0 - p * 0.5)
+    })
+}
+
+/// Pancada de chifre ou javali numa árvore: madeira que soa e folhas que caem.
+fn tree_thud() -> Vec<i16> {
+    let mut thump = sweep(150.0, 50.0);
+    render(0.45, move |t, p, n| {
+        let wood = ((t * 190.0 * TAU).sin() + 0.6 * (t * 437.0 * TAU).sin()) * (-t * 18.0).exp();
+        let crack = n.next() * (-t * 60.0).exp();
+        let leaves = n.next() * (t * 60.0 * TAU).sin().abs() * 0.25 * (p * std::f32::consts::PI).sin();
+        thump(p) * (1.0 - p).powi(3) + wood * 0.6 + crack * 0.5 + leaves
+    })
+}
+
+/// A corda do arco solta: um estalo e o zumbido que some.
+fn bowstring() -> Vec<i16> {
+    render(0.30, |t, _, n| {
+        let f = 210.0 * (1.0 + 0.04 * (-t * 30.0).exp());
+        let string = ((t * f * TAU).sin() + 0.5 * (t * f * 2.0 * TAU).sin()
+            + 0.25 * (t * f * 3.0 * TAU).sin())
+            * (-t * 14.0).exp();
+        string + n.next() * 0.3 * (-t * 80.0).exp()
+    })
+}
+
+/// O sopro de fogo da lanterna: um rugido abafado com estalos.
+fn fire_breath() -> Vec<i16> {
+    let (mut low, mut roar) = (0.0, sweep(70.0, 110.0));
+    render(0.48, move |_, p, n| {
+        low += (n.next() - low) * 0.22;
+        let crackle = if n.next() > 0.98 { 0.8 } else { 0.0 };
+        (low * 1.6 + roar(p) * 0.3 + crackle) * (p * 4.0).min(1.0) * (1.0 - p).powf(1.2)
+    })
+}
+
+/// O bramido do Galhada: grave, rouco e descendo.
+fn bellow() -> Vec<i16> {
+    let mut phase = 0.0;
+    render(0.85, move |t, p, n| {
+        let hz = 150.0 - 55.0 * p + 4.0 * (t * 6.0 * TAU).sin();
+        phase = (phase + hz / RATE as f32) % 1.0;
+        let reed: f32 = (1..6).map(|k| (phase * k as f32 * TAU).sin() / k as f32).sum();
+        let swell = (p * 5.0).min(1.0) * (1.0 - p).powf(0.7);
+        (reed * 0.8 + n.next() * 0.12) * swell
+    })
+}
+
 /// Sinos de saque. Cada ataque é uma nota percutida com uma cauda inarmônica.
 /// `bed` são notas que ficam soando por baixo, no volume `swell`: só as peças da épica para cima têm.
 fn chime(notes:&[f32], gap:f32, tail:f32, brass:f32, bed:&[f32], swell:f32) -> Vec<i16> {
@@ -370,6 +423,11 @@ pub fn all() -> Vec<(&'static str, Vec<i16>)> {
         ("venom", venom()),
         ("slither", slither()),
         ("croak", croak()),
+        ("hooves", hooves()),
+        ("tree_thud", tree_thud()),
+        ("bowstring", bowstring()),
+        ("fire_breath", fire_breath()),
+        ("bellow", bellow()),
         // Fio da Forja: um corte que chia ao esfriar.
         ("swing_edge", cut(0.22, (620.0, 1500.0), 0.20, 24.0)),
         // Atiçador: uma estocada com estalos de brasa.
@@ -435,7 +493,7 @@ mod tests {
             "sword_found",
         ];
         assert_eq!(names[..7], expected);
-        assert_eq!(names.len(), 44);
+        assert_eq!(names.len(), 49);
         for (name, samples) in all() {
             assert!(samples.len() < RATE as usize, "{name} dura mais de 1 s");
             let loudest = samples.iter().map(|s| s.unsigned_abs()).max().unwrap();
