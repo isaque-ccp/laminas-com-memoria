@@ -632,8 +632,8 @@ fn a_boar_never_leaves_the_warned_lane() {
 }
 
 /// Galhada olhando para a direita, já preparando o coice, com o jogador a `gap` pixels das costas.
-fn kicking(blocks: &[(usize, usize, char)], gap: f32) -> World {
-    let mut w = room(blocks);
+fn kicking(gap: f32) -> World {
+    let mut w = room(&[]);
     put(&mut w, EnemyKind::Stag, vec2(315.0, at(20, 15).y));
     w.enemies[0].dir = vec2(1.0, 0.0);
     w.enemies[0].state = EnemyState::Recover { left: 300 };
@@ -644,12 +644,14 @@ fn kicking(blocks: &[(usize, usize, char)], gap: f32) -> World {
 
 #[test]
 fn the_kick_pushes_away_and_stops_at_a_tree() {
-    let mut w = kicking(&[], 29.0);
+    let mut w = kicking(29.0);
     let before = w.player.pos.x;
     assert_eq!(hurts(&run(&mut w, NONE, 45)), 1);
     assert!(w.player.pos.x < before - 4.0, "{} não se afastou de {before}", w.player.pos.x);
 
-    let mut w = kicking(&[(18, 15, 'T')], 29.0);
+    // O jogador passa para trás de uma árvore depois do aviso.
+    let mut w = kicking(29.0);
+    w.map = room(&[(18, 15, 'T')]).map;
     assert_eq!(hurts(&run(&mut w, NONE, 45)), 0, "a árvore protege do coice");
 }
 
