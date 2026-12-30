@@ -907,7 +907,9 @@ impl Session {
                 self.save_due = true;
             }
             Event::DenLooted => {
-                self.toast(texts.den_looted.clone());
+                let area = self.world.place.area_level().is_some();
+                let text = if area { &texts.lair_looted } else { &texts.den_looted };
+                self.toast(text.clone());
                 self.save_due = true;
             }
             Event::Entered(place) => {

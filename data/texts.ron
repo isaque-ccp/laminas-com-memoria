@@ -38,7 +38,8 @@
     swamp_opened: "O portal do Pântano se abriu na vila",
     portals_here: "Os portais ficam na praça ao norte da vila",
     den_closed: "Uma corrente prende o baú. Ela só se solta quando o campeão deste covil cair.",
-    den_looted: "Covil vazio. Você já levou o que havia aqui",
+    den_looted: "Covil vazio. Ele se enche de novo quando você descansar",
+    lair_looted: "Covil vazio. Você já levou o que havia aqui",
     seal_closed: "A grade não tem fechadura do lado de cá. Quem guarda a passagem é GUARDA, e ela só se abre com a queda.",
     // As placas dos caminhos, na ordem do mapa: 3 4 5 6 7 8 9 0 u v j k.
     signs: [

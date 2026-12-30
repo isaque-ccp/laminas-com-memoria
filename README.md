@@ -102,7 +102,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 
 ## Dicas
 
-- **Mapa:** cada mundo tem o seu, e M mostra só o que já passou pela sua tela. Fogueiras, covis, santuários e chefes aparecem quando você os encontra. O próximo castelo da trilha pisca sempre, e o nome dele fica embaixo do mapa.
+- **Mapa:** cada mundo tem o seu, e M mostra só o que já passou pela sua tela. Fogueiras, covis, santuários e chefes aparecem quando você os encontra. O próximo passo da trilha pisca sempre, e o nome dele fica embaixo do mapa.
 - Um "!" aparece antes de todo ataque inimigo. Esquive ou defenda na hora do golpe.
 - O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver, o acólito abre três lanças em leque, a víbora dispara em linha reta, o sapo incha e estoura em volta, e Bragar salta na segunda fase.
 - **Esquiva perfeita:** escape no último instante. O tempo fica lento por quase 1 segundo, o fôlego volta e o próximo acerto causa 50% a mais.
@@ -232,8 +232,8 @@ Cada lugar tem a sua, e ela muda enquanto você anda. O tema do chefe entra quan
 |---|---|
 | Vila | Vila do ferreiro |
 | Floresta | Beira da Mata, Mata Fechada, Campina dos Uivos, Bosque do Santuário e Coração da Floresta |
-| Ruínas | Ruínas de Fora, Cemitério, Estrada da Forja e Fundição Velha |
-| Forja | Fortaleza da Forja e arredores |
+| Ruínas | Ruínas de Fora, Cemitério e Estrada da Forja |
+| Forja | Fundição Velha, Fortaleza da Forja e o pátio na porta dela |
 | Carmesim | Jardim Carmesim, Bosque Rubro e Palácio |
 | Pântano | Pântano e Ninho de Escamas |
 | Bragar, Akane, Murasaki | A luta contra cada um |
@@ -490,7 +490,7 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 São três saves independentes, todos com os mesmos mundos e áreas. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado. Saves das versões 8 e 9 abrem; se o save já tinha visitado as Ruínas, o portal continua aberto.
 
-O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 9 e ainda abre a 8; as anteriores não abrem. Ao abrir uma versão 8, peças da Forja passam ao nível 10, de Sangue ao 20, de Veneno ao 30 e as demais ao 1, preservando a força e os status que já tinham. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 10 e ainda abre a 8 e a 9; as anteriores não abrem. Ao abrir uma versão 8, peças da Forja passam ao nível 10, de Sangue ao 20, de Veneno ao 30 e as demais ao 1, preservando a força e os status que já tinham. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
