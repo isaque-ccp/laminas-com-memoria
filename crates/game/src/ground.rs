@@ -9,7 +9,7 @@ use laminas_core::lands::Place;
 use laminas_core::map::{Map, Marker, TILE, Tile};
 use macroquad::prelude::*;
 
-use crate::scenery::{Region, Scenery, scatter, smooth};
+use crate::scenery::{Region, Scenery, fortress_backdrop, passage_spans, scatter, smooth};
 use crate::sprites::{DENSITY, Sheet};
 
 /// Blocos por lado de cada pedaço pintado.
@@ -158,17 +158,27 @@ pub struct Ground {
 impl Ground {
     pub fn new(map: &Map, scenery: &Arc<Scenery>, cloths: &Arc<Cloths>) -> Self {
         Ground {
-            painter: Arc::new(Painter {
-                map: map.clone(),
-                scenery: scenery.clone(),
-                cloths: cloths.clone(),
-                arena: map
-                    .first(Marker::Arena)
-                    .map(|p| (p.x * DENSITY, p.y * DENSITY)),
-            }),
+            painter: Arc::new(Painter::new(map, scenery, cloths)),
             chunks: RefCell::default(),
             done: channel(),
         }
+    }
+
+    /// Pinta em paralelo os pedaços visíveis nesta vista, sem usar OpenGL (para medir CPU).
+    #[cfg(test)]
+    pub(crate) fn paint_cpu(&self, view: Rect) -> usize {
+        let spots = near(&self.painter.map, view, 0);
+        let painter = &self.painter;
+        let painted: Vec<Vec<u8>> = std::thread::scope(|scope| {
+            let jobs: Vec<_> = spots
+                .iter()
+                .map(|&(x, y)| scope.spawn(move || painter.chunk(x, y)))
+                .collect();
+            jobs.into_iter()
+                .map(|job| job.join().expect("a pintura do chão não falha"))
+                .collect()
+        });
+        painted.iter().map(Vec::len).sum()
     }
 
     /// Solta as texturas de um lugar que ficou para trás.
@@ -176,8 +186,8 @@ impl Ground {
         self.chunks.borrow_mut().clear();
     }
 
-    pub fn draw(&self, view: Rect) {
-        self.paint(view);
+    pub fn draw(&self, view: Rect, veiled: bool) {
+        self.paint(view, veiled);
         let size = CHUNK as f32 * TILE;
         let chunks = self.chunks.borrow();
         for spot in near(&self.painter.map, view, 0) {
@@ -193,7 +203,8 @@ impl Ground {
     }
 
     /// Guarda o que ficou pronto, pinta na hora o que já aparece e pede o que vem a seguir.
-    fn paint(&self, view: Rect) {
+    /// Atrás do véu escuro da porta, reparte os pedaços entre quadros para nunca travar.
+    fn paint(&self, view: Rect, veiled: bool) {
         let painter = &self.painter;
         let mut chunks = self.chunks.borrow_mut();
         for (spot, bytes) in self.done.1.try_iter() {
@@ -207,19 +218,33 @@ impl Ground {
             near.filter(|spot| !matches!(chunks.get(spot), Some(Some(_))))
                 .collect()
         };
-        // Só acontece ao chegar a um lugar: quem anda encontra o pedaço já pintado.
-        let now = missing(&chunks, 0);
-        let painted: Vec<Vec<u8>> = std::thread::scope(|scope| {
-            let jobs: Vec<_> = now
-                .iter()
-                .map(|&(x, y)| scope.spawn(move || painter.chunk(x, y)))
+        if veiled {
+            let queued: Vec<Spot> = missing(&chunks, 0)
+                .into_iter()
+                .filter(|spot| !chunks.contains_key(spot))
                 .collect();
-            jobs.into_iter()
-                .map(|job| job.join().expect("a pintura do chão não falha"))
-                .collect()
-        });
-        for (spot, bytes) in now.into_iter().zip(painted) {
-            chunks.insert(spot, Some(texture(&bytes)));
+            for spot in queued {
+                chunks.insert(spot, None);
+                let (painter, done) = (painter.clone(), self.done.0.clone());
+                std::thread::spawn(move || {
+                    let _ = done.send((spot, painter.chunk(spot.0, spot.1)));
+                });
+            }
+        } else {
+            // Só acontece ao chegar a um lugar já sem véu: quem anda encontra o pedaço pintado.
+            let now = missing(&chunks, 0);
+            let painted: Vec<Vec<u8>> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = now
+                    .iter()
+                    .map(|&(x, y)| scope.spawn(move || painter.chunk(x, y)))
+                    .collect();
+                jobs.into_iter()
+                    .map(|job| job.join().expect("a pintura do chão não falha"))
+                    .collect()
+            });
+            for (spot, bytes) in now.into_iter().zip(painted) {
+                chunks.insert(spot, Some(texture(&bytes)));
+            }
         }
         let kept = near(&painter.map, view, KEPT);
         chunks.retain(|spot, _| kept.contains(spot));
@@ -264,29 +289,68 @@ struct Painter {
     cloths: Arc<Cloths>,
     /// Centro da arena, em pixels de desenho.
     arena: Option<(f32, f32)>,
+    passages: Vec<(i32, i32, i32, Place)>,
+    forge_back: Option<(i32, i32, i32)>,
 }
 
 impl Painter {
-    /// O material de um pixel. As bordas entre grama, terra, pedra e água ondulam.
-    fn soil(&self, x: i32, y: i32) -> Soil {
-        let tile = |x: i32, y: i32| self.map.tile(x.div_euclid(PX), y.div_euclid(PX));
-        let of = |tile| match tile {
+    fn new(map: &Map, scenery: &Arc<Scenery>, cloths: &Arc<Cloths>) -> Self {
+        Painter {
+            map: map.clone(),
+            scenery: scenery.clone(),
+            cloths: cloths.clone(),
+            arena: map
+                .first(Marker::Arena)
+                .map(|p| (p.x * DENSITY, p.y * DENSITY)),
+            passages: passage_spans(map),
+            forge_back: fortress_backdrop(map),
+        }
+    }
+
+    fn base_soil(&self, tx: i32, ty: i32) -> Soil {
+        if let Some((x0, x1, dy)) = self.forge_back
+            && (x0..=x1).contains(&tx)
+            && ty < dy
+        {
+            return Soil::Slabs;
+        }
+        let h = self.map.h as i32;
+        for &(x0, x1, dy, to) in &self.passages {
+            let in_mouth = if dy < h / 2 {
+                (x0..=x1).contains(&tx) && (0..=dy).contains(&ty)
+            } else {
+                (x0..=x1).contains(&tx) && (dy..h).contains(&ty)
+            };
+            if in_mouth {
+                let stone = self.map.place().area_level().is_some_and(|n| n >= 6)
+                    && to.area_level().is_none_or(|n| n >= 6);
+                return if stone { Soil::Slabs } else { Soil::Earth };
+            }
+        }
+        match self.map.tile(tx, ty) {
             Tile::Grass | Tile::Tree | Tile::Grave | Tile::Fence | Tile::Lantern => Soil::Grass,
             Tile::Path | Tile::Torii | Tile::Post | Tile::House | Tile::Roof | Tile::Door => {
                 Soil::Earth
             }
+            Tile::Veil(_) if self.map.place() == Place::Heart => Soil::Earth,
             Tile::Floor | Tile::Wall | Tile::Gate | Tile::Seal(_) | Tile::Veil(_) => Soil::Slabs,
             Tile::Bridge => Soil::Planks,
             Tile::Water => Soil::Water,
             Tile::Shallow => Soil::Shallow,
-        };
-        let here = tile(x, y);
-        if matches!(here, Tile::Bridge | Tile::Wall | Tile::Gate | Tile::Veil(_)) {
-            return of(here);
+        }
+    }
+
+    /// O material de um pixel. As bordas entre grama, terra, pedra e água ondulam.
+    fn soil(&self, x: i32, y: i32) -> Soil {
+        let (tx, ty) = (x.div_euclid(PX), y.div_euclid(PX));
+        let here_tile = self.map.tile(tx, ty);
+        let base = self.base_soil(tx, ty);
+        if matches!(here_tile, Tile::Bridge | Tile::Wall | Tile::Gate | Tile::Veil(_)) {
+            return base;
         }
         // No castelo tudo é reto, menos o veneno.
         if self.map.place().castle() {
-            return match of(here) {
+            return match base {
                 Soil::Grass => Soil::Earth,
                 other => other,
             };
@@ -296,9 +360,10 @@ impl Painter {
             (smooth(fx / 23.0, fy / 23.0, seed) - 0.5) * 26.0
                 + (smooth(fx / 7.0, fy / 7.0, seed + 1) - 0.5) * 7.0
         };
-        match of(tile(x + wave(1) as i32, y + wave(3) as i32)) {
+        let (wx, wy) = (x + wave(1) as i32, y + wave(3) as i32);
+        match self.base_soil(wx.div_euclid(PX), wy.div_euclid(PX)) {
             // A ponte e o muro têm lados retos.
-            Soil::Planks => of(here),
+            Soil::Planks => base,
             other => other,
         }
     }
@@ -315,7 +380,9 @@ impl Painter {
     fn sample(&self, soil: Soil, x: i32, y: i32) -> [f32; 3] {
         let place = self.map.place();
         let texture = match soil {
-            Soil::Slabs if matches!(place, Place::Forge | Place::Palace) => &self.cloths.halls,
+            Soil::Slabs if matches!(place, Place::Forge | Place::Foundry | Place::Palace) => {
+                &self.cloths.halls
+            }
             Soil::Grass | Soil::Earth | Soil::Slabs | Soil::Shallow if self.in_swamp() => {
                 &self.cloths.swamp
             }
@@ -323,7 +390,7 @@ impl Painter {
             _ => &self.cloths.ground,
         };
         let column = match soil {
-            Soil::Slabs if place == Place::Forge => 0,
+            Soil::Slabs if matches!(place, Place::Forge | Place::Foundry) => 0,
             Soil::Slabs if place == Place::Palace => 1,
             Soil::Grass => 0,
             Soil::Earth | Soil::Shallow => 1,
@@ -340,17 +407,113 @@ impl Painter {
 
     fn chunk(&self, cx: i32, cy: i32) -> Vec<u8> {
         let (left, top) = (cx * SIDE, cy * SIDE);
+        // Se os 3×3 blocos em volta têm o mesmo material, a borda ondulada não muda nada.
+        let (tx0, ty0) = ((left - EDGE).div_euclid(PX) - 1, (top - EDGE).div_euclid(PX) - 1);
+        let (tw, th) = ((WIDE / PX + 5) as usize, (WIDE / PX + 5) as usize);
+        let mut base_grid = Vec::with_capacity(tw * th);
+        for gy in 0..th as i32 {
+            for gx in 0..tw as i32 {
+                base_grid.push(self.base_soil(tx0 + gx, ty0 + gy));
+            }
+        }
+        let mut uniform = vec![None; tw * th];
+        if !self.map.place().castle() {
+            for gy in 1..th - 1 {
+                for gx in 1..tw - 1 {
+                    let center = base_grid[gy * tw + gx];
+                    let same = (-1..=1).all(|dy| {
+                        (-1..=1).all(|dx| {
+                            base_grid[(gy as i32 + dy) as usize * tw + (gx as i32 + dx) as usize]
+                                == center
+                        })
+                    });
+                    if same {
+                        uniform[gy * tw + gx] = Some(center);
+                    }
+                }
+            }
+        }
         let mut soils = Vec::with_capacity((WIDE * WIDE) as usize);
         for y in 0..WIDE {
+            let wy = top + y - EDGE;
+            let gy = (wy.div_euclid(PX) - ty0) as usize;
             for x in 0..WIDE {
-                soils.push(self.soil(left + x - EDGE, top + y - EDGE));
+                let wx = left + x - EDGE;
+                let gx = (wx.div_euclid(PX) - tx0) as usize;
+                let s = match uniform[gy * tw + gx] {
+                    Some(same) => same,
+                    None => self.soil(wx, wy),
+                };
+                soils.push(s);
             }
         }
         let soil = |x: i32, y: i32| soils[((y + EDGE) * WIDE + x + EDGE) as usize];
+        // Máscara por bloco do pedaço: sombras de muros (bits 9..11) e árvores nos 3×3 vizinhos (bits 0..8).
+        let block = |x: i32, y: i32| {
+            matches!(
+                self.map.tile(x, y),
+                Tile::Wall | Tile::House | Tile::Door | Tile::Roof
+            )
+        };
+        let mut masks = [0u16; (CHUNK * CHUNK) as usize];
+        let mut patches = [0.0f32; ((CHUNK * 2 + 1) * (CHUNK * 2 + 1)) as usize];
+        let mut tints = [[0.0f32; 3]; ((CHUNK * 2 + 1) * (CHUNK * 2 + 1)) as usize];
+        let pw = (CHUNK * 2 + 1) as usize;
+        for gy in 0..=CHUNK * 2 {
+            for gx in 0..=CHUNK * 2 {
+                let wx = left + gx * (PX / 2);
+                let wy = top + gy * (PX / 2);
+                let idx = gy as usize * pw + gx as usize;
+                patches[idx] = smooth(wx as f32 / 90.0, wy as f32 / 90.0, 40);
+                tints[idx] = self.scenery.soil(wx as f32 / DENSITY, wy as f32 / DENSITY);
+            }
+        }
+        for ty in 0..CHUNK {
+            for tx in 0..CHUNK {
+                let (mtx, mty) = (cx * CHUNK + tx, cy * CHUNK + ty);
+                let mut m = 0u16;
+                if !block(mtx, mty) {
+                    if block(mtx, mty - 1) {
+                        m |= 1 << 9;
+                    }
+                    if block(mtx - 1, mty) {
+                        m |= 1 << 10;
+                    }
+                }
+                let forge_tree = self
+                    .forge_back
+                    .is_some_and(|(x0, x1, dy)| (x0 - 1..=x1 + 1).contains(&mtx) && mty <= dy);
+                if !forge_tree {
+                    for oy in -1..=1 {
+                        for ox in -1..=1 {
+                            if self.map.tile(mtx + ox, mty + oy) == Tile::Tree {
+                                m |= 1 << ((oy + 1) * 3 + (ox + 1));
+                            }
+                        }
+                    }
+                }
+                masks[(ty * CHUNK + tx) as usize] = m;
+            }
+        }
         let mut out = vec![0_u8; (SIDE * SIDE * 4) as usize];
         for y in 0..SIDE {
+            let ty = y / PX;
+            let gy = (y / (PX / 2)) as usize;
+            let fy = (y % (PX / 2)) as f32 / (PX / 2) as f32;
             for x in 0..SIDE {
-                let color = self.pixel(&soil, x, y, left + x, top + y);
+                let mask = masks[(ty * CHUNK + x / PX) as usize];
+                let gx = (x / (PX / 2)) as usize;
+                let fx = (x % (PX / 2)) as f32 / (PX / 2) as f32;
+                let idx0 = gy * pw + gx;
+                let idx1 = (gy + 1) * pw + gx;
+                let patch = (patches[idx0] + (patches[idx0 + 1] - patches[idx0]) * fx) * (1.0 - fy)
+                    + (patches[idx1] + (patches[idx1 + 1] - patches[idx1]) * fx) * fy;
+                let tint = std::array::from_fn(|i| {
+                    let top = tints[idx0][i] + (tints[idx0 + 1][i] - tints[idx0][i]) * fx;
+                    let low = tints[idx1][i] + (tints[idx1 + 1][i] - tints[idx1][i]) * fx;
+                    top + (low - top) * fy
+                });
+                let color = self.pixel(&soil, x, y, left + x, top + y, mask, patch, tint);
                 let at = ((y * SIDE + x) * 4) as usize;
                 out[at..at + 4].copy_from_slice(&color);
             }
@@ -369,7 +532,18 @@ impl Painter {
     }
 
     /// A cor de um pixel: (`x`, `y`) no pedaço e (`wx`, `wy`) no mundo.
-    fn pixel(&self, soil: &impl Fn(i32, i32) -> Soil, x: i32, y: i32, wx: i32, wy: i32) -> [u8; 4] {
+    #[allow(clippy::too_many_arguments)]
+    fn pixel(
+        &self,
+        soil: &impl Fn(i32, i32) -> Soil,
+        x: i32,
+        y: i32,
+        wx: i32,
+        wy: i32,
+        mask: u16,
+        patch: f32,
+        tint: [f32; 3],
+    ) -> [u8; 4] {
         let here = soil(x, y);
         let water = |dx: i32, dy: i32| soil(x + dx, y + dy) == Soil::Water;
         if self.map.place().castle() {
@@ -389,24 +563,25 @@ impl Painter {
                     let off = |(dx, dy): (i32, i32)| soil(x + dx, y + dy) != Soil::Earth;
                     ways.into_iter().any(off)
                 });
-                return self.finish(carpet(rug, edge, wx, wy), 1.0, wx, wy);
+                return self.finish(carpet(rug, edge, wx, wy), 1.0, wx, wy, mask, tint);
             }
         }
         if here == Soil::Water {
             let tones = match self.map.place() {
-                Place::Village | Place::Forest | Place::Ruins => CLEAR,
-                Place::Forge => MOLTEN,
+                Place::Forge | Place::Foundry => MOLTEN,
+                Place::Village => CLEAR,
+                place if place.area_level().is_some() => CLEAR,
                 Place::Crimson | Place::Palace => BLOODY,
                 _ => TOXIC,
             };
             return shore(&water, wx, wy, tones);
         }
         if here == Soil::Shallow {
-            return self.puddle(soil, (x, y), (wx, wy));
+            return self.puddle(soil, (x, y), (wx, wy), mask, tint);
         }
         let land = here != Soil::Planks;
         // Barranco: a terra aparece onde o chão termina na água.
-        if land && let Some(deep) = (1..=9).find(|d| water(0, *d)) {
+        if land && water(0, 9) && let Some(deep) = (1..=9).find(|d| water(0, *d)) {
             // Terra roxa no Jardim e no pântano.
             let garden = matches!(self.map.place(), Place::Crimson | Place::Swamp);
             let c = match deep {
@@ -418,7 +593,7 @@ impl Painter {
                     [[142.0, 96.0, 82.0], [120.0, 80.0, 78.0]][usize::from(rough < 2 || deep < 4)]
                 }
             };
-            return self.finish(c, 1.0, wx, wy);
+            return self.finish(c, 1.0, wx, wy, mask, tint);
         }
         // Tufos de capim caem por cima da terra e da pedra.
         let blade = (scatter(wx.div_euclid(2), wy.div_euclid(24)) % 7) as i32;
@@ -438,7 +613,6 @@ impl Painter {
             _ => {}
         }
         // Manchas largas quebram a repetição da textura.
-        let patch = smooth(wx as f32 / 90.0, wy as f32 / 90.0, 40);
         light *= match shown {
             Soil::Grass => 0.92 + (patch * 4.0).floor() * 0.045,
             _ => 0.95 + (patch * 3.0).floor() * 0.03,
@@ -451,7 +625,7 @@ impl Painter {
         {
             crest(&mut c, wx as f32 - center.0, wy as f32 - center.1);
         }
-        self.finish(c, light, wx, wy)
+        self.finish(c, light, wx, wy, mask, tint)
     }
 
     /// Água rasa: o fundo aparece por baixo do verde animado, com espuma na beira.
@@ -460,6 +634,8 @@ impl Painter {
         soil: &impl Fn(i32, i32) -> Soil,
         (x, y): (i32, i32),
         (wx, wy): (i32, i32),
+        mask: u16,
+        tint: [f32; 3],
     ) -> [u8; 4] {
         let near = |d: i32, found: fn(Soil) -> bool| {
             let ways = [(d, 0), (-d, 0), (0, d), (0, -d)];
@@ -480,7 +656,8 @@ impl Painter {
             return tone(dark, 150);
         }
         let bed = self.sample(Soil::Shallow, wx, wy);
-        let [r, g, b, _] = self.finish([bed[0] * 0.62, bed[1] * 0.95, bed[2] * 0.70], 1.0, wx, wy);
+        let [r, g, b, _] =
+            self.finish([bed[0] * 0.62, bed[1] * 0.95, bed[2] * 0.70], 1.0, wx, wy, mask, tint);
         [r, g, b, 150]
     }
 
@@ -499,8 +676,13 @@ impl Painter {
         // Quantas pedras em cada cem lugares, a luz da terra e as cores: topo, meio e pé.
         let (rim, steps, lift, tones) = match place {
             Region::Village => (55, 0, 1.0, SAND),
-            Region::Forest | Region::Cemetery => (72, 46, 1.14, SAND),
-            Region::Ruins | Region::Arena => (72, 60, 1.10, SLATE),
+            Region::Edge
+            | Region::Thicket
+            | Region::Meadow
+            | Region::Grove
+            | Region::Heart
+            | Region::Cemetery => (72, 46, 1.14, SAND),
+            Region::Ruins | Region::Arena | Region::Foundry => (72, 60, 1.10, SLATE),
             Region::Garden => (88, 80, 1.0, PEARL),
             Region::Swamp => (76, 58, 1.0, LILAC),
             // O tapete do castelo não tem pedras.
@@ -522,14 +704,17 @@ impl Painter {
                         let size = 0.82 + (n >> 19 & 7) as f32 * 0.05;
                         let (u, v) = (-dx as f32 / (rx * size), -dy as f32 / (ry * size));
                         let low = (-dy as f32 - 2.0) / (ry * size);
-                        if u.hypot(v).min(u.hypot(low)) > 1.0 || !fits(x + dx, y + dy) {
+                        let d2 = u * u + v * v;
+                        let low2 = u * u + low * low;
+                        if d2.min(low2) > 1.0 || !fits(x + dx, y + dy) {
                             continue;
                         }
-                        if u.hypot(v) > 1.0 {
+                        if d2 > 1.0 {
                             // A espessura e a sombra embaixo da pedra.
                             *c = tones[2];
                         } else {
-                            *c = tones[usize::from(v > -0.45 && u.hypot(v + 0.35) > 0.62)];
+                            let rim_d2 = u * u + (v + 0.35) * (v + 0.35);
+                            *c = tones[usize::from(v > -0.45 && rim_d2 > 0.62 * 0.62)];
                         }
                         light = 1.0;
                     }
@@ -550,42 +735,32 @@ impl Painter {
     }
 
     /// Aplica a sombra do que está de pé em volta e a cor da região.
-    fn finish(&self, c: [f32; 3], light: f32, wx: i32, wy: i32) -> [u8; 4] {
-        let (tx, ty) = (wx.div_euclid(PX), wy.div_euclid(PX));
+    fn finish(&self, c: [f32; 3], light: f32, wx: i32, wy: i32, mask: u16, tint: [f32; 3]) -> [u8; 4] {
         let (dx, dy) = (wx.rem_euclid(PX), wy.rem_euclid(PX));
-        let block = |x: i32, y: i32| {
-            matches!(
-                self.map.tile(x, y),
-                Tile::Wall | Tile::House | Tile::Door | Tile::Roof
-            )
-        };
         let mut light = light;
-        if !block(tx, ty) {
-            if block(tx, ty - 1) {
-                light *= [0.50, 0.62, 0.76, 0.90][(dy / 5).min(3) as usize];
-            }
-            // O sol vem da esquerda, então a sombra cai para a direita.
-            if block(tx - 1, ty) && dx < 12 {
-                light *= if dx < 7 { 0.62 } else { 0.78 };
-            }
+        if mask & (1 << 9) != 0 {
+            light *= [0.50, 0.62, 0.76, 0.90][(dy / 5).min(3) as usize];
+        }
+        // O sol vem da esquerda, então a sombra cai para a direita.
+        if mask & (1 << 10) != 0 && dx < 12 {
+            light *= if dx < 7 { 0.62 } else { 0.78 };
         }
         let mut shade: f32 = 1.0;
-        for oy in -1..=1 {
-            for ox in -1..=1 {
-                if self.map.tile(tx + ox, ty + oy) == Tile::Tree {
-                    let far = ((dx - PX / 2 - ox * PX - 5) as f32 / 28.0)
-                        .hypot((dy - 25 - oy * PX) as f32 / 15.0);
-                    shade = shade.min(if far < 0.7 {
-                        0.62
-                    } else if far < 1.0 {
-                        0.78
-                    } else {
-                        1.0
-                    });
-                }
+        let mut trees = mask & 0x1ff;
+        while trees != 0 {
+            let bit = trees.trailing_zeros() as i32;
+            trees &= trees - 1;
+            let (ox, oy) = (bit % 3 - 1, bit / 3 - 1);
+            let u = (dx - PX / 2 - ox * PX - 5) as f32 * (1.0 / 28.0);
+            let v = (dy - 25 - oy * PX) as f32 * (1.0 / 15.0);
+            let far2 = u * u + v * v;
+            if far2 < 0.49 {
+                shade = 0.62;
+                break;
+            } else if far2 < 1.0 {
+                shade = 0.78;
             }
         }
-        let tint = self.scenery.soil(wx as f32 / DENSITY, wy as f32 / DENSITY);
         // As sombras puxam para o azul, como em desenho animado.
         let cold = 1.0 - light.min(1.0) * shade;
         let channel = |i: usize| {

@@ -4,12 +4,12 @@ menu confirma
 tudo
 equipa
 espada 2
-vai floresta
+vai floresta 1
 horda 1
 90 defesa
 foto 01-floresta
-vai ruinas
-horda 3
+vai ruinas 1
+horda 2
 90 defesa
 foto 02-ruinas
 vai carmesim

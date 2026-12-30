@@ -25,7 +25,7 @@ fn the_real_v8_bag_and_ground_keep_their_stats_and_strength() {
     let open = |s| from_text(s, data(), all_lands()).unwrap();
     let mut w = open(text);
     let saved = to_text(&w);
-    assert_eq!(version_of(&saved), Some(9));
+    assert_eq!(version_of(&saved), Some(10));
     // Valores de strength() anotados ao gerar a partida na versão 8, na ordem dos IDs.
     let strength = [1., 1.06, 1.06, 1.06, 1.06, 1.06, 1.06, 1.06, 1.06,
         2.225, 2.9787498, 3.3675, 1.2, 1.25];

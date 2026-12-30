@@ -1605,6 +1605,16 @@ impl Player {
         self.lose_hp(amount, events);
     }
 
+    /// Queima por estar em um fogo no chão: não empurra, não interrompe e não protege do resto.
+    pub(crate) fn scorch(&mut self, amount: f32, resist: AffixKind, events: &mut Vec<Event>) {
+        let amount = self.softened(amount, Some(resist), events);
+        self.rule_hurt();
+        events.push(Event::Scorched {
+            amount: amount.round() as i32,
+        });
+        self.lose_hp(amount, events);
+    }
+
     /// Leva um golpe sem parar o que está fazendo.
     pub(crate) fn endure(
         &mut self,

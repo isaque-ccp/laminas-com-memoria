@@ -12,7 +12,7 @@ use crate::font::Font;
 use crate::hud::{DARK, FADED, GOLD, PANEL, PAPER};
 use crate::menus::{hint, waves};
 use crate::scenery::{Region, Scenery, scatter};
-use crate::session::Session;
+use crate::session::{Session, place_name};
 use crate::sprites::{Look, Sheet, Sprites};
 
 /// Pixels de desenho por bloco.
@@ -98,11 +98,23 @@ pub fn castle_name(castle: Place) -> &'static str {
 /// Por onde se vai ao próximo castelo a partir deste lugar.
 fn way(world: &World) -> Option<Marker> {
     let goal = next_castle(world)?;
+    if world.place == Place::Heart && goal == Place::Forge && !world.flags.midway {
+        return world
+            .map
+            .markers()
+            .iter()
+            .find_map(|(m, _)| matches!(m, Marker::Champion(_)).then_some(*m));
+    }
     let way = match (world.place, goal) {
         (here, goal) if here == goal => return None,
         (here, _) if here.castle() => here.outside(),
         (here, goal) if here == goal.outside() => goal,
-        (Place::Village, goal) => goal.outside(),
+        (Place::Village, Place::Forge) if !world.flags.midway => Place::Edge,
+        (Place::Village, goal) => goal.world(),
+        (Place::Thicket, Place::Forge) => Place::Grove,
+        (Place::Outskirts, Place::Forge) => Place::Road,
+        (here, Place::Forge) if here.area_level().is_some() && !here.optional() => here.doors()[1],
+        (here, _) if here.area_level().is_some() => here.doors()[0],
         _ => Place::Village,
     };
     Some(Marker::Exit(way))
@@ -148,6 +160,7 @@ fn pins(world: &World) -> Vec<(Pin, Pos)> {
             {
                 Pin::Duel
             }
+            Marker::Champion(_) if world.place == Place::Heart && !flags.midway => Pin::Boss,
             _ => match marker.boss()? {
                 EnemyKind::Bragar if flags.bragar => Pin::Beaten,
                 EnemyKind::Akane if flags.akane => Pin::Beaten,
@@ -175,29 +188,43 @@ fn met(world: &World, pin: Pin) -> bool {
 }
 
 /// O nome do lugar onde o jogador está.
-fn place(world: &World, region: Region) -> &'static str {
+fn place(world: &World) -> &'static str {
     let at = world.player.pos;
-    let fires = world.map.markers().iter().filter_map(|(m, p)| match m {
-        Marker::Campfire(n) => Some((*n, (*p - at).length())),
-        _ => None,
-    });
-    let fire = fires.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n);
-    match region {
-        _ if world.map.arena_of(at) == Some(EnemyKind::Akane) => "Trono de Akane",
-        _ if world.map.arena_of(at) == Some(EnemyKind::Bragar) => "Trono de Bragar",
-        _ if world.map.arena_of(at) == Some(EnemyKind::Murasaki) => "Trono de Murasaki",
-        Region::Forge => "Fortaleza da Forja",
-        Region::Palace => "Palácio Carmesim",
-        Region::Nest => "Ninho de Escamas",
-        Region::Swamp => "Pântano de Murasaki",
-        Region::Garden if fire == Some(5) => "Bosque Rubro",
-        Region::Garden => "Jardim Carmesim",
-        Region::Forest if fire == Some(4) => "Campina dos Uivos",
-        Region::Forest => "Floresta",
-        Region::Village => "Vila do ferreiro",
-        Region::Cemetery => "Cemitério",
-        Region::Ruins => "Ruínas",
-        Region::Arena => "Portões da Fortaleza",
+    if let Some(boss) = world.map.arena_of(at) {
+        return match boss {
+            EnemyKind::Akane => "Trono de Akane",
+            EnemyKind::Bragar => "Trono de Bragar",
+            _ => "Trono de Murasaki",
+        };
+    }
+    if world.place == Place::Crimson {
+        let fires = world.map.markers().iter().filter_map(|(m, p)| match m {
+            Marker::Campfire(n) => Some((*n, (*p - at).length())),
+            _ => None,
+        });
+        if fires.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(n, _)| n) == Some(5) {
+            return "Bosque Rubro";
+        }
+    }
+    place_name(world.place)
+}
+
+/// O nível da área e se ela é opcional, para o cabeçalho do mapa.
+fn area_note(place: Place) -> Option<String> {
+    let lvl = place.area_level()?;
+    Some(if place.optional() {
+        format!("Nível {lvl} – opcional")
+    } else {
+        format!("Nível {lvl}")
+    })
+}
+
+/// O próximo destino da trilha, mostrado na barra do mapa.
+fn next_step_name(world: &World) -> Option<String> {
+    match way(world)? {
+        Marker::Exit(to) => Some(place_name(to).into()),
+        Marker::Champion(kind) => Some(world.data.champion(kind).name.clone()),
+        _ => next_castle(world).map(|c| castle_name(c).into()),
     }
 }
 
@@ -216,10 +243,13 @@ impl Atlas {
         Atlas { texture, scale }
     }
 
-    pub fn draw(&self, session: &Session, scenery: &Scenery, font: &Font, sprites: &Sprites) {
+    pub fn draw(&self, session: &Session, font: &Font, sprites: &Sprites) {
         let world = &session.world;
         waves();
         font.draw("Mapa", 8.0, 1.0, GOLD);
+        if let Some(note) = area_note(world.place) {
+            font.draw(&note, 44.0, 1.0, PAPER);
+        }
         let share = format!("Explorado {}%", (world.seen.share() * 100.0).floor());
         font.draw(&share, 312.0 - font.width(&share) as f32, 1.0, FADED);
         sprites.frame(PANEL, Rect::new(1.0, 14.0, 218.0, 130.0), WHITE);
@@ -270,13 +300,10 @@ impl Atlas {
         draw_circle(at.x, at.y, 1.0, WHITE);
         stamp(Pin::You, at - vec2(0.0, 5.0 + hop), WHITE);
 
-        let region = scenery.region(world.player.pos.x, world.player.pos.y);
-        let here = place(world, region);
-        let goal = next_castle(world);
-        let goal = goal.filter(|goal| *goal != world.place);
-        if let Some(goal) = goal {
+        let here = place(world);
+        if let Some(goal) = next_step_name(world) {
             font.draw(here, 7.0, 147.0, PAPER);
-            let goal = format!("→ {}", castle_name(goal));
+            let goal = format!("→ {goal}");
             font.draw(&goal, 213.0 - font.width(&goal) as f32, 147.0, GOLD);
         } else {
             font.centered(here, 110.0, 147.0, PAPER);
@@ -327,7 +354,7 @@ fn fog(seen: &Seen, corner: Vec2, side: f32) {
 }
 
 /// A cor de cada bloco, com um leve grão para não ficar chapado.
-fn paint(map: &Map, scenery: &Scenery) -> Image {
+pub(crate) fn paint(map: &Map, scenery: &Scenery) -> Image {
     let (w, h) = (map.w as i32, map.h as i32);
     let mut image = Image::gen_image_color((w * PX) as u16, (h * PX) as u16, BLACK);
     for y in 0..h * PX {
@@ -353,8 +380,8 @@ fn paint(map: &Map, scenery: &Scenery) -> Image {
 
 fn tile_color(tile: Tile, region: Region, grain: u32) -> u32 {
     let garden = region == Region::Garden;
-    if let Region::Forge | Region::Palace = region {
-        let forge = region == Region::Forge;
+    if let Region::Forge | Region::Foundry | Region::Palace = region {
+        let forge = matches!(region, Region::Forge | Region::Foundry);
         return match tile {
             Tile::Path => {
                 if forge {
@@ -393,13 +420,18 @@ fn tile_color(tile: Tile, region: Region, grain: u32) -> u32 {
         Tile::Grass if garden => 0x8a7698,
         Tile::Grass => match region {
             Region::Cemetery => 0x4f7a78,
+            Region::Thicket | Region::Heart => 0x4e8a4c,
+            Region::Grove => 0x7ba856,
             Region::Ruins | Region::Arena => 0x6d9a72,
             _ => 0x6fb558,
         },
         Tile::Tree if garden && grain == 0 => 0xe24a55,
         Tile::Tree if garden => 0xa3263a,
+        Tile::Tree if region == Region::Edge && grain == 0 => 0xe892b0,
+        Tile::Tree if region == Region::Grove && grain < 3 => 0xd86b38,
         Tile::Tree if grain == 0 => 0x4c9a50,
         Tile::Tree if region == Region::Cemetery => 0x24504f,
+        Tile::Tree if matches!(region, Region::Thicket | Region::Heart) => 0x1e4d38,
         Tile::Tree => 0x2a6b4a,
         Tile::Path | Tile::Torii if garden => 0xd8c4d4,
         Tile::Path | Tile::Torii => 0xe8cf98,
@@ -445,12 +477,16 @@ mod tests {
     #[test]
     fn places_only_show_up_after_being_seen() {
         let mut world = world();
-        world.travel(Place::Ruins, &mut Vec::new());
+        world.travel(Place::Road, &mut Vec::new());
         for hidden in [Pin::Stone, Pin::Duel, Pin::Den, Pin::Castle, Pin::Shrine] {
             assert_eq!(has(&world, hidden), hidden == Pin::Castle, "{hidden:?}");
         }
+        world.travel(Place::Graveyard, &mut Vec::new());
+        assert!(!has(&world, Pin::Den));
         world.seen.look(world.map.first(Marker::Den(0)).unwrap());
         assert!(has(&world, Pin::Den));
+        world.travel(Place::Outskirts, &mut Vec::new());
+        assert!(!has(&world, Pin::Stone));
         world.seen.look(world.map.first(Marker::Stone).unwrap());
         assert!(has(&world, Pin::Stone));
         world.flags.stone = true;
@@ -469,31 +505,55 @@ mod tests {
         let mut world = world();
         world.flags.told[0] = true;
         assert!(!has(&world, Pin::Chest), "os baús ficam na Floresta");
-        world.travel(Place::Forest, &mut Vec::new());
+        world.travel(Place::Thicket, &mut Vec::new());
         assert!(has(&world, Pin::Chest));
-        world.travel(Place::Ruins, &mut Vec::new());
+        world.travel(Place::Outskirts, &mut Vec::new());
         assert!(!has(&world, Pin::Stone) && !has(&world, Pin::Duel));
         world.flags.told[1] = true;
-        assert!(has(&world, Pin::Stone) && has(&world, Pin::Duel));
+        assert!(has(&world, Pin::Stone));
+        world.travel(Place::Graveyard, &mut Vec::new());
+        assert!(has(&world, Pin::Duel));
     }
 
     #[test]
     fn the_map_leads_to_one_castle_at_a_time() {
         let mut world = world();
         let exit = |to| Some(Marker::Exit(to));
-        assert_eq!(way(&world), exit(Place::Ruins));
+        assert_eq!(way(&world), exit(Place::Edge));
         for (here, to) in [
-            (Place::Forest, Place::Village),
-            (Place::Ruins, Place::Forge),
+            (Place::Edge, Place::Thicket),
+            (Place::Thicket, Place::Grove),
+            (Place::Howling, Place::Thicket),
+            (Place::Grove, Place::Heart),
         ] {
             world.travel(here, &mut Vec::new());
-            assert_eq!(way(&world), exit(to));
+            assert_eq!(way(&world), exit(to), "{here:?}");
+        }
+        // Com a passagem fechada, o mapa aponta para o mini chefe.
+        world.travel(Place::Heart, &mut Vec::new());
+        assert_eq!(way(&world), Some(Marker::Champion(EnemyKind::Stag)));
+        assert!(has(&world, Pin::Boss));
+
+        world.flags.midway = true;
+        assert_eq!(way(&world), exit(Place::Outskirts));
+        world.travel(Place::Village, &mut Vec::new());
+        assert_eq!(way(&world), exit(Place::Outskirts));
+        for (here, to) in [
+            (Place::Outskirts, Place::Road),
+            (Place::Graveyard, Place::Outskirts),
+            (Place::Road, Place::Forge),
+            (Place::Foundry, Place::Road),
+        ] {
+            world.travel(here, &mut Vec::new());
+            assert_eq!(way(&world), exit(to), "{here:?}");
         }
         world.travel(Place::Forge, &mut Vec::new());
         assert_eq!(way(&world), None);
         world.flags.bragar = true;
-        assert_eq!(way(&world), exit(Place::Ruins));
-        world.travel(Place::Ruins, &mut Vec::new());
+        assert_eq!(way(&world), exit(Place::Road));
+        world.travel(Place::Road, &mut Vec::new());
+        assert_eq!(way(&world), exit(Place::Outskirts));
+        world.travel(Place::Outskirts, &mut Vec::new());
         assert_eq!(way(&world), exit(Place::Village));
         world.travel(Place::Village, &mut Vec::new());
         assert_eq!(way(&world), exit(Place::Crimson));
@@ -513,33 +573,37 @@ mod tests {
     fn every_place_has_its_name() {
         let mut world = world();
         let font = crate::font::for_tests();
-        for (land, marker, name) in [
-            (Place::Village, Marker::Start, "Vila do ferreiro"),
-            (Place::Forest, Marker::Chest(0), "Floresta"),
-            (Place::Ruins, Marker::Stone, "Ruínas"),
-            (
-                Place::Ruins,
-                Marker::Exit(Place::Forge),
-                "Portões da Fortaleza",
-            ),
-            (Place::Crimson, Marker::Campfire(3), "Jardim Carmesim"),
-            (Place::Forest, Marker::Campfire(4), "Campina dos Uivos"),
-            (Place::Crimson, Marker::Campfire(5), "Bosque Rubro"),
-            (Place::Ruins, Marker::Spawn(EnemyKind::Duelist), "Cemitério"),
-            (Place::Forge, Marker::Campfire(8), "Fortaleza da Forja"),
-            (Place::Forge, Marker::Arena, "Trono de Bragar"),
-            (Place::Palace, Marker::Campfire(9), "Palácio Carmesim"),
-            (Place::Palace, Marker::Clearing, "Trono de Akane"),
-            (Place::Nest, Marker::Throne, "Trono de Murasaki"),
+        for (land, marker, name, expected_note) in [
+            (Place::Village, Marker::Start, "Vila do ferreiro", None),
+            (Place::Edge, Marker::Campfire(1), "Beira da Mata", Some("Nível 1")),
+            (Place::Thicket, Marker::Chest(0), "Mata Fechada", Some("Nível 2")),
+            (Place::Howling, Marker::Campfire(4), "Campina dos Uivos", Some("Nível 3 – opcional")),
+            (Place::Grove, Marker::Shrine(0), "Bosque do Santuário", Some("Nível 4")),
+            (Place::Heart, Marker::Den(0), "Coração da Floresta", Some("Nível 5")),
+            (Place::Outskirts, Marker::Stone, "Ruínas de Fora", Some("Nível 6")),
+            (Place::Graveyard, Marker::Spawn(EnemyKind::Duelist), "Cemitério", Some("Nível 7 – opcional")),
+            (Place::Road, Marker::Exit(Place::Forge), "Estrada da Forja", Some("Nível 8")),
+            (Place::Foundry, Marker::Den(0), "Fundição Velha", Some("Nível 9 – opcional")),
+            (Place::Crimson, Marker::Campfire(3), "Jardim Carmesim", None),
+            (Place::Crimson, Marker::Campfire(5), "Bosque Rubro", None),
+            (Place::Forge, Marker::Campfire(8), "Fortaleza da Forja", None),
+            (Place::Forge, Marker::Arena, "Trono de Bragar", None),
+            (Place::Palace, Marker::Campfire(9), "Palácio Carmesim", None),
+            (Place::Palace, Marker::Clearing, "Trono de Akane", None),
+            (Place::Nest, Marker::Throne, "Trono de Murasaki", None),
         ] {
             world.travel(land, &mut Vec::new());
-            let scenery = Scenery::new(&world.map);
             world.player.pos = world.map.first(marker).unwrap();
-            let at = world.player.pos;
-            assert_eq!(place(&world, scenery.region(at.x, at.y)), name);
-            // Cabe ao lado do nome do próximo castelo.
-            let goal = font.width("→ Fortaleza da Forja");
-            assert!(font.width(name) + goal <= 200, "{name}");
+            assert_eq!(place(&world), name);
+            assert_eq!(area_note(land).as_deref(), expected_note);
+            if let Some(note) = expected_note {
+                let share = font.width("Explorado 100%");
+                assert!(44 + font.width(note) + 8 <= 312 - share, "{note}");
+            }
+            if let Some(goal) = next_step_name(&world) {
+                let goal_w = font.width(&format!("→ {goal}"));
+                assert!(font.width(name) + 6 + goal_w <= 206, "{name} / {goal}");
+            }
         }
         for pin in Pin::LEGEND {
             assert!(font.width(pin.name()) <= 74, "{}", pin.name());

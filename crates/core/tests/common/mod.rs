@@ -2,6 +2,7 @@
 
 pub mod plans;
 
+use laminas_core::areas::Pieces;
 use laminas_core::blades::Blade;
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId};
@@ -307,28 +308,47 @@ pub fn village() -> Map {
     Map::parse(include_str!("../../../../data/village.txt")).unwrap()
 }
 
+fn pieces() -> Pieces {
+    Pieces::parse(include_str!("../../../../data/pieces.txt")).unwrap()
+}
+
 pub fn map_of(place: Place) -> Map {
-    all_lands().map(place).unwrap().clone()
+    if place.area_level().is_some() {
+        pieces().draw(place, 1)
+    } else {
+        all_lands().map(place).unwrap().clone()
+    }
 }
 
 /// Todos os lugares do jogo.
 pub fn all_lands() -> Lands {
-    Lands::from([
-        village(),
-        Map::parse(include_str!("../../../../data/forest.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/ruins.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/crimson.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/swamp.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/forge.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/palace.txt")).unwrap(),
-        Map::parse(include_str!("../../../../data/nest.txt")).unwrap(),
-    ])
+    Lands::new(vec![
+        (Place::Village, village()),
+        (Place::Crimson, Map::parse(include_str!("../../../../data/crimson.txt")).unwrap()),
+        (Place::Swamp, Map::parse(include_str!("../../../../data/swamp.txt")).unwrap()),
+        (Place::Forge, Map::parse(include_str!("../../../../data/forge.txt")).unwrap()),
+        (Place::Palace, Map::parse(include_str!("../../../../data/palace.txt")).unwrap()),
+        (Place::Nest, Map::parse(include_str!("../../../../data/nest.txt")).unwrap()),
+    ], pieces())
 }
 
 /// Os lugares do jogo, com este no lugar de um deles.
 pub fn lands_with(place: Place, map: Map) -> Lands {
     let pick = |to: Place| if to == place { map.clone() } else { map_of(to) };
     Lands::from(Place::ALL.map(pick))
+}
+
+pub fn den_places() -> impl Iterator<Item = Place> {
+    use Place::*;
+    [Edge, Howling, Heart, Graveyard, Foundry, Crimson, Swamp].into_iter()
+}
+
+pub fn band_places() -> impl Iterator<Item = Place> {
+    Place::AREAS.into_iter().chain([Place::Crimson, Place::Swamp])
+}
+
+pub fn bands(place: Place) -> std::ops::Range<u8> {
+    0..if place.area_level().is_some() && place != Place::Foundry { 3 } else { 4 }
 }
 
 /// Uma partida nova na vila, já com a katana.
@@ -346,20 +366,38 @@ pub fn inside(place: Place, class: ClassId, seed: u64) -> World {
     w
 }
 
+/// Próxima porta da trilha. Entre duas áreas, evita o atalho pela vila para manter o mapa.
+pub fn next_stop(from: Place, to: Place) -> Place {
+    use Place::*;
+    if from.castle() { return from.outside() }
+    if from == Village { return to.world() }
+    if from == to.outside() { return to }
+    if from.area_level().is_none() { return Village }
+    let goal = if to.castle() { to.outside() } else { to };
+    if goal.area_level().is_none() { return from.doors()[0] }
+    if from.doors().contains(&goal) { return goal }
+    match from {
+        Edge => Thicket,
+        Thicket if goal != Edge => Grove,
+        Grove if matches!(goal, Edge | Thicket | Howling) => Thicket,
+        Grove => Heart,
+        Heart if goal.world() == Outskirts => Outskirts,
+        Outskirts if goal.world() == Edge => Heart,
+        Outskirts => Road,
+        _ => from.doors()[0],
+    }
+}
+
 /// Passa pelas portas até chegar a um lugar, sem andar. As que a história fecha não seguram.
 pub fn cross(w: &mut World, to: Place) {
-    while w.place != to {
-        let next = match w.place {
-            here if here == to.outside() => to,
-            here if here.castle() => here.outside(),
-            Place::Village => to.outside(),
-            _ => Place::Village,
-        };
-        let next = if next == w.place { to } else { next };
+    for _ in 0..Place::ALL.len() {
+        if w.place == to { return }
+        let next = next_stop(w.place, to);
         w.map.open_all();
         w.player.pos = w.map.first(Marker::Exit(next)).unwrap();
         w.step(&NONE);
     }
+    panic!("não chegou a {to:?} a partir de {:?}", w.place);
 }
 
 /// Derruba uma onda atrás da outra até a provação acabar.
@@ -383,7 +421,9 @@ pub fn beat_trial(w: &mut World) -> Vec<Event> {
 pub fn go_to(w: &mut World, marker: Marker) {
     if w.map.first(marker).is_none() {
         let lands = all_lands();
-        let has = |place: &Place| lands.map(*place).unwrap().first(marker).is_some();
+        let has = |place: &Place| {
+            lands.map(*place).is_some_and(|map| map.first(marker).is_some()) || place.must().contains(&marker)
+        };
         let place = Place::ALL.into_iter().find(has);
         cross(
             w,

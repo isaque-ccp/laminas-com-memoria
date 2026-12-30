@@ -1,0 +1,14 @@
+// Pesos por nível, do 1 ao 10. Cada atributo é multiplicado pelo peso da área
+// dividido pelo peso do nível original do inimigo, já no grau em que nasceu.
+[
+    (hp: 100, damage: 100, xp: 100),
+    (hp: 120, damage: 115, xp: 130),
+    (hp: 145, damage: 130, xp: 170),
+    (hp: 155, damage: 145, xp: 220),
+    (hp: 165, damage: 150, xp: 260),
+    (hp: 290, damage: 175, xp: 350),
+    (hp: 315, damage: 182, xp: 375),
+    (hp: 345, damage: 205, xp: 450),
+    (hp: 375, damage: 225, xp: 480),
+    (hp: 460, damage: 235, xp: 730),
+]

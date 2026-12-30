@@ -200,7 +200,7 @@ fn being_hit_leaving_dying_or_crossing_a_portal_cancels() {
     weapon(&mut w, SwordId::VentoRaso, Rarity::Rare, Vec2::ZERO);
     w.step(&PRESS);
     assert!(w.picking.is_some());
-    w.travel(Place::Forest, &mut Vec::new());
+    w.travel(Place::Edge, &mut Vec::new());
     assert!(w.picking.is_none());
     run(&mut w, HOLD, 40);
     w.travel(Place::Village, &mut Vec::new());
@@ -310,7 +310,7 @@ fn one_time_guards_leave_kept_pieces() {
             .any(|p| matches!(&p.1, Prize::Gear(g) if g.sword().is_some()))
     );
     // De outro lugar, também se grava.
-    w.travel(Place::Ruins, &mut Vec::new());
+    w.travel(Place::Road, &mut Vec::new());
     let mut again = from_text(&to_text(&w), data(), all_lands()).unwrap();
     again.travel(Place::Forge, &mut Vec::new());
     assert_eq!(laid(&again.drops), left);
@@ -329,12 +329,12 @@ fn one_time_guards_leave_kept_pieces() {
 }
 
 #[test]
-fn common_enemies_and_dens_are_not_saved() {
-    let mut w = inside(Place::Ruins, ClassId::Ronin, 1);
+fn common_enemies_and_renewable_dens_are_not_saved() {
+    let mut w = inside(Place::Crimson, ClassId::Ronin, 1);
     // Sorte de sobra, para todo inimigo deixar as três peças.
     w.player.bonus.sheet.add(AffixKind::Luck, 1000.0);
-    let skeleton = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Skeleton && e.den.is_none());
-    skeleton.unwrap().hp = 0.0;
+    let leech = w.enemies.iter_mut().find(|e| e.kind == EnemyKind::Leech && e.den.is_none() && e.horde.is_none());
+    leech.unwrap().hp = 0.0;
     w.step(&NONE);
     let pieces = |w: &World| w.drops.iter().filter(|d| matches!(d.prize, Prize::Gear(_))).count();
     assert_eq!(pieces(&w), 3);

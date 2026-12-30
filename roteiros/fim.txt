@@ -23,8 +23,8 @@ foto 05-memoria
 menu baixo
 foto 06-memoria
 menu volta
-vai ruinas
-lugar 60 36
+vai ruinas 1
+perto fogueira
 40
 foto 07-ruinas
 guardas

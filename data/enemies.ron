@@ -8,6 +8,7 @@
 // O especial da Sanguessuga é beber: `range` é a distância até a poça, e ela só bebe ferida.
 // `shielded`: o escudo segura até os golpes pesados, e continua erguido durante o aviso.
 // `level`: o nível de quem luta de igual para igual com ele. Cinco níveis acima disso, ele começa a ensinar menos.
+// Nas áreas sorteadas vale o nível da área: `areas.ron` ajusta vida, dano e experiência a partir daqui.
 // `champion`: o que muda no campeão de um covil. Ele também é maior e tem o dobro da postura.
 // `small`: a vida e o dano da versão pequena, que anda em bandos.
 [
@@ -22,7 +23,7 @@
     (kind: Skeleton, name: "Esqueleto guerreiro", hp: 125, damage: 24, posture: 80, xp: 70, level: 6,
         size: 7, speed: 40, sight: 110, range: 26, windup_s: 0.60, lunge_s: 0.25, lunge: 18, rest_s: 0.80, blocks_light: true,
         trick: Some((range: 28, windup_s: 0.75, strike_s: 0.30, reach: 34)),
-        champion: Some((name: "Capitão dos Ossos", hp: 420, damage: 28, xp: 260, level: 6)), small: Some((15, 9))),
+        champion: Some((name: "Capitão dos Ossos", hp: 420, damage: 28, xp: 260, level: 6)), small: Some((36, 9))),
     (kind: Duelist, name: "Duelista do cemitério", hp: 340, damage: 26, posture: 120, xp: 260, level: 8,
         size: 7, speed: 56, sight: 120, range: 34, windup_s: 0.45, lunge_s: 0.22, lunge: 30, rest_s: 0.65, strikes: 2,
         trick: Some((range: 100, windup_s: 0.60, strike_s: 0.25)),
@@ -43,7 +44,7 @@
     (kind: Guard, name: "Guarda da Forja", hp: 200, damage: 30, posture: 90, xp: 95, level: 8,
         size: 7, speed: 42, sight: 125, range: 28, windup_s: 0.55, lunge_s: 0.25, lunge: 20, rest_s: 0.80, blocks_light: true,
         trick: Some((range: 84, windup_s: 0.80, strike_s: 0.30, reach: 78)),
-        champion: Some((name: "Sentinela Perdida", hp: 600, damage: 34, xp: 380, level: 8)), small: Some((24, 12))),
+        champion: Some((name: "Sentinela Perdida", hp: 600, damage: 34, xp: 380, level: 8)), small: Some((34, 12))),
     (kind: Scaled, name: "Guarda de Escamas", hp: 520, damage: 56, posture: 110, xp: 440, level: 26,
         size: 7, speed: 54, sight: 130, range: 30, windup_s: 0.48, lunge_s: 0.22, lunge: 24, rest_s: 0.70, strikes: 2,
         trick: Some((range: 92, windup_s: 0.70, strike_s: 0.28, reach: 88)),
@@ -85,4 +86,22 @@
     // `coils`: anéis do corpo que segue a cabeça. Neles os golpes tiram metade.
     (kind: Murasaki, name: "Murasaki, a Serpente", hp: 10500, damage: 88, posture: 380, xp: 8000, level: 30,
         size: 12, speed: 100, sight: 400, range: 34, windup_s: 0.70, lunge_s: 0.28, lunge: 0, rest_s: 1.00, coils: 21),
+    // O Javali investe em linha reta: `lunge` em `lunge_s` é a corrida. A direção trava no começo do
+    // aviso, e quem bate em árvore, muro ou lápide fica tonto.
+    (kind: Boar, name: "Javali de Musgo", hp: 80, damage: 17, posture: 55, xp: 36, level: 3,
+        size: 7, speed: 48, sight: 130, range: 110, windup_s: 0.75, lunge_s: 0.85, lunge: 170, rest_s: 1.10,
+        small: Some((14, 7))),
+    // O Arqueiro mira uma linha, que trava `lock_s` antes do tiro, e salta para trás de quem chega perto.
+    (kind: BoneArcher, name: "Arqueiro de Ossos", hp: 80, damage: 20, posture: 45, xp: 68, level: 6,
+        size: 6, speed: 38, sight: 150, range: 140, windup_s: 0.90, lunge_s: 0.20, lunge: 0, rest_s: 1.20, keeps: 90,
+        lock_s: 0.30, hop: Some((near: 40, far: 52, hop_s: 0.25, every_s: 4.0))),
+    // A Lanterna passa por cima de água e lava. O ataque marca o chão onde o jogador está.
+    (kind: Lantern, name: "Lanterna Assombrada", hp: 140, damage: 26, posture: 60, xp: 95, level: 8,
+        size: 6, speed: 26, sight: 140, range: 90, windup_s: 0.55, lunge_s: 0.20, lunge: 0, rest_s: 1.20,
+        blaze: Some((radius: 20, warn_s: 0.80, burn_s: 4.0, every_s: 0.50, limit: 2, power: 0.30))),
+    // O mini chefe: investida longa, coice em quem fica nas costas e, um em cada três, raízes.
+    (kind: Stag, name: "Galhada, o Cervo Antigo", hp: 700, damage: 36, posture: 300, xp: 260, level: 5,
+        size: 11, speed: 46, sight: 170, range: 150, windup_s: 0.80, lunge_s: 1.00, lunge: 220, rest_s: 1.30,
+        trick: Some((range: 150, windup_s: 0.85, strike_s: 0.35)),
+        kick: Some((range: 24, windup_s: 0.45, strike_s: 0.20, reach: 32))),
 ]

@@ -208,10 +208,17 @@ pub enum EnemyKind {
     Toad,
     /// A serpente do Ninho de Escamas.
     Murasaki,
+    /// O Javali de Musgo, que investe em linha reta, e o Arqueiro de Ossos.
+    Boar,
+    BoneArcher,
+    /// A Lanterna Assombrada flutua e deixa fogo no chão.
+    Lantern,
+    /// Galhada, o Cervo Antigo, o mini chefe do Coração da Floresta.
+    Stag,
 }
 
 impl EnemyKind {
-    pub const ALL: [EnemyKind; 20] = [
+    pub const ALL: [EnemyKind; 24] = [
         EnemyKind::Slime,
         EnemyKind::Wolf,
         EnemyKind::Skeleton,
@@ -232,6 +239,10 @@ impl EnemyKind {
         EnemyKind::Viper,
         EnemyKind::Toad,
         EnemyKind::Murasaki,
+        EnemyKind::Boar,
+        EnemyKind::BoneArcher,
+        EnemyKind::Lantern,
+        EnemyKind::Stag,
     ];
 
     /// Os guardas dos castelos. A grade de cada um tem o mesmo número.
@@ -257,12 +268,12 @@ impl EnemyKind {
         EnemyKind::VASSALS.iter().position(|k| *k == self)
     }
 
-    /// Chefes, guardas de castelo e guardiões de espada: nada os prende, e o que eles deixam não
-    /// se perde.
+    /// Chefes, guardas de castelo, guardiões de espada e o mini chefe: nada os prende, e o que eles
+    /// deixam não se perde.
     pub fn elite(self) -> bool {
         self.boss()
             || self.vassal().is_some()
-            || matches!(self, EnemyKind::Duelist | EnemyKind::Gardener)
+            || matches!(self, EnemyKind::Duelist | EnemyKind::Gardener | EnemyKind::Stag)
     }
 
     /// Quem avança em linha reta no especial, com uma lança ou com as presas.
@@ -277,7 +288,11 @@ impl EnemyKind {
     pub fn casts(self) -> bool {
         matches!(
             self,
-            EnemyKind::Acolyte | EnemyKind::HighAcolyte | EnemyKind::Apothecary
+            EnemyKind::Acolyte
+                | EnemyKind::HighAcolyte
+                | EnemyKind::Apothecary
+                | EnemyKind::BoneArcher
+                | EnemyKind::Lantern
         )
     }
 }
@@ -357,6 +372,39 @@ pub struct EnemyDef {
     /// A vida e o dano da versão pequena, que anda em bandos.
     #[serde(default)]
     pub small: Option<(f32, f32)>,
+    /// A mira de quem atira trava tanto tempo antes do tiro.
+    #[serde(default)]
+    pub lock_s: f32,
+    /// O salto para trás de quem atira.
+    #[serde(default)]
+    pub hop: Option<HopDef>,
+    /// O fogo que fica no chão.
+    #[serde(default)]
+    pub blaze: Option<BlazeDef>,
+    /// O coice em quem fica nas costas. `range` é a distância em que o prepara.
+    #[serde(default)]
+    pub kick: Option<TrickDef>,
+}
+
+/// O salto para trás: com o jogador a menos de `near`, pula até `far`, e só de novo `every_s` depois.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct HopDef {
+    pub near: f32,
+    pub far: f32,
+    pub hop_s: f32,
+    pub every_s: f32,
+}
+
+/// Uma área que queima: o aviso, quanto dura, de quanto em quanto fere quem fica, quantas cada um
+/// mantém acesas e a parte do dano dele que cada ferida leva.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct BlazeDef {
+    pub radius: f32,
+    pub warn_s: f32,
+    pub burn_s: f32,
+    pub every_s: f32,
+    pub limit: usize,
+    pub power: f32,
 }
 
 /// O que muda em um inimigo quando ele é o campeão de um covil. O resto é igual ao dos outros.
@@ -551,15 +599,49 @@ pub struct MurasakiDef {
     pub rest_s: [f32; 3],
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Ranks {
+    pub common: EnemyDef,
+    pub champion: EnemyDef,
+    pub small: EnemyDef,
+    pub leader: EnemyDef,
+}
+
+#[derive(Deserialize)]
+struct Weights {
+    hp: f32,
+    damage: f32,
+    xp: f32,
+}
+
+impl Ranks {
+    fn at_level(&self, level: u32, curve: &[Weights]) -> Self {
+        let adjust = |original: &EnemyDef| {
+            let mut def = original.clone();
+            let base = &curve[(def.level.clamp(1, 10) - 1) as usize];
+            let area = &curve[(level - 1) as usize];
+            def.level = level;
+            def.hp *= area.hp / base.hp;
+            def.damage *= area.damage / base.damage;
+            def.xp = (def.xp as f32 * (area.xp / base.xp)).round().max(1.0) as u32;
+            def
+        };
+        Self {
+            common: adjust(&self.common),
+            champion: adjust(&self.champion),
+            small: adjust(&self.small),
+            leader: adjust(&self.leader),
+        }
+    }
+}
+
 /// Os números do jogo, com exatamente uma entrada para cada espada, classe e inimigo.
 #[derive(Clone, Debug)]
 pub struct GameData {
     swords: Vec<SwordDef>,
     classes: Vec<ClassDef>,
-    enemies: Vec<EnemyDef>,
-    champions: Vec<EnemyDef>,
-    smalls: Vec<EnemyDef>,
-    leaders: Vec<EnemyDef>,
+    enemies: Vec<Ranks>,
+    areas: std::sync::Arc<Vec<Vec<Ranks>>>,
     rematches: Vec<EnemyDef>,
     pub boss: BossDef,
     pub akane: AkaneDef,
@@ -629,11 +711,25 @@ impl GameData {
         let rematches = fights.into_iter().map(|(kind, level, hp, damage, xp)| EnemyDef {
             level, hp, damage, xp, ..enemies[kind as usize].clone()
         }).collect();
+        let enemies: Vec<_> = enemies.into_iter().map(|common| Ranks {
+            champion: common.crowned(),
+            small: common.shrunk(),
+            leader: common.leading(),
+            common,
+        }).collect();
+        let curve: Vec<Weights> = ron::from_str(include_str!("../../../data/areas.ron"))
+            .map_err(|e| format!("areas.ron: {e}"))?;
+        if curve.len() != 10 || curve.iter().any(|w| {
+            [w.hp, w.damage, w.xp].iter().any(|n| !n.is_finite() || *n <= 0.0)
+        }) {
+            return Err("areas.ron: são dez níveis com pesos positivos".into());
+        }
+        let areas = (1..=10).map(|level| {
+            enemies.iter().map(|ranks| ranks.at_level(level, &curve)).collect()
+        }).collect();
         Ok(GameData {
             rematches,
-            champions: enemies.iter().map(EnemyDef::crowned).collect(),
-            smalls: enemies.iter().map(EnemyDef::shrunk).collect(),
-            leaders: enemies.iter().map(EnemyDef::leading).collect(),
+            areas: std::sync::Arc::new(areas),
             enemies,
             swords: read_table("swords.ron", swords, &SwordId::ALL, |s: &SwordDef| s.id)?,
             classes: read_table("classes.ron", classes, &ClassId::ALL, |c: &ClassDef| c.id)?,
@@ -672,20 +768,25 @@ impl GameData {
         &self.classes[id as usize]
     }
 
+    pub(crate) fn ranks(&self, kind: EnemyKind, level: Option<u32>) -> &Ranks {
+        let table = level.map_or(&self.enemies, |n| &self.areas[(n - 1) as usize]);
+        &table[kind as usize]
+    }
+
     pub fn enemy(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.enemies[kind as usize]
+        &self.enemies[kind as usize].common
     }
 
     pub fn champion(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.champions[kind as usize]
+        &self.enemies[kind as usize].champion
     }
 
     pub fn small(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.smalls[kind as usize]
+        &self.enemies[kind as usize].small
     }
 
     pub fn leader(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.leaders[kind as usize]
+        &self.enemies[kind as usize].leader
     }
 
     /// Os números deste inimigo, que são outros se ele for um campeão ou andar em um bando.
@@ -695,11 +796,12 @@ impl GameData {
         {
             return def;
         }
+        let ranks = self.ranks(enemy.kind, enemy.level);
         match (enemy.den, enemy.horde) {
-            (Some(_), _) => self.champion(enemy.kind),
-            (None, Some(member)) if member.leader => self.leader(enemy.kind),
-            (None, Some(_)) => self.small(enemy.kind),
-            (None, None) => self.enemy(enemy.kind),
+            (Some(_), _) => &ranks.champion,
+            (None, Some(member)) if member.leader => &ranks.leader,
+            (None, Some(_)) => &ranks.small,
+            (None, None) => &ranks.common,
         }
     }
 }

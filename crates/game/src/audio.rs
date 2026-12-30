@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use laminas_core::branch::Branch;
-use laminas_core::data::SwordId;
+use laminas_core::data::{EnemyKind, SwordId};
 use laminas_core::flask::FlaskKind;
 use laminas_core::gear::Effect;
 use laminas_core::loot::Rarity;
@@ -71,11 +71,17 @@ pub enum Sfx {
     WardFull,
     SipLife,
     SipMana,
+    /// Os inimigos das áreas: cascos, batida na árvore, corda do arco, sopro de fogo e bramido.
+    Hooves,
+    TreeThud,
+    Bowstring,
+    FireBreath,
+    Bellow,
 }
 
 impl Sfx {
     /// Os arquivos, na ordem de `Sfx`.
-    const FILES: [&str; 52] = [
+    const FILES: [&str; 57] = [
         "swing.wav",
         "hit.wav",
         "block.wav",
@@ -128,6 +134,11 @@ impl Sfx {
         "ready.wav",
         "venom.wav",
         "venom.wav",
+        "hooves.wav",
+        "tree_thud.wav",
+        "bowstring.wav",
+        "fire_breath.wav",
+        "bellow.wav",
     ];
 
     /// Os sons que tocam juntos, cada um com a sua parte do volume.
@@ -240,6 +251,13 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::Swung(_) => Sfx::swing(sword?),
         Event::PerfectDodge { .. } => Sfx::Perfect,
         Event::Finished { .. } => Sfx::Finish,
+        Event::Trick { kind: EnemyKind::Stag, .. } => Sfx::Bellow,
+        Event::Beast { kick: true, .. } => Sfx::SwingStone,
+        Event::Beast { kind: EnemyKind::BoneArcher, .. } => Sfx::Bowstring,
+        Event::Beast { kind: EnemyKind::Lantern, .. } => Sfx::FireBreath,
+        Event::Beast { .. } => Sfx::Hooves,
+        Event::Crashed { .. } => Sfx::TreeThud,
+        Event::Scorched { .. } => Sfx::Hurt,
         Event::Trick { .. } | Event::Lance { .. } => Sfx::Trick,
         Event::ThornsRose { .. } => Sfx::Roots,
         Event::Emerged { .. } | Event::PoolBroken { .. } => Sfx::Burst,
@@ -276,7 +294,7 @@ pub fn sound_for(event: &Event, sword: Option<SwordId>) -> Option<Sfx> {
         Event::SealBroken { .. } => Sfx::Shatter,
         Event::SealTouched(_) => Sfx::Block,
         Event::Checkpoint | Event::FireLit(_) => Sfx::Ready,
-        Event::Rode(_) => Sfx::Rise,
+        Event::Rode(_) | Event::WayOpened(_) => Sfx::Rise,
         Event::Sparks { .. } => Sfx::Burst,
         Event::Relic { effect, .. } => match effect {
             Effect::GhostCut => Sfx::Return,

@@ -42,8 +42,8 @@ fn advance(w: &mut World, count: u32) {
 
 #[test]
 fn a_band_has_eight_to_fifteen_small_foes() {
-    for place in Place::WORLDS {
-        for n in 0..4 {
+    for place in band_places() {
+        for n in bands(place) {
             let mut w = room(place, n);
             let at = w.map.first(Marker::Horde(n)).unwrap();
             w.venom.puddles.push(laminas_core::venom::Puddle {
@@ -73,7 +73,7 @@ fn a_band_has_eight_to_fifteen_small_foes() {
 
 #[test]
 fn one_band_in_four_brings_a_leader() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     let leaders = (0..400).filter(|_| {
         w.call_horde(0, None);
         w.enemies.iter().any(|e| e.leads())
@@ -84,7 +84,7 @@ fn one_band_in_four_brings_a_leader() {
 #[test]
 fn up_to_four_of_a_band_attack_at_once() {
     for (small, common, limit) in [(true, false, 4), (false, true, 2), (true, true, 4)] {
-        let mut w = room(Place::Forest, 0);
+        let mut w = room(Place::Edge, 0);
         w.enemies.clear();
         if small {
             w.call_horde(0, Some(false));
@@ -112,7 +112,7 @@ fn up_to_four_of_a_band_attack_at_once() {
 
 #[test]
 fn when_one_sees_the_player_all_of_them_come() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     w.call_horde(0, Some(false));
     w.player.pos = vec2(420., 376.);
     w.step(&NONE);
@@ -124,7 +124,7 @@ fn when_one_sees_the_player_all_of_them_come() {
 
 #[test]
 fn a_cleared_band_comes_back_after_ninety_seconds_and_never_on_screen() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     let at = w.map.first(Marker::Horde(0)).unwrap();
     for axis in [vec2(321. + SPREAD, 0.), vec2(0., 181. + SPREAD)] {
         w.player.pos = at - axis;
@@ -145,7 +145,7 @@ fn a_cleared_band_comes_back_after_ninety_seconds_and_never_on_screen() {
 
 #[test]
 fn the_clock_waits_for_the_last_one() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     w.enemies.truncate(1);
     advance(&mut w, 2 * ticks(HORDE_S));
     assert_eq!(w.enemies.len(), 1);
@@ -153,7 +153,7 @@ fn the_clock_waits_for_the_last_one() {
 
 #[test]
 fn resting_fills_every_band_without_doubling() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     let full = |w: &World| assert_eq!(w.enemies.iter().filter(|e| e.small()).count(), 12);
     full(&w);
     kill(&mut w);
@@ -166,28 +166,29 @@ fn resting_fills_every_band_without_doubling() {
     full(&w);
     kill(&mut w);
     w.travel(Place::Village, &mut vec![]);
-    w.travel(Place::Forest, &mut vec![]);
+    w.travel(Place::Edge, &mut vec![]);
     full(&w);
 }
 
 #[test]
 fn a_whole_band_teaches_and_refills_like_three_foes() {
     for leader in [false, true] {
-        let mut w = room(Place::Forest, 0);
+        let mut w = room(Place::Edge, 0);
         w.call_horde(0, Some(leader));
         w.enemies.retain(|e| e.leads() == leader);
         w.player.flasks[0].uses = 0;
         let xp = w.data.enemy(EnemyKind::Slime).xp;
+        let captain = w.data.foe(&w.enemies[0]).xp;
         kill(&mut w);
         assert_eq!(w.player.flasks[0].quarters, if leader { 1 } else { 3 });
-        assert_eq!(w.player.xp, if leader { 2 * xp } else { 12 * (xp as f32 / 4.).round() as u32 });
+        assert_eq!(w.player.xp, if leader { captain } else { 12 * (xp as f32 / 4.).round() as u32 });
     }
 }
 
 #[test]
 fn small_foes_leave_a_third_of_the_gear_and_all_the_orbs() {
     let tally = |small: bool| {
-        let mut w = room(Place::Forest, 0);
+        let mut w = room(Place::Edge, 0);
         let mut gear = 0;
         let mut orbs = 0;
         for _ in 0..400 {
@@ -252,7 +253,7 @@ fn small_foes_do_not_burst_nor_bleed_the_ground() {
 
 #[test]
 fn small_kills_carry_over_but_the_arena_pauses_both_counts() {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     w.player.flasks[0].uses = 0;
     for (kills, locked) in [(3, false), (5, true), (1, false)] {
         w.call_horde(0, Some(false));
@@ -294,7 +295,7 @@ fn a_small_viper_gives_forty_percent_of_the_venom() {
 
 /// Um bando com um na frente, a 90 pixels do jogador, e os outros fora da vista dele.
 fn spread_band() -> World {
-    let mut w = room(Place::Forest, 0);
+    let mut w = room(Place::Edge, 0);
     w.call_horde(0, Some(false));
     w.player.pos = vec2(200., 300.);
     for (i, e) in w.enemies.iter_mut().enumerate() {

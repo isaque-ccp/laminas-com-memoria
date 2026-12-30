@@ -1,0 +1,74 @@
+# As nove áreas sorteadas: entrada, lugar importante de cada uma e o mapa.
+semente 1
+classe ronin
+menu confirma
+tudo
+equipa
+espada 2
+
+vai beira
+60
+foto 01-beira-entrada
+perto campeao
+40
+foto 02-beira-covil
+
+vai mata
+60
+foto 03-mata-entrada
+perto bau
+40
+foto 04-mata-bau
+
+vai campina
+60
+foto 05-campina-entrada
+perto campeao
+40
+foto 06-campina-matilha
+
+vai bosque
+60
+foto 07-bosque-entrada
+perto santuario
+40
+foto 08-bosque-santuario
+
+vai coracao
+60
+foto 09-coracao-entrada
+perto campeao
+40
+foto 10-coracao-chefe
+
+vai fora
+60
+foto 11-fora-entrada
+perto pedra
+40
+foto 12-fora-pedra
+
+vai cemiterio
+60
+foto 13-cemiterio-entrada
+perto duelista
+40
+foto 14-cemiterio-duelista
+
+vai estrada
+60
+foto 15-estrada-entrada
+perto porta fortaleza
+60
+foto 16-estrada-fortaleza
+menu mapa
+5
+foto 17-mapa-area
+menu volta
+
+vai fundicao
+60
+foto 18-fundicao-entrada
+perto campeao
+40
+foto 19-fundicao-sentinela

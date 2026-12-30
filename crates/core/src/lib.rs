@@ -4,6 +4,7 @@ mod aim;
 pub mod ailment;
 mod akane;
 mod area;
+pub mod areas;
 pub mod ascent;
 pub mod blades;
 pub mod blood;

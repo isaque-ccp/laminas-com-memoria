@@ -2,13 +2,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::ailment::Theme;
 use crate::blades::{Blade, Tally};
-use crate::blood::{Blood, roomy};
+use crate::blood::{Blaze, Blood, Burst, roomy};
 use crate::boss::BossMove;
 use crate::boss::{Boss, Stage};
 use crate::branch::Branch;
 use crate::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use crate::dens::Den;
-use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, Touch};
+use crate::enemy::{DRINK_HEAL, Enemy, EnemyState, EntityId, StagMove, Touch};
 use crate::field::{Rampart, Thread, Wave};
 use crate::finish::BLEED_POWER;
 use crate::flask::{FlaskKind, quarters_for};
@@ -26,7 +26,7 @@ use crate::seen::Seen;
 use crate::strike::{blow_of, brand, land, pierce, receive, strike, wound};
 use crate::skill::{LAMINA_RUBRA_COST, SkillId};
 use crate::trial::Trial;
-use crate::trick::Shot;
+use crate::trick::{BONE_RANGE, Shot};
 use crate::venom::{SPLASH, SPORES, VIPER_BITE, Venom};
 
 const MAX_ATTACKERS: usize = 2;
@@ -56,6 +56,10 @@ pub enum Echo {
 /// O que aconteceu em um passo, para a tela e o som reagirem.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
+    /// Um fogo no chão feriu o jogador.
+    Scorched { amount: i32 },
+    /// Uma investida acabou em uma árvore ou em um muro.
+    Crashed { pos: Vec2 },
     OrbGained { orb: crate::orb::OrbKind, pos: Vec2 },
     Dodged,
     /// Escapou de um golpe no último instante.
@@ -76,6 +80,12 @@ pub enum Event {
     ShadowAppeared { pos: Vec2 },
     RainMarked { pos: Vec2, radius: f32 },
     RainPulse { pos: Vec2, radius: f32 },
+    /// Um inimigo das áreas soltou o golpe comum dele: a investida, a flecha, o fogo ou o coice.
+    Beast {
+        pos: Vec2,
+        kind: EnemyKind,
+        kick: bool,
+    },
     /// Um salto caiu no chão.
     Landed {
         pos: Vec2,
@@ -179,6 +189,7 @@ pub enum Event {
     StoneRefused,
     /// O portal do Jardim ainda espera a queda de Bragar.
     PortalSealed(Place),
+    WayOpened(Place),
     /// O baú de um covil ainda está trancado, destrancou ou foi esvaziado.
     DenClosed,
     DenOpened,
@@ -372,6 +383,11 @@ const SPARKS_POWER: f32 = 0.6;
 pub struct Flags {
     #[serde(default)]
     pub embers: [bool; 3],
+    /// Se Galhada já caiu, e com ele a passagem para as Ruínas de Fora se abriu.
+    #[serde(default)]
+    pub midway: bool,
+    #[serde(default)]
+    pub lairs: [bool; Place::AREAS.len()],
     pub chests: [bool; 2],
     pub stone: bool,
     pub duelist: bool,
@@ -390,6 +406,7 @@ impl Flags {
     /// Se este chefe já caiu.
     pub fn beaten(&self, boss: EnemyKind) -> bool {
         match boss {
+            EnemyKind::Stag => self.midway,
             EnemyKind::Bragar => self.bragar,
             EnemyKind::Akane => self.akane,
             EnemyKind::Murasaki => self.murasaki,
@@ -457,6 +474,7 @@ pub struct World {
     pub(crate) luck: Rng,
     pub(crate) orb_luck: Rng,
     pub(crate) horde_luck: Rng,
+    pub(crate) charts: Rng,
     pub(crate) horde_wait: [Option<u32>; Marker::HORDES],
     small_kills: u8,
     /// Peças do último baú concluído, para não repetir a escolha.
@@ -533,6 +551,7 @@ impl World {
             luck: Rng::new(!seed),
             orb_luck: Rng::new(!seed).aside(),
             horde_luck: Rng::new(seed).aside(),
+            charts: Rng::new(seed ^ 0xA4EA_5EED),
             horde_wait: [None; Marker::HORDES],
             small_kills: 0,
             closed_rewards: Vec::new(),
@@ -547,20 +566,24 @@ impl World {
 
     /// Troca o lugar atual com o que está guardado neste espaço.
     fn trade(&mut self, place: Place) {
-        if let Some(land) = self.lands.0.get_mut(place as usize) {
+        if let Some(land) = self.lands.get_mut(place) {
             std::mem::swap(&mut self.map, &mut land.map);
             std::mem::swap(&mut self.seen, &mut land.seen);
-            std::mem::swap(&mut self.drops, &mut land.drops);
+            std::mem::swap(&mut self.drops, &mut self.lands.drops[place as usize]);
         }
     }
 
     /// Muda de lugar, sem mexer no jogador. Devolve se o lugar existe.
     fn move_to(&mut self, place: Place) -> bool {
+        self.lands.prepare(place, &mut self.charts);
         if place != self.place && self.lands.get(place).is_some() {
             self.gather_orbs();
             self.trade(self.place);
             self.trade(place);
             self.place = place;
+            if place == Place::Village {
+                self.lands.redraw();
+            }
         }
         self.place == place
     }
@@ -575,6 +598,9 @@ impl World {
 
     /// Se o jogador já pisou neste lugar.
     pub fn visited(&self, place: Place) -> bool {
+        if let Some([entry, _]) = place.fires() {
+            return self.fire_lit(entry);
+        }
         self.seen_of(place).is_some_and(|seen| seen.share() > 0.0)
     }
 
@@ -582,7 +608,7 @@ impl World {
         if place == self.place {
             return Some(&mut self.seen);
         }
-        let land = self.lands.0.get_mut(place as usize);
+        let land = self.lands.get_mut(place);
         land.map(|land| &mut land.seen)
     }
 
@@ -622,9 +648,15 @@ impl World {
         let (at, way) = arrival(&self.map, from).unwrap_or((self.map.origin(), Vec2::ZERO));
         self.player.arrive(at, way);
         self.passing = Some(at);
-        if to.castle()
-            && let Some(fire) = castle_fire(&self.map)
-        {
+        let entry = to.fires().filter(|_| {
+            to.doors().first() == Some(&from) || (to == Place::Outskirts && from == Place::Heart)
+        });
+        if let Some([fire, _]) = entry {
+            self.last_campfire = fire;
+            if self.light(fire) {
+                events.push(Event::FireLit(fire));
+            }
+        } else if to.castle() && let Some(fire) = castle_fire(&self.map) {
             self.last_campfire = fire;
             self.light(fire);
         }
@@ -873,8 +905,9 @@ impl World {
     pub fn spawn(&mut self, kind: EnemyKind, pos: Vec2) -> EntityId {
         let id = self.next_id;
         self.next_id += 1;
-        self.enemies
-            .push(Enemy::new(id, self.data.enemy(kind), pos));
+        let level = self.place.area_level();
+        let def = &self.data.ranks(kind, level).common;
+        self.enemies.push(Enemy::new(id, def, pos, level));
         id
     }
 
@@ -916,7 +949,7 @@ impl World {
             self.player.pos = before;
         }
         if let (Some(to), true, false) = (
-            self.map.exit_at(self.player.pos),
+            self.map.exit_at(self.player.pos).filter(|_| !self.map.veiled(self.player.pos)),
             self.player.alive(),
             self.arena_locked,
         ) {
@@ -1326,14 +1359,15 @@ impl World {
         let fallen: Vec<_> = fallen.cloned().collect();
         for enemy in fallen {
             let level = self.data.foe(&enemy).level;
+            let at = self.ashore(&enemy);
             // O prêmio de um campeão está no baú dele.
             if enemy.den.is_some() {
                 self.unlock_den(&enemy, events);
             } else if enemy.leads() {
-                self.leader_prizes(enemy.pos, enemy.kind, level, events);
+                self.leader_prizes(at, enemy.kind, level, events);
             } else {
                 let share = if enemy.small() { crate::horde::SMALL_LOOT } else { 1.0 };
-                self.leave_loot(enemy.kind, level, enemy.pos, share, events);
+                self.leave_loot(enemy.kind, level, at, share, events);
             }
             self.player.heal_on_kill(&enemy, events);
         }
@@ -1360,6 +1394,33 @@ impl World {
             self.player.clean_venom();
             events.push(Event::MurasakiDefeated);
         }
+    }
+
+    /// Onde fica o que cai de quem estava sobre a água: o chão mais perto que o jogador alcança.
+    fn ashore(&self, enemy: &Enemy) -> Vec2 {
+        let pos = enemy.pos;
+        if enemy.kind != EnemyKind::Lantern || !self.map.solid_at(pos) {
+            return pos;
+        }
+        let ground = self.map.flood(self.player.pos);
+        let spots = ground.iter().enumerate().filter(|(_, free)| **free);
+        let spots = spots.map(|(i, _)| {
+            vec2((i % self.map.w) as f32 + 0.5, (i / self.map.w) as f32 + 0.5) * TILE
+        });
+        // Com folga em volta: cada peça cai um pouco ao lado.
+        let spots = spots.filter(|at| !self.map.blocked(*at, vec2(12.0, 12.0)));
+        let near = spots.min_by(|a, b| (*a - pos).length().total_cmp(&(*b - pos).length()));
+        near.unwrap_or(self.player.pos)
+    }
+
+    /// De onde até onde vai a linha que o arqueiro mira, e se ela já travou.
+    pub fn aim_line(&self, enemy: &Enemy) -> Option<(Vec2, Vec2, bool)> {
+        let (dir, locked) = enemy.aim(self.data.foe(enemy))?;
+        let reach = (1..=(BONE_RANGE / 4.0) as u32)
+            .map(|n| enemy.pos + dir * (n as f32 * 4.0))
+            .take_while(|at| !self.map.solid_at(*at))
+            .last();
+        Some((enemy.pos, reach.unwrap_or(enemy.pos), locked))
     }
 
     fn enemies_act(&mut self, events: &mut Vec<Event>) {
@@ -1425,7 +1486,9 @@ impl World {
             } else {
                 let (before, hidden) = (enemy.attacking(), enemy.submerged);
                 let limit = if enemy.horde.is_some() { 4 } else { MAX_ATTACKERS };
-                let may_attack = attackers < limit && !(def.circles && pouncing > 0);
+                let mut may_attack = attackers < limit && !(def.circles && pouncing > 0);
+                // Cada Lanterna só mantém alguns fogos acesos.
+                may_attack &= def.blaze.is_none_or(|b| self.blood.blazes_of(enemy.id) < b.limit);
                 if enemy.kind == EnemyKind::Leech && !enemy.small() {
                     let reach = def.trick.map_or(0.0, |t| t.range);
                     if enemy.tricking() && warned && !self.blood.has(enemy.mark) {
@@ -1438,7 +1501,11 @@ impl World {
                     }
                 }
                 let called = enemy.horde.is_some_and(|m| alerted[m.spot as usize]);
+                let crashed = enemy.crashed();
                 let touching = enemy.step(def, target, &self.map, may_attack, called);
+                if !crashed && enemy.crashed() {
+                    events.push(Event::Crashed { pos: enemy.pos });
+                }
                 if hidden && !enemy.submerged {
                     events.push(Event::Surfaced { pos: enemy.pos });
                 }
@@ -1464,6 +1531,12 @@ impl World {
                 let (pos, kind) = (enemy.pos, enemy.kind);
                 if enemy.special {
                     events.push(Event::Trick { pos, kind });
+                } else if matches!(
+                    kind,
+                    EnemyKind::Boar | EnemyKind::BoneArcher | EnemyKind::Lantern | EnemyKind::Stag
+                ) {
+                    let kick = enemy.stag_move() == Some(StagMove::Kick);
+                    events.push(Event::Beast { pos, kind, kick });
                 }
                 if kind == EnemyKind::Acolyte || (kind == EnemyKind::HighAcolyte && !enemy.special)
                 {
@@ -1471,11 +1544,20 @@ impl World {
                 }
                 self.shots.extend(enemy.volley(def));
                 for mark in enemy.marks(target.0) {
-                    if roomy(&self.map, mark.pos) {
+                    // As raízes correm pelo chão: um obstáculo entre Galhada e o ponto as segura.
+                    let reaches = mark.kind != Burst::Root || self.map.open_line(pos, mark.pos);
+                    if reaches && roomy(&self.map, mark.pos) {
                         let spot = (mark.pos, mark.radius);
                         self.blood
                             .mark(mark.kind, spot, mark.wait, def.damage * mark.power);
                     }
+                }
+                if let Some(blaze) = def.blaze
+                    && let Some(at) = target.0.filter(|at| self.map.open_line(pos, *at))
+                {
+                    self.blood
+                        .blazes
+                        .push(Blaze::new(enemy.id, at, blaze, def.damage));
                 }
                 if kind == EnemyKind::Toad && enemy.special {
                     self.venom.spill(pos, SPORES);

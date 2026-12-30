@@ -1,4 +1,5 @@
 # Os cinco mundos: a praça dos portais, cada chegada, os covis e o mapa de cada um.
+semente 1
 40
 menu confirma
 12
@@ -34,38 +35,42 @@ lugar 11 16
 60
 foto 06-floresta
 tudo
-lugar 38 60
+perto campeao
 5
 40
 foto 07-covil-trancado
 covil 0
 60
 foto 08-covil-aberto
-lugar 38 57
+perto covil
 10
 1 usa
 50
 foto 09-bau
+menu confirma
 200
 foto 10-depois
 menu mapa
 5
 foto 11-mapa-floresta
 menu volta
-lugar 164 58
+vai campina 1
+perto fogueira
 30
 foto 12-campina
 vai vila
-vai ruinas
+vai ruinas 1
 60
 foto 13-ruinas
-lugar 26 58
+vai cemiterio 1
+perto fogueira
 40
 foto 14-cemiterio
-lugar 120 55
+perto duelista
 60
 foto 15-covil-ruinas
-lugar 125 20
+vai estrada 1
+perto porta fortaleza
 40
 foto 16-fortaleza
 menu mapa
@@ -76,6 +81,10 @@ portal
 5
 menu confirma
 5
+menu confirma
+60
+menu confirma
+60
 menu confirma
 60
 menu confirma

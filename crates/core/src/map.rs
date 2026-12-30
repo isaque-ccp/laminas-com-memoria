@@ -42,7 +42,7 @@ pub enum Tile {
 }
 
 impl Tile {
-    fn solid(self) -> bool {
+    pub(crate) fn solid(self) -> bool {
         !matches!(
             self,
             Tile::Grass
@@ -99,7 +99,7 @@ pub enum Marker {
 
 impl Marker {
     /// Pessoas e objetos ocupam o bloco; portas e lugares de nascer, não.
-    fn solid(self) -> bool {
+    pub(crate) fn solid(self) -> bool {
         !matches!(
             self,
             Marker::Start
@@ -115,7 +115,7 @@ impl Marker {
     }
 
     /// Quantas placas e quantos santuários o mapa pode ter.
-    pub const SIGNS: usize = 12;
+    pub const SIGNS: usize = 14;
     pub const SHRINES: usize = 3;
     /// Quantos covis cada mundo pode ter.
     pub const DENS: usize = 3;
@@ -123,18 +123,14 @@ impl Marker {
     pub const HORDES: usize = 4;
 
     /// Os lugares sem os quais uma partida não pode ser completada.
-    pub const REQUIRED: [(Place, Marker); 13] = [
+    pub const REQUIRED: [(Place, Marker); 9] = [
         (Place::Village, Marker::Start),
         (Place::Village, Marker::Smith),
         (Place::Village, Marker::Villager(0)),
         (Place::Village, Marker::Villager(1)),
         (Place::Village, Marker::Campfire(0)),
-        (Place::Forest, Marker::Campfire(1)),
-        (Place::Forest, Marker::Chest(0)),
-        (Place::Forest, Marker::Chest(1)),
-        (Place::Ruins, Marker::Campfire(2)),
-        (Place::Ruins, Marker::Stone),
-        (Place::Ruins, Marker::Spawn(EnemyKind::Duelist)),
+        (Place::Village, Marker::Exit(Place::Edge)),
+        (Place::Village, Marker::Exit(Place::Outskirts)),
         (Place::Crimson, Marker::Campfire(3)),
         (Place::Swamp, Marker::Campfire(6)),
     ];
@@ -168,6 +164,7 @@ fn cell(c: char) -> Option<Cell> {
         '_' => Cell::Tile(Tile::Floor),
         '=' => Cell::Tile(Tile::Bridge),
         '+' => Cell::Tile(Tile::Gate),
+        'Q' => Cell::Veil(Place::Outskirts),
         '*' => Cell::Veil(Place::Crimson),
         '&' => Cell::Veil(Place::Swamp),
         '(' => Cell::Tile(Tile::Seal(0)),
@@ -224,11 +221,12 @@ fn cell(c: char) -> Option<Cell> {
         'è' => Cell::Marker(Den(1)),
         'ò' => Cell::Marker(Den(2)),
         'W' => Cell::Marker(Exit(Place::Village)),
-        '!' => Cell::Marker(Exit(Place::Forest)),
-        '?' => Cell::Marker(Exit(Place::Ruins)),
+        '!' => Cell::Marker(Exit(Place::Edge)),
+        '?' => Cell::Marker(Exit(Place::Outskirts)),
         ';' => Cell::Marker(Exit(Place::Crimson)),
         'y' => Cell::Marker(Exit(Place::Swamp)),
         'z' => Cell::Marker(Exit(Place::Nest)),
+        'N' => Cell::Marker(Exit(Place::Road)),
         'p' => Cell::Marker(Exit(Place::Forge)),
         'q' => Cell::Marker(Exit(Place::Palace)),
         'g' => Cell::Marker(Spawn(EnemyKind::Guard)),
@@ -254,6 +252,7 @@ fn cell(c: char) -> Option<Cell> {
         'ŝ' => Cell::Marker(Champion(EnemyKind::Slime)),
         'ŵ' => Cell::Marker(Champion(EnemyKind::Wolf)),
         'ê' => Cell::Marker(Champion(EnemyKind::Skeleton)),
+        'ĥ' => Cell::Marker(Champion(EnemyKind::Stag)),
         'ĝ' => Cell::Marker(Champion(EnemyKind::Guard)),
         'ď' => Cell::Marker(Champion(EnemyKind::Duelist)),
         'ľ' => Cell::Marker(Champion(EnemyKind::Leech)),
@@ -285,6 +284,8 @@ pub struct Map {
     /// Quais grades já caíram.
     pub(crate) broken: [bool; SEALS],
     pub(crate) place: Place,
+    /// De que sorteio saiu este mapa. Zero nos que são sempre iguais.
+    pub(crate) seed: u64,
 }
 
 /// Os blocos por onde passa a linha entre dois pontos.
@@ -351,7 +352,7 @@ impl Map {
         Ok(Map::build(w, h, tiles, markers))
     }
 
-    fn build(w: usize, h: usize, tiles: Vec<Tile>, markers: Vec<(Marker, Vec2)>) -> Self {
+    pub(crate) fn build(w: usize, h: usize, tiles: Vec<Tile>, markers: Vec<(Marker, Vec2)>) -> Self {
         let mut solid: Vec<bool> = tiles.iter().map(|t| t.solid()).collect();
         for (marker, at) in &markers {
             if marker.solid() {
@@ -370,6 +371,7 @@ impl Map {
             unveiled: [false; Place::WORLDS.len()],
             broken: [false; SEALS],
             place: Place::Village,
+            seed: 0,
         };
         map.locked = true;
         for (marker, kind) in Marker::ARENAS {
@@ -463,6 +465,11 @@ impl Map {
 
     pub fn place(&self) -> Place {
         self.place
+    }
+
+    /// De que sorteio saiu este mapa: muda sempre que uma área é sorteada de novo.
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     /// Por onde se entra: o começo da partida ou a primeira porta.
@@ -566,34 +573,61 @@ impl Map {
     }
 
     pub(crate) fn blocked(&self, pos: Vec2, half: Vec2) -> bool {
+        self.covers(pos, half, |x, y| self.solid(x, y))
+    }
+
+    /// Se um corpo neste ponto encosta em árvore, muro, lápide ou outra coisa que não seja água.
+    pub(crate) fn walled(&self, pos: Vec2, half: Vec2) -> bool {
+        self.covers(pos, half, |x, y| self.barrier(x, y))
+    }
+
+    /// Se nada além de água fica no caminho reto entre os dois pontos.
+    pub(crate) fn open_line(&self, from: Vec2, to: Vec2) -> bool {
+        line(from, to).all(|(x, y)| !self.barrier(x, y))
+    }
+
+    fn barrier(&self, x: i32, y: i32) -> bool {
+        self.solid(x, y) && self.tile(x, y) != Tile::Water
+    }
+
+    fn covers(&self, pos: Vec2, half: Vec2, hit: impl Fn(i32, i32) -> bool) -> bool {
         // Encostar na borda de um bloco não é entrar nele.
         const EDGE: f32 = 0.001;
         let first = |v: f32| ((v + EDGE) / TILE).floor() as i32;
         let last = |v: f32| ((v - EDGE) / TILE).floor() as i32;
         (first(pos.y - half.y)..=last(pos.y + half.y))
-            .any(|y| (first(pos.x - half.x)..=last(pos.x + half.x)).any(|x| self.solid(x, y)))
+            .any(|y| (first(pos.x - half.x)..=last(pos.x + half.x)).any(|x| hit(x, y)))
     }
 
     /// Move um corpo de meia-medida `half`, um eixo por vez, encostando nas paredes.
     pub fn slide(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
+        self.slide_past(pos, half, delta, |p| self.blocked(p, half))
+    }
+
+    /// O mesmo para quem flutua: passa por cima da água e da lava.
+    pub(crate) fn drift(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
+        self.slide_past(pos, half, delta, |p| self.walled(p, half))
+    }
+
+    fn slide_past(&self, pos: Vec2, half: Vec2, delta: Vec2, stops: impl Fn(Vec2) -> bool) -> Vec2 {
         // Avanços longos vão aos poucos, para não pular por cima de uma parede.
         let pieces = (delta.length() / (TILE / 2.0)).ceil().max(1.0);
         let piece = delta * (1.0 / pieces);
-        (0..pieces as u32).fold(pos, |p, _| self.slide_piece(p, half, piece))
+        (0..pieces as u32).fold(pos, |p, _| slide_piece(p, half, piece, &stops))
     }
+}
 
-    fn slide_piece(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
-        let mut p = pos;
-        p.x += delta.x;
-        if self.blocked(p, half) {
-            p.x = snap(pos.x, half.x, delta.x);
-        }
-        p.y += delta.y;
-        if self.blocked(p, half) {
-            p.y = snap(pos.y, half.y, delta.y);
-        }
-        p
+fn slide_piece(pos: Vec2, half: Vec2, delta: Vec2, stops: &impl Fn(Vec2) -> bool) -> Vec2 {
+    let mut p = pos;
+    p.x += delta.x;
+    if stops(p) {
+        p.x = snap(pos.x, half.x, delta.x);
     }
+    p.y += delta.y;
+    if stops(p) {
+        p.y = snap(pos.y, half.y, delta.y);
+    }
+    p
 }
 
 const STEPS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];

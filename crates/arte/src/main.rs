@@ -32,6 +32,7 @@ mod sounds;
 mod sprites;
 mod venom;
 mod wear;
+mod wilds;
 
 use std::path::Path;
 use std::process::ExitCode;

@@ -13,10 +13,21 @@ use crate::sprites::Sheet;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Region {
     Village,
-    Forest,
+    /// Beira da Mata: clara, com bambu e cerejeiras.
+    Edge,
+    /// Mata Fechada: escura, com cedros e pinheiros.
+    Thicket,
+    /// Campina dos Uivos: aberta e ventosa.
+    Meadow,
+    /// Bosque do Santuário: bordos de outono e torii.
+    Grove,
+    /// Coração da Floresta: mata funda e sombria.
+    Heart,
     Cemetery,
     Ruins,
     Arena,
+    /// Fundição Velha: paredes de ferro, lava e brasas, a céu aberto.
+    Foundry,
     /// O Jardim Carmesim.
     Garden,
     /// O Pântano de Murasaki.
@@ -34,10 +45,15 @@ impl Region {
     fn ambient(self) -> [f32; 3] {
         match self {
             Region::Village => [1.0, 0.95, 0.90],
-            Region::Forest => [0.90, 0.97, 0.94],
+            Region::Edge => [0.98, 0.99, 0.93],
+            Region::Thicket => [0.64, 0.75, 0.74],
+            Region::Meadow => [0.92, 0.97, 0.98],
+            Region::Grove => [0.94, 0.88, 0.82],
+            Region::Heart => [0.56, 0.62, 0.78],
             Region::Cemetery => [0.58, 0.58, 0.88],
             Region::Ruins => [0.78, 0.77, 0.95],
             Region::Arena => [0.76, 0.58, 0.70],
+            Region::Foundry => [0.68, 0.52, 0.54],
             Region::Garden => [0.84, 0.76, 0.90],
             Region::Swamp => [0.66, 0.72, 0.84],
             Region::Nest => [0.58, 0.54, 0.78],
@@ -50,10 +66,15 @@ impl Region {
     fn soil(self) -> [f32; 3] {
         match self {
             Region::Village => [1.03, 1.02, 0.94],
-            Region::Forest => [0.92, 1.0, 0.94],
+            Region::Edge => [0.98, 1.02, 0.94],
+            Region::Thicket => [0.78, 0.90, 0.85],
+            Region::Meadow => [0.95, 1.01, 0.96],
+            Region::Grove => [1.0, 0.95, 0.88],
+            Region::Heart => [0.76, 0.84, 0.92],
             Region::Cemetery => [0.80, 0.86, 0.98],
             Region::Ruins => [0.90, 0.96, 1.0],
             Region::Arena => [1.0, 0.86, 0.88],
+            Region::Foundry => [0.98, 0.88, 0.88],
             Region::Garden => [0.96, 0.92, 0.94],
             Region::Swamp | Region::Nest | Region::Forge | Region::Palace => [1.0, 1.0, 1.0],
         }
@@ -68,7 +89,7 @@ impl Region {
     fn walls(self) -> Sheet {
         match self {
             Region::Swamp | Region::Nest => Sheet::Scales,
-            Region::Forge | Region::Arena => Sheet::Keep,
+            Region::Forge | Region::Foundry | Region::Arena => Sheet::Keep,
             Region::Palace | Region::Garden => Sheet::Court,
             _ => Sheet::Walls,
         }
@@ -156,6 +177,17 @@ impl Scenery {
         let region: Vec<Region> = regions(map);
         let at = |x: i32, y: i32| region[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize];
         let is = |x: i32, y: i32, tile: Tile| map.tile(x, y) == tile;
+        let mut occupied = vec![false; (w * h) as usize];
+        for &(m, p) in map.markers() {
+            if !matches!(m, Marker::Spawn(_)) {
+                let (mx, my) = tile_of(p);
+                if (0..w).contains(&mx) && (0..h).contains(&my) {
+                    occupied[(my * w + mx) as usize] = true;
+                }
+            }
+        }
+        let passages = passage_spans(map);
+        let forge_back = fortress_backdrop(map);
 
         let mut scenery = Scenery {
             w,
@@ -173,6 +205,22 @@ impl Scenery {
             let (left, top) = (x as f32 * TILE, y as f32 * TILE);
             let middle = left + TILE / 2.0;
             let place = at(x, y);
+            if in_passage_mouth(&passages, x, y, h) {
+                continue;
+            }
+            if forge_back.is_some_and(|(x0, x1, dy)| (x0..=x1).contains(&x) && y < dy)
+                && map.tile(x, y) == Tile::Tree
+            {
+                scenery.stand(Thing {
+                    sheet: Sheet::Keep,
+                    frame: 4 + pick % 2,
+                    corner: (left, top - TILE),
+                    base: top + TILE,
+                    flip: false,
+                    hides: None,
+                });
+                continue;
+            }
             match map.tile(x, y) {
                 Tile::Tree => {
                     let kind = species(place, x, y);
@@ -202,7 +250,7 @@ impl Scenery {
                         continue;
                     }
                     let every = if place.hall() { 9 } else { 5 };
-                    let banner = (place.hall() || place == Region::Arena)
+                    let banner = (place.hall() || matches!(place, Region::Arena | Region::Foundry))
                         && x % every == 2
                         && is(x, y + 1, Tile::Floor);
                     let frame = match () {
@@ -229,7 +277,12 @@ impl Scenery {
                         });
                         scenery.lamp(middle, top - 14.0, 86.0, TOXIC);
                     }
-                    if alone && matches!(place, Region::Arena | Region::Forge | Region::Palace) {
+                    if alone
+                        && matches!(
+                            place,
+                            Region::Arena | Region::Foundry | Region::Forge | Region::Palace
+                        )
+                    {
                         // Fica em cima do pilar, então passa na frente dele.
                         scenery.stand(Thing {
                             sheet: Sheet::Props,
@@ -290,8 +343,17 @@ impl Scenery {
                     };
                     scenery.torii(map, x, y, Tile::Gate, row, top + TILE + 1.0);
                 }
-                Tile::Water => scenery.lotus(map, x, y, pick),
-                Tile::Grass => scenery.undergrowth(map, x, y, place, pick),
+                Tile::Water => {
+                    if place == Region::Foundry && x % 4 == 0 && y % 4 == 0 {
+                        scenery.lamp(middle, top + 8.0, 56.0, FIRE);
+                    }
+                    scenery.lotus(map, x, y, pick);
+                }
+                Tile::Grass => {
+                    if !occupied[(y * w + x) as usize] {
+                        scenery.undergrowth(map, x, y, place, pick);
+                    }
+                }
                 Tile::Lantern if matches!(place, Region::Swamp | Region::Nest) => {
                     scenery.stand(Thing {
                         sheet: Sheet::Toxic,
@@ -304,12 +366,14 @@ impl Scenery {
                     scenery.lamp(middle, top - 2.0, 62.0, TOXIC);
                 }
                 Tile::Lantern => {
-                    // Papel na mata, pedra nas ruínas e no Jardim.
+                    // Papel na mata, pedra nas ruínas, cemitério, fundição e Jardim.
                     let (frame, up, radius, color) = match place {
                         Region::Garden | Region::Palace => (LANTERN_GRAVE, 4.0, 58.0, ROSE),
-                        Region::Ruins | Region::Arena | Region::Forge => {
-                            (LANTERN_GRAVE, 4.0, 58.0, FIRE)
-                        }
+                        Region::Ruins
+                        | Region::Cemetery
+                        | Region::Arena
+                        | Region::Foundry
+                        | Region::Forge => (LANTERN_GRAVE, 4.0, 58.0, FIRE),
                         _ => (LANTERN_POST, 5.0, 52.0, FIRE),
                     };
                     scenery.prop(frame, middle, top + 13.0);
@@ -343,20 +407,21 @@ impl Scenery {
             }
         }
 
-        // O arco de cada portal para outro mundo.
+        // O arco de cada portal ligado à vila, e a luz das passagens a pé entre áreas.
         for to in Place::ALL.into_iter().filter(|to| !to.castle()) {
-            let Some((middle, base)) = gate(map, to) else {
-                continue;
-            };
-            scenery.stand(Thing {
-                sheet: Sheet::Gates,
-                frame: to as u32 * 6,
-                corner: (middle - 60.0, base - 84.0),
-                base,
-                flip: false,
-                hides: Some(Rect::new(middle - 50.0, base - 86.0, 100.0, 52.0)),
-            });
-            scenery.lamp(middle, base - 24.0, 74.0, portal_light(to));
+            if let (Some((middle, base)), Some(row)) = (gate(map, to), gate_row(to)) {
+                scenery.stand(Thing {
+                    sheet: Sheet::Gates,
+                    frame: row * 6,
+                    corner: (middle - 60.0, base - 84.0),
+                    base,
+                    flip: false,
+                    hides: Some(Rect::new(middle - 50.0, base - 86.0, 100.0, 52.0)),
+                });
+                scenery.lamp(middle, base - 24.0, 74.0, portal_light(to));
+            } else if let Some((middle, base)) = passage(map, to) {
+                scenery.lamp(middle, base - 8.0, 64.0, portal_light(to));
+            }
         }
 
         // Em cima da porta de cada castelo fica a frente dele.
@@ -375,7 +440,7 @@ impl Scenery {
                 sheet,
                 frame: 0,
                 corner: (middle - size.x / 2.0, base - size.y),
-                base,
+                base: base + 0.1,
                 flip: false,
                 hides: None,
             });
@@ -391,17 +456,17 @@ impl Scenery {
             scenery.lamp(middle, base - 6.0, 70.0, color);
         }
 
-        let gloom = |x: i32, y: i32| {
-            let near = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
-            let trees = near
-                .filter(|(dx, dy)| is(x + dx, y + dy, Tile::Tree))
-                .count();
-            1.0 - trees as f32 * 0.035
-        };
-        let soil = cells().map(|(x, y)| at(x, y).soil().map(|c| c * gloom(x, y)));
-        scenery.soil = blur(&soil.collect::<Vec<_>>(), w, h, 2);
-        let ambient = cells().map(|(x, y)| at(x, y).ambient().map(|c| c * gloom(x, y)));
-        scenery.ambient = blur(&ambient.collect::<Vec<_>>(), w, h, 4);
+        let (soil_raw, ambient_raw): (Vec<_>, Vec<_>) = cells()
+            .map(|(x, y)| {
+                let near = (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
+                let trees = near.filter(|(dx, dy)| is(x + dx, y + dy, Tile::Tree)).count();
+                let g = 1.0 - trees as f32 * 0.035;
+                let r = at(x, y);
+                (r.soil().map(|c| c * g), r.ambient().map(|c| c * g))
+            })
+            .unzip();
+        scenery.soil = blur(&soil_raw, w, h, 2);
+        scenery.ambient = blur(&ambient_raw, w, h, 4);
         scenery.region = region;
         scenery
     }
@@ -585,7 +650,7 @@ impl Scenery {
     }
 
     fn lotus(&mut self, map: &Map, x: i32, y: i32, pick: u32) {
-        if map.place() == Place::Swamp || map.place().castle() {
+        if matches!(map.place(), Place::Swamp | Place::Foundry) || map.place().castle() {
             return;
         }
         let open = (-1..=1).all(|dx| map.tile(x + dx, y) == Tile::Water)
@@ -607,10 +672,11 @@ impl Scenery {
 
     /// Capim, flores e pedrinhas que combinam com o lugar.
     fn undergrowth(&mut self, map: &Map, x: i32, y: i32, place: Region, pick: u32) {
-        let taken = map.markers().iter().any(|(m, p)| {
-            !matches!(m, Marker::Spawn(_)) && (p.x / TILE) as i32 == x && (p.y / TILE) as i32 == y
-        });
-        if taken {
+        if matches!(place, Region::Foundry | Region::Nest | Region::Forge | Region::Palace) {
+            return;
+        }
+        let roll = pick % 100;
+        if roll >= 52 {
             return;
         }
         let shade = (-1..=1)
@@ -619,13 +685,23 @@ impl Scenery {
             .count();
         // As flores crescem em canteiros naturais, não uma por uma.
         let bed = smooth(x as f32 / 5.0, y as f32 / 5.0, 31);
-        let roll = pick % 100;
+        let chance = if bed > 0.62 || shade > 1 { 52 } else { 26 };
+        if roll >= chance {
+            return;
+        }
         let options: &[u32] = match place {
             Region::Village if bed > 0.62 => &[3, 4, 4, 5, 9, 0],
             Region::Village => &[0, 0, 3, 0],
-            Region::Forest if shade > 1 => &[14, 14, 7, 8, 0, 14],
-            Region::Forest if bed > 0.66 => &[3, 5, 4, 0, 0, 9],
-            Region::Forest => &[0, 0, 0, 8, 14, 0, 15],
+            Region::Edge if bed > 0.58 => &[3, 4, 4, 5, 9, 0],
+            Region::Edge => &[0, 0, 3, 0, 8],
+            Region::Thicket if shade > 1 => &[14, 14, 7, 8, 14],
+            Region::Thicket => &[14, 7, 8, 0],
+            Region::Meadow if bed > 0.56 => &[0, 0, 3, 4, 5],
+            Region::Meadow => &[0, 0, 0, 0, 8],
+            Region::Grove if bed > 0.55 => &[15, 15, 3, 4, 14],
+            Region::Grove => &[15, 0, 14, 8, 15],
+            Region::Heart if shade > 1 => &[14, 7, 7, 8, 10],
+            Region::Heart => &[10, 14, 7, 12, 8],
             Region::Cemetery if bed > 0.45 => &[6, 6, 6, 10],
             Region::Cemetery => &[10, 10, 6, 12],
             Region::Ruins => &[10, 0, 13, 13, 8, 0],
@@ -635,12 +711,8 @@ impl Scenery {
             // Quadros da folha `mire.png`.
             Region::Swamp if bed > 0.55 => &[0, 1, 2, 0],
             Region::Swamp => &[2, 3, 3, 4, 2, 5],
-            Region::Nest | Region::Forge | Region::Palace => return,
+            Region::Foundry | Region::Nest | Region::Forge | Region::Palace => return,
         };
-        let chance = if bed > 0.62 || shade > 1 { 52 } else { 26 };
-        if roll >= chance {
-            return;
-        }
         let frame = options[(pick >> 9) as usize % options.len()];
         let (dx, dy) = ((pick >> 14) % 7, (pick >> 18) % 7);
         let corner = (
@@ -661,23 +733,86 @@ impl Scenery {
     }
 }
 
-/// O meio do vão e o pé do portal que leva a este mundo, se houver um neste mapa.
-pub fn gate(map: &Map, to: Place) -> Option<(f32, f32)> {
-    let doors = map.find(Marker::Exit(to));
-    let (first, last) = (doors.first()?, doors.last()?);
-    // De um castelo se sai por uma porta comum.
-    let leads = !to.castle() && !map.place().castle();
-    leads.then_some(((first.x + last.x) / 2.0, first.y + TILE / 2.0 + 1.0))
+/// A linha do portal na folha `gates.png`. Só existe nos portais ligados à vila.
+pub fn gate_row(to: Place) -> Option<u32> {
+    Some(match to {
+        Place::Village => 0,
+        Place::Edge => 1,
+        Place::Outskirts => 2,
+        Place::Crimson => 3,
+        Place::Swamp => 4,
+        _ => return None,
+    })
 }
 
-/// A cor da luz de cada portal.
+/// O meio do vão e o pé do portal de pedra ligado à vila, se houver um neste mapa.
+pub fn gate(map: &Map, to: Place) -> Option<(f32, f32)> {
+    let portal = (map.place() == Place::Village && Place::WORLDS.contains(&to))
+        || (Place::WORLDS.contains(&map.place()) && to == Place::Village);
+    if !portal {
+        return None;
+    }
+    let doors = map.find(Marker::Exit(to));
+    let (first, last) = (doors.first()?, doors.last()?);
+    Some(((first.x + last.x) / 2.0, first.y + TILE / 2.0 + 1.0))
+}
+
+/// O meio e o pé de uma passagem a pé entre áreas.
+pub fn passage(map: &Map, to: Place) -> Option<(f32, f32)> {
+    if to.castle() || map.place().castle() || gate(map, to).is_some() {
+        return None;
+    }
+    let doors = map.find(Marker::Exit(to));
+    let (first, last) = (doors.first()?, doors.last()?);
+    Some(((first.x + last.x) / 2.0, first.y + TILE / 2.0))
+}
+
+/// As faixas `(x0, x1, dy, destino)` das passagens a pé, para abrir a mata ou o muro na borda.
+pub(crate) fn passage_spans(map: &Map) -> Vec<(i32, i32, i32, Place)> {
+    Place::ALL
+        .into_iter()
+        .filter(|&to| passage(map, to).is_some())
+        .filter_map(|to| {
+            let doors = map.find(Marker::Exit(to));
+            let (first, last) = (tile_of(*doors.first()?), tile_of(*doors.last()?));
+            Some((first.0.min(last.0), first.0.max(last.0), first.1, to))
+        })
+        .collect()
+}
+
+/// Se o bloco faz parte da abertura na borda por onde a passagem a pé sai do mapa.
+fn in_passage_mouth(spans: &[(i32, i32, i32, Place)], x: i32, y: i32, h: i32) -> bool {
+    spans.iter().any(|&(x0, x1, dy, _)| {
+        if dy < h / 2 {
+            (x0..=x1).contains(&x) && (0..dy).contains(&y)
+        } else {
+            (x0 - 1..=x1 + 1).contains(&x) && (dy + 1..h).contains(&y)
+        }
+    })
+}
+
+/// As colunas do muro atrás da frente da Fortaleza, na Estrada da Forja.
+pub(crate) fn fortress_backdrop(map: &Map) -> Option<(i32, i32, i32)> {
+    let doors = map.find(Marker::Exit(Place::Forge));
+    let (first, last) = (tile_of(*doors.first()?), tile_of(*doors.last()?));
+    let mid = (first.0 + last.0) / 2;
+    let dy = first.1;
+    let x0 = ((mid - 11)..=mid).find(|&x| map.tile(x, dy) == Tile::Wall)?;
+    let x1 = (mid..=(mid + 11)).rev().find(|&x| map.tile(x, dy) == Tile::Wall)?;
+    Some((x0, x1, dy))
+}
+
+/// A cor da luz de cada portal ou passagem.
 pub fn portal_light(to: Place) -> Color {
     match to {
-        Place::Forest => Color::new(0.62, 1.0, 0.48, 1.0),
-        Place::Ruins => PALE,
-        Place::Crimson => ROSE,
-        Place::Swamp => Color::new(0.76, 0.50, 1.0, 1.0),
-        _ => Color::new(1.0, 0.84, 0.46, 1.0),
+        Place::Edge | Place::Thicket | Place::Howling => Color::new(0.62, 1.0, 0.48, 1.0),
+        Place::Grove => Color::new(1.0, 0.78, 0.42, 1.0),
+        Place::Heart => Color::new(0.58, 0.88, 0.76, 1.0),
+        Place::Outskirts | Place::Graveyard => PALE,
+        Place::Road | Place::Foundry | Place::Forge => FIRE,
+        Place::Crimson | Place::Palace => ROSE,
+        Place::Swamp | Place::Nest => Color::new(0.76, 0.50, 1.0, 1.0),
+        Place::Village => Color::new(1.0, 0.84, 0.46, 1.0),
     }
 }
 
@@ -698,90 +833,125 @@ fn species(place: Region, x: i32, y: i32) -> u32 {
     match place {
         Region::Village if own % 5 < 4 => SAKURA,
         Region::Village => GREEN,
-        Region::Cemetery => [DRY, DRY, CEDAR][(own % 3) as usize],
-        Region::Arena | Region::Forge => [PINE, DRY][(own % 2) as usize],
+        Region::Edge => {
+            if grove < 0.45 {
+                BAMBOO
+            } else if grove > 0.55 || !own.is_multiple_of(3) {
+                SAKURA
+            } else {
+                GREEN
+            }
+        }
+        Region::Thicket => {
+            let mix = grove + (own % 100) as f32 / 500.0;
+            if mix < 0.58 { CEDAR } else { PINE }
+        }
+        Region::Meadow => [PINE, GREEN, BAMBOO][(own % 3) as usize],
+        Region::Grove => {
+            if own % 5 < 4 {
+                MAPLE
+            } else if own.is_multiple_of(2) {
+                CEDAR
+            } else {
+                SAKURA
+            }
+        }
+        Region::Heart => [CEDAR, PINE, CEDAR, DRY][(own % 4) as usize],
+        Region::Cemetery => DRY,
+        Region::Arena | Region::Foundry | Region::Forge => [PINE, DRY][(own % 2) as usize],
         Region::Garden if own.is_multiple_of(5) => NAKED,
         Region::Garden | Region::Palace => CRIMSON,
         Region::Swamp | Region::Nest if own.is_multiple_of(3) => TWISTED,
         Region::Swamp | Region::Nest => VIOLET,
         Region::Ruins if grove > 0.55 => MAPLE,
         Region::Ruins => [PINE, PINE, CEDAR][(own % 3) as usize],
-        Region::Forest => {
-            let mix = grove + (own % 100) as f32 / 700.0;
-            match mix {
-                m if m < 0.30 => BAMBOO,
-                m if m < 0.46 => CEDAR,
-                m if m < 0.60 => GREEN,
-                m if m < 0.74 => MAPLE,
-                m if m < 0.86 => GREEN,
-                _ => SAKURA,
-            }
-        }
     }
 }
 
 /// Até onde vai um castelo acima da porta, e o pátio da Fortaleza abaixo dela, em blocos.
 const GATE_UP: i32 = 10;
-const GATE_DOWN: i32 = 9;
+const GATE_DOWN: i32 = 22;
 
-/// Descobre a região de cada bloco. Cada mundo tem uma só, menos as Ruínas: lá há também o
-/// cemitério e o pátio da Fortaleza, onde o ar traz brasas.
+/// Descobre a região de cada bloco. Na Estrada da Forja, o pátio da Fortaleza traz brasas no ar.
 fn regions(map: &Map) -> Vec<Region> {
     let (w, h) = (map.w as i32, map.h as i32);
     let whole = match map.place() {
         Place::Village => Region::Village,
-        Place::Forest => Region::Forest,
-        Place::Ruins => Region::Ruins,
         Place::Crimson => Region::Garden,
         Place::Swamp => Region::Swamp,
         Place::Nest => Region::Nest,
         Place::Forge => Region::Forge,
         Place::Palace => Region::Palace,
+        Place::Edge => Region::Edge,
+        Place::Thicket => Region::Thicket,
+        Place::Howling => Region::Meadow,
+        Place::Grove => Region::Grove,
+        Place::Heart => Region::Heart,
+        Place::Outskirts | Place::Road => Region::Ruins,
+        Place::Graveyard => Region::Cemetery,
+        Place::Foundry => Region::Foundry,
     };
-    let cells = || (0..w * h).map(|i| (i % w, i / w));
-    if whole != Region::Ruins {
+    if map.place() != Place::Road {
         return vec![whole; map.w * map.h];
     }
-    let is_grave = |&(x, y): &(i32, i32)| map.tile(x, y) == Tile::Grave;
-    let graves: Vec<(i32, i32)> = cells().filter(is_grave).collect();
     let doors = map.find(Marker::Exit(Place::Forge));
     let door = doors.get(doors.len() / 2).map(|p| tile_of(*p));
     let yard = |x: i32, y: i32| {
         door.is_some_and(|(dx, dy)| {
-            (x - dx).abs() <= 11 && (-GATE_UP..=GATE_DOWN).contains(&(y - dy))
+            (x - dx).abs() <= 15 && (-GATE_UP..=GATE_DOWN).contains(&(y - dy))
         })
     };
-    let buried = |x: i32, y: i32| {
-        let near = |(gx, gy): &(i32, i32)| (x - gx).abs().max((y - gy).abs()) <= 6;
-        graves.iter().any(near)
-    };
-    cells()
-        .map(|(x, y)| match () {
-            () if yard(x, y) => Region::Arena,
-            () if buried(x, y) => Region::Cemetery,
-            () => whole,
+    (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            if yard(x, y) { Region::Arena } else { whole }
         })
         .collect()
 }
 
 /// Média das cores em volta, para as regiões se misturarem.
 fn blur(grid: &[[f32; 3]], w: i32, h: i32, far: i32) -> Vec<[f32; 3]> {
-    let pass = |grid: &[[f32; 3]], dx: i32, dy: i32| -> Vec<[f32; 3]> {
-        (0..w * h)
-            .map(|i| {
-                let mut sum = [0.0; 3];
-                for k in -far..=far {
-                    let x = (i % w + dx * k).clamp(0, w - 1);
-                    let y = (i / w + dy * k).clamp(0, h - 1);
-                    for (total, c) in sum.iter_mut().zip(grid[(y * w + x) as usize]) {
-                        *total += c;
-                    }
-                }
-                sum.map(|c| c / (2 * far + 1) as f32)
-            })
-            .collect()
-    };
-    pass(&pass(grid, 1, 0), 0, 1)
+    let inv = 1.0 / (2 * far + 1) as f32;
+    let (wu, hu) = (w as usize, h as usize);
+    let mut horiz = vec![[0.0; 3]; wu * hu];
+    for y in 0..h {
+        let row = y as usize * wu;
+        let mut sum = [0.0f32; 3];
+        for k in -far..=far {
+            let c = grid[row + k.clamp(0, w - 1) as usize];
+            for i in 0..3 {
+                sum[i] += c[i];
+            }
+        }
+        for x in 0..w {
+            horiz[row + x as usize] = sum.map(|v| v * inv);
+            let sub = grid[row + (x - far).clamp(0, w - 1) as usize];
+            let add = grid[row + (x + far + 1).clamp(0, w - 1) as usize];
+            for i in 0..3 {
+                sum[i] += add[i] - sub[i];
+            }
+        }
+    }
+    let mut out = vec![[0.0; 3]; wu * hu];
+    for x in 0..w {
+        let col = x as usize;
+        let mut sum = [0.0f32; 3];
+        for k in -far..=far {
+            let c = horiz[k.clamp(0, h - 1) as usize * wu + col];
+            for i in 0..3 {
+                sum[i] += c[i];
+            }
+        }
+        for y in 0..h {
+            out[y as usize * wu + col] = sum.map(|v| v * inv);
+            let sub = horiz[(y - far).clamp(0, h - 1) as usize * wu + col];
+            let add = horiz[(y + far + 1).clamp(0, h - 1) as usize * wu + col];
+            for i in 0..3 {
+                sum[i] += add[i] - sub[i];
+            }
+        }
+    }
+    out
 }
 
 /// Número fixo por bloco, para espalhar coisas sem formar desenho.
@@ -811,31 +981,40 @@ mod tests {
 
     fn land(place: Place) -> (Map, Scenery) {
         let lands = crate::load_lands(&crate::root()).unwrap();
-        let map = lands.map(place).unwrap();
-        let scenery = Scenery::new(map);
-        (map.clone(), scenery)
+        let map = match lands.map(place) {
+            Some(map) => map.clone(),
+            None => laminas_core::areas::Pieces::parse(include_str!("../../../data/pieces.txt"))
+                .unwrap().draw(place, 1),
+        };
+        let scenery = Scenery::new(&map);
+        (map, scenery)
     }
 
     #[test]
     fn each_place_has_its_own_mood() {
         for (place, region) in [
             (Place::Village, Region::Village),
-            (Place::Forest, Region::Forest),
+            (Place::Edge, Region::Edge),
+            (Place::Thicket, Region::Thicket),
+            (Place::Howling, Region::Meadow),
+            (Place::Grove, Region::Grove),
+            (Place::Heart, Region::Heart),
+            (Place::Outskirts, Region::Ruins),
+            (Place::Graveyard, Region::Cemetery),
+            (Place::Foundry, Region::Foundry),
             (Place::Crimson, Region::Garden),
             (Place::Swamp, Region::Swamp),
         ] {
             let (_, scenery) = land(place);
             assert!(scenery.region.iter().all(|r| *r == region), "{place:?}");
         }
-        let (map, scenery) = land(Place::Ruins);
-        let mood = |marker| {
+        let mood = |place, marker| {
+            let (map, scenery) = land(place);
             let p = map.first(marker).unwrap();
             scenery.region(p.x, p.y)
         };
-        assert_eq!(mood(Marker::Exit(Place::Forge)), Region::Arena);
-        assert_eq!(mood(Marker::Stone), Region::Ruins);
-        let duelist = Marker::Spawn(laminas_core::data::EnemyKind::Duelist);
-        assert_eq!(mood(duelist), Region::Cemetery);
+        assert_eq!(mood(Place::Road, Marker::Exit(Place::Forge)), Region::Arena);
+        assert_eq!(mood(Place::Road, Marker::Exit(Place::Outskirts)), Region::Ruins);
     }
 
     #[test]
@@ -845,14 +1024,28 @@ mod tests {
         for (from, to) in village.into_iter().chain(back) {
             let (map, scenery) = land(from);
             let (x, base) = gate(&map, to).unwrap();
+            let row = gate_row(to).unwrap();
             assert_eq!(map.find(Marker::Exit(to)).len(), 3, "{from:?} {to:?}");
             let all = scenery.standing.iter().flatten();
             let mut arches = all.filter(|t| matches!(t.sheet, Sheet::Gates));
-            let same = |t: &&Thing| t.frame == to as u32 * 6;
+            let same = |t: &&Thing| t.frame == row * 6;
             let arch = arches.find(same).unwrap();
             assert_eq!((arch.corner.0 + 60.0, arch.base), (x, base));
         }
-        assert_eq!(gate(&land(Place::Forge).0, Place::Ruins), None);
+        // Passagens entre áreas não recebem arco de portal de pedra.
+        for area in Place::AREAS {
+            let (map, scenery) = land(area);
+            let portals = scenery.standing.iter().flatten().filter(|t| t.sheet == Sheet::Gates).count();
+            let expected = usize::from(area.doors().contains(&Place::Village));
+            assert_eq!(portals, expected, "{area:?}");
+            for &to in area.doors() {
+                if to != Place::Village && !to.castle() {
+                    assert!(gate(&map, to).is_none(), "{area:?} -> {to:?}");
+                    assert!(passage(&map, to).is_some(), "{area:?} -> {to:?}");
+                }
+            }
+        }
+        assert_eq!(gate(&land(Place::Forge).0, Place::Road), None);
     }
 
     #[test]
@@ -860,11 +1053,11 @@ mod tests {
         let lands = crate::load_lands(&crate::root()).unwrap();
         let mut walls = Vec::new();
         for (castle, outside, front) in [
-            (Place::Forge, Place::Ruins, Sheet::Fortress),
+            (Place::Forge, Place::Road, Sheet::Fortress),
             (Place::Palace, Place::Crimson, Sheet::Palace),
             (Place::Nest, Place::Swamp, Sheet::Lair),
         ] {
-            let yard = Scenery::new(lands.map(outside).unwrap());
+            let (_, yard) = land(outside);
             let fronts = yard.standing.iter().flatten();
             assert_eq!(fronts.filter(|t| t.sheet == front).count(), 1, "{castle:?}");
             let inside = Scenery::new(lands.map(castle).unwrap());
@@ -878,7 +1071,7 @@ mod tests {
 
     #[test]
     fn tall_scenery_only_stands_where_nobody_can_walk() {
-        for place in [Place::Village, Place::Forest, Place::Ruins, Place::Crimson] {
+        for place in [Place::Village, Place::Edge, Place::Outskirts, Place::Crimson] {
             let (map, scenery) = land(place);
             for thing in scenery.standing.iter().flatten() {
                 if matches!(
@@ -894,6 +1087,59 @@ mod tests {
                     assert!(map.solid_at(foot), "{place:?} {:?} {foot:?}", thing.sheet);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn each_area_grows_distinct_trees_and_fits_the_fortress_and_double_door() {
+        let pieces = laminas_core::areas::Pieces::parse(include_str!("../../../data/pieces.txt")).unwrap();
+        let tree_rows = |place: Place| -> Vec<u32> {
+            let map = pieces.draw(place, 1);
+            let scen = Scenery::new(&map);
+            scen.standing
+                .iter()
+                .flatten()
+                .filter(|t| t.sheet == Sheet::Trees)
+                .map(|t| t.frame / 2)
+                .collect()
+        };
+        let edge = tree_rows(Place::Edge);
+        assert!(edge.contains(&BAMBOO) && edge.contains(&SAKURA));
+        let thicket = tree_rows(Place::Thicket);
+        assert!(thicket.iter().all(|&k| k == CEDAR || k == PINE));
+        let grove = tree_rows(Place::Grove);
+        assert!(grove.iter().filter(|&&k| k == MAPLE).count() * 2 > grove.len());
+        let cemetery = tree_rows(Place::Graveyard);
+        assert!(cemetery.iter().all(|&k| k == DRY));
+
+        // Na Outskirts, o portal da vila e a passagem do Coração não se sobrepõem.
+        let outskirts = pieces.draw(Place::Outskirts, 1);
+        let (px, _) = gate(&outskirts, Place::Village).unwrap();
+        let (hx, _) = passage(&outskirts, Place::Heart).unwrap();
+        assert!(gate(&outskirts, Place::Heart).is_none());
+        assert!((px - hx).abs() >= 48.0, "portas próximas demais: {px} vs {hx}");
+
+        // Na Road (normal e espelhada), a frente da Fortaleza cabe no mapa sem árvores atrás.
+        for seed in 1..=8 {
+            let road = pieces.draw(Place::Road, seed);
+            let scen = Scenery::new(&road);
+            let fort = scen
+                .standing
+                .iter()
+                .flatten()
+                .find(|t| t.sheet == Sheet::Fortress)
+                .unwrap();
+            let size = Sheet::Fortress.size();
+            assert!(fort.corner.0 >= 0.0 && fort.corner.0 + size.x <= road.w as f32 * TILE);
+            // O topo das chaminés começa 34px abaixo do quadro e fica dentro do mapa.
+            assert!(fort.corner.1 + 34.0 >= 0.0 && fort.base <= road.h as f32 * TILE);
+            let trees_behind = scen.standing.iter().flatten().any(|t| {
+                t.sheet == Sheet::Trees
+                    && t.base <= fort.base
+                    && t.corner.0 + Sheet::Trees.size().x > fort.corner.0
+                    && t.corner.0 < fort.corner.0 + size.x
+            });
+            assert!(!trees_behind, "semente {seed}: árvore atrás da Fortaleza");
         }
     }
 }

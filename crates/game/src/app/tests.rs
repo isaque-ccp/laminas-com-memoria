@@ -795,13 +795,13 @@ fn falling_to_a_boss_asks_to_go_on_or_to_leave() {
     again.act(MenuAction::Confirm);
     assert_eq!(
         (&again.screen, place(&again)),
-        (&Screen::Playing, Place::Ruins)
+        (&Screen::Playing, Place::Road)
     );
     let mut third = open(&dir);
     third.act(MenuAction::Confirm);
     assert_eq!(
         (&third.screen, place(&third)),
-        (&Screen::Playing, Place::Ruins)
+        (&Screen::Playing, Place::Road)
     );
 }
 
@@ -833,8 +833,9 @@ fn resting_offers_the_other_fires_and_the_trip_is_saved() {
     rest(&mut app);
     assert_eq!(app.screen, Screen::Playing);
     let world = &mut app.session.as_mut().unwrap().world;
-    world.travel(Place::Forest, &mut Vec::new());
+    world.travel(Place::Edge, &mut Vec::new());
     stand(&mut app, 1);
+    app.session.as_mut().unwrap().world.travel(Place::Howling, &mut Vec::new());
     stand(&mut app, 4);
     rest(&mut app);
     assert_eq!(app.screen, Screen::Fire(vec![0, 1]));
@@ -847,10 +848,10 @@ fn resting_offers_the_other_fires_and_the_trip_is_saved() {
     app.act(MenuAction::Confirm);
     assert_eq!(app.screen, Screen::Playing);
     let world = |app: &App| app.session.as_ref().unwrap().world.clone();
-    assert_eq!((world(&app).place, world(&app).last_campfire), (Place::Forest, 1));
+    assert_eq!((world(&app).place, world(&app).last_campfire), (Place::Edge, 1));
     let mut again = open(&dir);
     again.act(MenuAction::Confirm);
-    assert_eq!((world(&again).place, world(&again).last_campfire), (Place::Forest, 1));
+    assert_eq!((world(&again).place, world(&again).last_campfire), (Place::Edge, 1));
     assert!(world(&again).fire_lit(4));
 }
 

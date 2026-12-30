@@ -203,7 +203,9 @@ fn skills_change_only_where_allowed() {
     let taught = SkillId::MilPontos;
     world(&mut app).player.loadout.taught.push(taught);
     // No meio da Floresta.
-    world(&mut app).travel(Place::Forest, &mut Vec::new());
+    let w = world(&mut app);
+    w.travel(Place::Edge, &mut Vec::new());
+    w.player.pos = w.map.first(laminas_core::map::Marker::Den(0)).unwrap();
     assert!(!world(&mut app).may_train());
     for _ in 0..3 {
         app.act(MenuAction::Inventory);
@@ -312,7 +314,7 @@ fn missing_ones_say_where_to_find_them() {
         tide.contains("Última Gota") && tide.contains("Haste Carmesim"),
         "{tide}"
     );
-    assert!(next_mod(w).contains("Floresta"));
+    assert!(next_mod(w).contains("Beira da Mata"));
     w.flags.embers[0] = true;
     assert!(next_mod(w).contains("Bragar"));
     w.flags.bragar = true;

@@ -525,9 +525,9 @@ fn traveling_mid_gulp_cancels_the_gulp_without_spending_use() {
     ));
 
     let mut events = Vec::new();
-    w.travel(Place::Forest, &mut events);
+    w.travel(Place::Edge, &mut events);
     assert!(events.contains(&Event::DrinkBroken(FlaskKind::Life)));
-    assert!(events.contains(&Event::Entered(Place::Forest)));
+    assert!(events.contains(&Event::Entered(Place::Edge)));
     assert_eq!(w.player.action, Action::Free);
     assert_eq!(w.player.flasks[0].uses, FLASK_USES);
     assert_eq!(w.player.sipping(FlaskKind::Life), None);
@@ -632,11 +632,11 @@ fn same_step_drink_with_hit_death_or_travel() {
     // 4) Beber e atravessar uma porta no mesmo passo: cancela o gole sem gastar uso.
     let mut w = game(ClassId::Ronin, 1);
     w.player.hp = w.player.max_hp * 0.5;
-    let exit = w.map.first(Marker::Exit(Place::Forest)).unwrap();
+    let exit = w.map.first(Marker::Exit(Place::Edge)).unwrap();
     w.player.pos = exit;
     let events = w.step(&DRINK_LIFE);
     assert!(events.contains(&Event::DrinkBroken(FlaskKind::Life)));
-    assert!(events.contains(&Event::Entered(Place::Forest)));
+    assert!(events.contains(&Event::Entered(Place::Edge)));
     assert_eq!(w.player.action, Action::Free);
     assert_eq!(w.player.flasks[0].uses, FLASK_USES);
     assert_eq!(w.player.sipping(FlaskKind::Life), None);

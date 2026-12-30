@@ -25,6 +25,8 @@ pub struct Texts {
     /// Ao tocar o baú de um covil com o campeão de pé, e ao esvaziá-lo.
     pub den_closed: String,
     pub den_looted: String,
+    /// O covil de uma área sorteada, que não volta.
+    pub lair_looted: String,
     /// O que diz cada placa, na ordem dos números do mapa.
     pub signs: Vec<String>,
     /// Ao voltar a um santuário onde já rezou.

@@ -1,14 +1,15 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::path::Path;
+use std::rc::Rc;
 use std::sync::Arc;
 
-use laminas_core::blood::{Burst, THORN_UP, Thorn};
+use laminas_core::blood::{Blaze, Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
 use laminas_core::data::{EnemyKind, SwordId, SwordKind};
 use laminas_core::dens::Den;
-use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::enemy::{Enemy, EnemyState, StagMove};
 use laminas_core::field::WaveKind;
 use laminas_core::lands::{Lands, Place};
 use laminas_core::loot::{CharmKind, Drop, ORB_STEPS, Prize, Rarity};
@@ -42,7 +43,8 @@ use crate::melee_fx;
 use crate::wraps;
 use crate::menus;
 use crate::scenery::{
-    BOWL, BRAZIER, FIRE, Lamp, PALE, Region, SHRINE, SIGN, Scenery, Thing, gate, portal_light,
+    BOWL, BRAZIER, FIRE, Lamp, PALE, Region, SHRINE, SIGN, Scenery, Thing, gate, gate_row,
+    passage, portal_light,
 };
 use crate::screens::Screen;
 use crate::serpent;
@@ -90,9 +92,8 @@ pub struct Canvas {
     /// A imagem já ampliada em um número inteiro, com esse número. Só existe se a janela precisar.
     large: RefCell<Option<(f32, RenderTarget)>>,
     glow: Glow,
-    /// Um para cada lugar, na ordem de `Place::ALL`.
-    stages: Vec<Stage>,
-    here: Cell<Place>,
+    cloths: Arc<Cloths>,
+    stages: RefCell<Stages<Stage>>,
 }
 
 /// Tudo que fica de pé no mundo e pode passar na frente de outra coisa.
@@ -115,6 +116,8 @@ enum Body<'a> {
     Block(usize),
     /// Espinhos de sangue de pé.
     Thorns(&'a Thorn),
+    /// Uma chama do fogo que a Lanterna deixou: a do meio ou a de um lado.
+    Blaze(&'a Blaze, i32),
     /// Um amuleto ou uma gota de vida no chão.
     Drop(&'a Drop),
     Player,
@@ -139,20 +142,71 @@ fn rise(map: &Map, at: Pos) -> f32 {
 }
 
 /// O desenho de um lugar. O chão é pintado aos poucos, perto da câmera.
+#[derive(Clone)]
 struct Stage {
     scenery: Arc<Scenery>,
-    ground: Ground,
-    atlas: Atlas,
+    ground: Rc<Ground>,
+    atlas: Rc<Atlas>,
 }
 
 impl Stage {
     fn new(map: &Map, cloths: &Arc<Cloths>) -> Self {
         let scenery = Arc::new(Scenery::new(map));
         Stage {
-            ground: Ground::new(map, &scenery, cloths),
-            atlas: Atlas::new(map, &scenery),
+            ground: Rc::new(Ground::new(map, &scenery, cloths)),
+            atlas: Rc::new(Atlas::new(map, &scenery)),
             scenery,
         }
+    }
+}
+
+/// Guarda os cenários dos mapas fixos e só o da área sorteada atual.
+struct Stages<S> {
+    fixed: Vec<(Place, S)>,
+    area: Option<((Place, u64), S)>,
+    here: (Place, u64),
+}
+
+impl<S: Clone> Stages<S> {
+    fn new(fixed: Vec<(Place, S)>) -> Self {
+        Stages {
+            fixed,
+            area: None,
+            here: (Place::Village, 0),
+        }
+    }
+
+    fn get(&self, (place, seed): (Place, u64)) -> Option<&S> {
+        if seed == 0
+            && let Some((_, s)) = self.fixed.iter().find(|(p, _)| *p == place)
+        {
+            return Some(s);
+        }
+        self.area.as_ref().and_then(|(k, s)| (*k == (place, seed)).then_some(s))
+    }
+
+    fn sync(
+        &mut self,
+        map: &Map,
+        build: impl FnOnce(&Map) -> S,
+        forget: impl FnOnce(&S),
+    ) -> S {
+        let key = (map.place(), map.seed());
+        if self.here != key {
+            if let Some(prev) = self.get(self.here) {
+                forget(prev);
+            }
+            if key.0 == Place::Village {
+                self.area = None;
+            }
+            self.here = key;
+        }
+        if let Some(found) = self.get(key) {
+            return found.clone();
+        }
+        let stage = build(map);
+        self.area = Some((key, stage.clone()));
+        stage
     }
 }
 
@@ -161,27 +215,34 @@ impl Canvas {
         let size = vec2(VIEW_W, VIEW_H) * DENSITY;
         let target = render_target(size.x as u32, size.y as u32);
         target.texture.set_filter(FilterMode::Nearest);
-        let maps = Place::ALL.into_iter().filter_map(|place| lands.map(place));
         let cloths = Arc::new(Cloths::new(images));
+        let fixed = Place::FIXED
+            .into_iter()
+            .filter_map(|place| Some((place, Stage::new(lands.map(place)?, &cloths))))
+            .collect();
         Canvas {
             sprites: Sprites::load(images),
             font,
             target,
             large: RefCell::default(),
-            stages: maps.map(|map| Stage::new(map, &cloths)).collect(),
-            here: Cell::new(Place::Village),
+            cloths,
+            stages: RefCell::new(Stages::new(fixed)),
             glow: Glow::new(),
         }
     }
 
-    /// O lugar onde o jogador está.
-    fn stage(&self) -> &Stage {
-        &self.stages[self.here.get() as usize]
+    /// Garante que o cenário do mapa atual está pronto e solta o da área antiga quando muda.
+    fn stage_for(&self, map: &Map) -> Stage {
+        self.stages.borrow_mut().sync(
+            map,
+            |m| Stage::new(m, &self.cloths),
+            |old| old.ground.forget(),
+        )
     }
 
     pub fn player_region(&self, world: &laminas_core::world::World) -> Region {
         let at = world.player.pos;
-        let stage = &self.stages[world.place as usize];
+        let stage = self.stage_for(&world.map);
         stage.scenery.region(at.x, at.y)
     }
 
@@ -198,10 +259,7 @@ impl Canvas {
         );
         if let (Some(session), true) = (&app.session, over_world) {
             let world = &session.world;
-            if self.here.get() != world.place {
-                self.stage().ground.forget();
-                self.here.set(world.place);
-            }
+            let stage = self.stage_for(&world.map);
             let size = (world.map.w as f32 * TILE, world.map.h as f32 * TILE);
             let at = world.player.pos;
             let pull = session.farewell.as_ref().map_or(Vec2::ZERO, |f| f.pull(at));
@@ -212,16 +270,16 @@ impl Canvas {
                 x += (session.clock as f32 * 2.1).sin().signum() * strength;
                 y += (session.clock as f32 * 1.3).cos().signum() * strength / 2.0;
             }
-            self.world(session, Rect::new(x.round(), y.round(), VIEW_W, VIEW_H));
+            self.world(session, &stage, Rect::new(x.round(), y.round(), VIEW_W, VIEW_H));
             self.look_at(0.0, 0.0);
             if session.veil > 0 {
                 let a = session.veil as f32 / VEIL as f32;
                 draw_rectangle(0.0, 0.0, VIEW_W, VIEW_H, Color { a, ..DARK });
             }
             // Na queda de um chefe, os painéis dão lugar a duas faixas.
-            let stage = session.farewell.as_ref().map_or(0.0, Farewell::stage);
-            if stage > 0.0 {
-                let high = 13.0 * stage;
+            let farewell_stage = session.farewell.as_ref().map_or(0.0, Farewell::stage);
+            if farewell_stage > 0.0 {
+                let high = 13.0 * farewell_stage;
                 draw_rectangle(0.0, 0.0, VIEW_W, high, BLACK);
                 draw_rectangle(0.0, VIEW_H - high, VIEW_W, high, BLACK);
             } else {
@@ -235,32 +293,33 @@ impl Canvas {
         }
         menus::draw(app, &self.font, &self.sprites);
         if let (Some(session), Screen::Map) = (&app.session, &app.screen) {
-            self.stage()
+            let stage = self.stage_for(&session.world.map);
+            stage
                 .atlas
-                .draw(session, &self.stage().scenery, &self.font, &self.sprites);
+                .draw(session, &self.font, &self.sprites);
         }
         set_default_camera();
     }
 
-    fn world(&self, session: &Session, view: Rect) {
+    fn world(&self, session: &Session, stage: &Stage, view: Rect) {
         let clock = session.clock;
-        let lamps = self.lamps(session, view);
+        let lamps = self.lamps(session, stage, view);
         self.glow
-            .prepare(&self.sprites, &self.stage().scenery, &lamps, view, clock);
+            .prepare(&self.sprites, &stage.scenery, &lamps, view, clock);
         self.look_at(view.x, view.y);
         clear_background(DARK);
-        self.water(view, clock);
-        self.stage().ground.draw(view);
-        for thing in self.stage().scenery.flat(view) {
+        self.water(stage, view, clock);
+        stage.ground.draw(view, session.veil > VEIL * 2 / 3);
+        for thing in stage.scenery.flat(view) {
             self.flat(thing, clock);
         }
-        self.bodies(session, view);
-        glow::fog(&self.sprites, &self.stage().scenery, view, clock);
+        self.bodies(session, stage, view);
+        glow::fog(&self.sprites, &stage.scenery, view, clock);
         self.glow.apply(&self.sprites, &lamps, view, clock);
-        self.glow.rays(&self.stage().scenery, view, clock);
+        self.glow.rays(&stage.scenery, view, clock);
         glow::air(
             &self.sprites,
-            &self.stage().scenery,
+            &stage.scenery,
             &self.glow,
             view,
             clock,
@@ -296,7 +355,7 @@ impl Canvas {
         for fx in session.fx.iter().filter(flying) {
             self.effect(fx, &session.world.player);
         }
-        self.warning_rings(session);
+        self.warning_rings(session, stage);
         for enemy in &session.world.enemies {
             if !enemy.submerged {
                 aura::on_enemy(enemy, &self.sprites, clock, world.player.max_doses());
@@ -316,61 +375,83 @@ impl Canvas {
         }
     }
 
-    /// O nome e o nível de cada mundo, em cima do portal, para quem chega perto.
+    /// O nome e o nível do portal ou passagem mais próxima, para quem chega perto.
     fn gate_names(&self, session: &Session, view: Rect) {
-        const NEAR: f32 = 96.0;
+        const NEAR: f32 = 92.0;
         let world = &session.world;
-        for to in Place::ALL {
-            let Some((x, base)) = gate(&world.map, to) else {
-                continue;
-            };
-            let gap = (pos(x, base) - world.player.pos).length();
-            let a = ((NEAR - gap) / 24.0).clamp(0.0, 1.0);
-            if a <= 0.0 {
-                continue;
-            }
-            let name = place_name(to).to_string();
-            let open = world.map.portal_open(to);
-            let below = match (to.levels(), to.warden()) {
-                (_, Some(boss)) if !open => {
-                    format!("Fechado: vença {}", world.data.enemy(boss).name)
+        let door = Place::ALL
+            .into_iter()
+            .filter_map(|to| {
+                if let Some((x, base)) = gate(&world.map, to) {
+                    Some((to, x, base, true))
+                } else {
+                    let (x, base) = passage(&world.map, to)?;
+                    Some((to, x, base, false))
                 }
-                (Some((from, up)), _) => format!("Nível {from} a {up}"),
-                _ => String::new(),
+            })
+            .map(|(to, x, base, is_portal)| {
+                let gap = (pos(x, base) - world.player.pos).length();
+                (to, x, base, is_portal, gap)
+            })
+            .filter(|&(.., gap)| gap < NEAR)
+            .min_by(|a, b| a.4.total_cmp(&b.4));
+        let Some((to, x, base, is_portal, gap)) = door else {
+            return;
+        };
+        let a = ((NEAR - gap) / 24.0).clamp(0.0, 1.0);
+        if a <= 0.0 {
+            return;
+        }
+        let name = place_name(to).to_string();
+        let open = world.map.portal_open(to);
+        let mut rows: Vec<(String, Color)> = vec![(name, portal_light(to))];
+        if !open && to == Place::Outskirts {
+            let boss = &world.data.enemy(EnemyKind::Stag).name;
+            rows.push((format!("Falta vencer {boss},"), FADED));
+            rows.push((format!("no {}", place_name(Place::Heart)), FADED));
+        } else if !open
+            && let Some(boss) = to.warden()
+        {
+            rows.push((
+                format!("Fechado: vença {}", world.data.enemy(boss).name),
+                FADED,
+            ));
+        } else if is_portal && let Some((from, up)) = to.levels() {
+            rows.push((format!("Nível {from} a {up}"), PAPER));
+        } else if let Some(lvl) = to.area_level() {
+            let note = if to.optional() {
+                format!("Nível {lvl} – opcional")
+            } else {
+                format!("Nível {lvl}")
             };
-            let lines = [
-                (name, portal_light(to)),
-                (below, if open { PAPER } else { FADED }),
-            ];
-            let lines = lines.iter().filter(|(text, _)| !text.is_empty());
-            let wide = lines.clone().map(|(text, _)| self.font.width(text)).max();
-            let (wide, high) = (
-                wide.unwrap_or(0) as f32 + 10.0,
-                lines.clone().count() as f32 * 12.0,
-            );
-            let left = (x - wide / 2.0).clamp(view.x + 1.0, view.right() - wide - 1.0);
-            let top = (base - 86.0 - high).max(view.y + 34.0);
-            // Os avisos do alto da tela têm a vez.
-            if top - view.y < 32.0 + 16.0 * session.toasts.len() as f32
-                && !session.toasts.is_empty()
-            {
-                continue;
-            }
-            draw_rectangle(
-                left,
-                top,
-                wide,
-                high + 1.0,
-                Color {
-                    a: 0.84 * a,
-                    ..DARK
-                },
-            );
-            for (i, (text, color)) in lines.enumerate() {
-                let color = Color { a, ..*color };
-                self.font
-                    .centered(text, left + wide / 2.0, top + i as f32 * 12.0, color);
-            }
+            rows.push((note, PAPER));
+        }
+        let wide = rows.iter().map(|(text, _)| self.font.width(text)).max();
+        let (wide, high) = (
+            wide.unwrap_or(0) as f32 + 10.0,
+            rows.len() as f32 * 12.0,
+        );
+        let left = (x - wide / 2.0).clamp(view.x + 1.0, view.right() - wide - 1.0);
+        let lift = if is_portal { 86.0 } else { 26.0 };
+        let top = (base - lift - high).clamp(view.y + 34.0, view.bottom() - high - 32.0);
+        // Os avisos do alto da tela têm a vez.
+        if top - view.y < 32.0 + 16.0 * session.toasts.len() as f32 && !session.toasts.is_empty() {
+            return;
+        }
+        draw_rectangle(
+            left,
+            top,
+            wide,
+            high + 1.0,
+            Color {
+                a: 0.84 * a,
+                ..DARK
+            },
+        );
+        for (i, (text, color)) in rows.iter().enumerate() {
+            let color = Color { a, ..*color };
+            self.font
+                .centered(text, left + wide / 2.0, top + i as f32 * 12.0, color);
         }
     }
 
@@ -445,7 +526,7 @@ impl Canvas {
     }
 
     /// As luzes acesas nesta vista.
-    fn lamps(&self, session: &Session, view: Rect) -> Vec<Lamp> {
+    fn lamps(&self, session: &Session, stage: &Stage, view: Rect) -> Vec<Lamp> {
         let world = &session.world;
         let near = |l: &Lamp| {
             l.x + l.radius > view.x
@@ -453,8 +534,7 @@ impl Canvas {
                 && l.y + l.radius > view.y
                 && l.y - l.radius < view.bottom()
         };
-        let mut lamps: Vec<Lamp> = self
-            .stage()
+        let mut lamps: Vec<Lamp> = stage
             .scenery
             .lamps
             .iter()
@@ -491,8 +571,7 @@ impl Canvas {
         }
         // Quem joga nunca fica no escuro: a luz própria só aparece onde falta a do lugar.
         let pos = world.player.pos;
-        let [r, g, b] = self
-            .stage()
+        let [r, g, b] = stage
             .scenery
             .ambient(pos.x, pos.y)
             .map(|c| (1.0 - c) * 1.1);
@@ -521,26 +600,33 @@ impl Canvas {
         if let Some((at, radius, color)) = session.farewell.as_ref().and_then(Farewell::light) {
             add(at, radius, color);
         }
+        for blaze in world.blood.blazes.iter().filter(|b| b.wait == 0) {
+            add(blaze.pos, 60.0, FIRE);
+        }
+        for foe in world.enemies.iter().filter(|e| e.kind == EnemyKind::Lantern && !e.stunned()) {
+            add(foe.pos, 44.0, FIRE);
+        }
         for shot in &world.shots {
             let color = match shot.kind {
                 ShotKind::Crescent => aura::VIOLET,
                 ShotKind::Lance => aura::PINK,
+                ShotKind::Bone => PALE,
             };
             add(shot.pos, 40.0, color);
         }
         lamps
     }
 
-    fn water(&self, view: Rect, clock: u32) {
+    fn water(&self, stage: &Stage, view: Rect, clock: u32) {
         let side = Sheet::Water.size().x;
         let (x0, y0) = ((view.x / side).floor(), (view.y / side).floor());
         for row in 0..=(VIEW_H / side) as i32 + 1 {
             for col in 0..=(VIEW_W / side) as i32 + 1 {
                 let at = ((x0 + col as f32) * side, (y0 + row as f32) * side);
                 let middle = (at.0 + side / 2.0, at.1 + side / 2.0);
-                let sheet = match self.stage().scenery.region(middle.0, middle.1) {
+                let sheet = match stage.scenery.region(middle.0, middle.1) {
                     Region::Garden | Region::Palace => Sheet::Blood,
-                    Region::Forge => Sheet::Lava,
+                    Region::Forge | Region::Foundry => Sheet::Lava,
                     Region::Swamp | Region::Nest => Sheet::Venom,
                     _ => Sheet::Water,
                 };
@@ -598,7 +684,7 @@ impl Canvas {
     }
 
     /// Árvores, casas, objetos, inimigos e jogador, de cima para baixo na tela.
-    fn bodies(&self, session: &Session, view: Rect) {
+    fn bodies(&self, session: &Session, stage: &Stage, view: Rect) {
         let world = &session.world;
         let near = |p: Pos| {
             (view.x - 60.0..view.right() + 60.0).contains(&p.x)
@@ -663,7 +749,7 @@ impl Canvas {
             seen.push(farewell.pos());
         }
         bodies.extend(
-            self.stage()
+            stage
                 .scenery
                 .standing(view)
                 .map(|t| (t.base, Body::Thing(t))),
@@ -672,6 +758,11 @@ impl Canvas {
             let (left, top) = (x as f32 * TILE, y as f32 * TILE);
             match world.map.tile(x, y) {
                 Tile::Gate if world.map.locked() => {
+                    bodies.push((top + TILE, Body::Gate(left, top - TILE)));
+                }
+                Tile::Veil(to)
+                    if !world.map.portal_open(to) && gate(&world.map, to).is_none() =>
+                {
                     bodies.push((top + TILE, Body::Gate(left, top - TILE)));
                 }
                 Tile::Seal(n) if !world.map.seal_open(n) => {
@@ -686,6 +777,13 @@ impl Canvas {
         }
         let risen = world.blood.thorns.iter().filter(|t| t.wait == 0);
         bodies.extend(risen.map(|t| (t.pos.y + 7.0, Body::Thorns(t))));
+        for blaze in world.blood.blazes.iter().filter(|b| b.wait == 0) {
+            for side in -1..=1 {
+                // A do meio fica um pouco à frente das outras.
+                let foot = blaze.pos.y + if side == 0 { 6.0 } else { 3.0 };
+                bodies.push((foot, Body::Blaze(blaze, side)));
+            }
+        }
         for drop in world.drops.iter().filter(|d| near(d.pos)) {
             bodies.push((drop.pos.y + 3.0, Body::Drop(drop)));
             seen.push(drop.pos);
@@ -702,7 +800,7 @@ impl Canvas {
         if let Some(mark) = world.fuse_mark() {
             aura::pavio(&mark, world.fuse_left(), session.clock);
         }
-        self.warnings(session);
+        self.warnings(session, stage);
         aura::ground(&world.player, session.clock);
         let struck = |e: &Enemy| e.kind == EnemyKind::Murasaki && session.flash.contains_key(&e.id);
         serpent::body(world, world.enemies.iter().any(struck), session.clock);
@@ -718,6 +816,8 @@ impl Canvas {
                 EnemyKind::Bragar => 2.6,
                 EnemyKind::Akane => 1.7,
                 EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech | EnemyKind::Viper => 1.2,
+                EnemyKind::Boar => 1.3,
+                EnemyKind::Stag => 2.2,
                 EnemyKind::Toad => 1.4,
                 kind if kind.vassal().is_some() => 1.6,
                 _ => 1.0,
@@ -737,13 +837,15 @@ impl Canvas {
                 Body::Thing(thing) => self.thing(thing, &seen, session.clock),
                 // O redemoinho usa o mesmo quadro do arco, que tem 120×88 pixels no mundo.
                 Body::Portal(to, x, base) => {
-                    let step = if world.map.portal_open(*to) {
-                        1 + session.clock / 7 % 4
-                    } else {
-                        5
-                    };
-                    let frame = *to as u32 * 6 + step;
-                    self.sprite(Sheet::Gates, frame, x - 60.0, base - 84.0, Look::default());
+                    if let Some(row) = gate_row(*to) {
+                        let step = if world.map.portal_open(*to) {
+                            1 + session.clock / 7 % 4
+                        } else {
+                            5
+                        };
+                        let frame = row * 6 + step;
+                        self.sprite(Sheet::Gates, frame, x - 60.0, base - 84.0, Look::default());
+                    }
                 }
                 Body::Gate(x, y) => {
                     let hers = world.place == Place::Nest;
@@ -771,13 +873,29 @@ impl Canvas {
                         up if up + 4 > THORN_UP => 0,
                         up => 1 + up / 3 % 2,
                     };
-                    let row = if thorn.kind == Burst::Fire { 0 } else { 3 };
                     let look = Look {
                         scale: thorn.radius / 13.0,
                         ..Look::default()
                     };
                     let (x, y) = (thorn.pos.x - 16.0, thorn.pos.y - 22.0);
-                    self.sprite(Sheet::Bursts, row + step, x, y, look);
+                    let (sheet, frame) = match thorn.kind {
+                        // Brotam, ficam altas e murcham.
+                        Burst::Root if thorn.up < 3 => (Sheet::Roots, 1),
+                        Burst::Root if thorn.up + 4 > THORN_UP => (Sheet::Roots, 3),
+                        Burst::Root => (Sheet::Roots, 2),
+                        Burst::Venom => (Sheet::Bursts, 3 + step),
+                        _ => (Sheet::Bursts, step),
+                    };
+                    self.sprite(sheet, frame, x, y, look);
+                }
+                Body::Blaze(blaze, side) => {
+                    // Uma chama no meio e duas dos lados, que baixam antes de apagar.
+                    let x = blaze.pos.x + *side as f32 * blaze.radius * 0.55;
+                    let step = (session.clock + (*side + 1) as u32 * 5) / 6 % 2;
+                    let frame = if blaze.left < 20 { 0 } else { 1 + step };
+                    let scale = if *side == 0 { 0.95 } else { 0.75 };
+                    let look = Look { scale, ..Look::default() };
+                    self.sprite(Sheet::Bursts, frame, x - 16.0, blaze.pos.y - 20.0, look);
                 }
                 Body::Thorns(thorn) => {
                     // Sobem de uma vez e afundam no fim.
@@ -837,13 +955,46 @@ impl Canvas {
         self.sprite(Sheet::Fx, SHADOW_FRAME, at.x - 8.0, at.y - 4.5, look);
     }
 
+    /// Os avisos dos inimigos das áreas: a corrida, o coice, a mira e o fogo por acender. Com
+    /// `rings`, só os contornos, que passam por cima dos efeitos do jogador.
+    fn beast_warnings(&self, session: &Session, rings: bool) {
+        let world = &session.world;
+        for enemy in &world.enemies {
+            let def = world.data.foe(enemy);
+            let EnemyState::Windup { left } = enemy.state else { continue };
+            let grown = |all: f32| 1.0 - left as f32 / ticks(all) as f32;
+            if let Some(kick) = def.kick.filter(|_| enemy.stag_move() == Some(StagMove::Kick)) {
+                aura::kick(enemy.pos, enemy.dir, kick.reach, grown(kick.windup_s), rings);
+            } else if let Some(dir) = enemy.charge_dir() {
+                let (size, grown) = ((def.lunge, def.size), grown(def.windup_s));
+                if rings {
+                    aura::lane_ring(enemy.pos, dir, size, grown);
+                } else {
+                    aura::lane(enemy.pos, dir, size, grown, session.clock);
+                }
+            } else if let Some((from, to, locked)) = world.aim_line(enemy) {
+                aura::aim(from, to, locked);
+            }
+        }
+        for blaze in &world.blood.blazes {
+            let grown = 1.0 - blaze.wait as f32 / blaze.warned.max(1) as f32;
+            if blaze.wait == 0 {
+                aura::embers(blaze.pos, blaze.radius, FIRE);
+            } else if rings {
+                aura::danger_ring(blaze.pos, blaze.radius, grown, FIRE);
+            } else {
+                aura::danger(blaze.pos, blaze.radius, grown, session.clock, FIRE);
+            }
+        }
+    }
+
     /// Mostra no chão até onde vão os ataques especiais e o tremor de Bragar.
-    fn warnings(&self, session: &Session) {
+    fn warnings(&self, session: &Session, stage: &Stage) {
         let world = &session.world;
         for enemy in world.enemies.iter().filter(|e| e.tricking()) {
             let trick = world.data.foe(enemy).trick;
             let reach = trick.map_or(world.data.boss.leap_radius, |t| t.reach);
-            let region = self.stage().scenery.region(enemy.pos.x, enemy.pos.y);
+            let region = stage.scenery.region(enemy.pos.x, enemy.pos.y);
             let bright = matches!(region, Region::Garden | Region::Palace);
             aura::trick_mark(enemy, reach, session.clock, bright);
             if let (true, Some(trick), EnemyState::Windup { left }) =
@@ -864,6 +1015,7 @@ impl Canvas {
             let color = aura::burst_color(thorn.kind);
             aura::danger(thorn.pos, thorn.radius, grown, session.clock, color);
         }
+        self.beast_warnings(session, false);
         let Some(boss) = &world.boss else { return };
         let found = world.enemies.iter().find(|e| e.kind == boss.kind);
         let Some(body) = found else { return };
@@ -887,12 +1039,12 @@ impl Canvas {
 
     /// Re-desenha os contornos dos círculos de perigo acima dos ataques do jogador para que
     /// nenhum efeito do jogador esconda um aviso inimigo.
-    fn warning_rings(&self, session: &Session) {
+    fn warning_rings(&self, session: &Session, stage: &Stage) {
         let world = &session.world;
         for enemy in world.enemies.iter().filter(|e| e.tricking()) {
             let trick = world.data.foe(enemy).trick;
             let reach = trick.map_or(world.data.boss.leap_radius, |t| t.reach);
-            let region = self.stage().scenery.region(enemy.pos.x, enemy.pos.y);
+            let region = stage.scenery.region(enemy.pos.x, enemy.pos.y);
             let bright = matches!(region, Region::Garden | Region::Palace);
             aura::trick_ring(enemy, reach, bright);
             if let (true, Some(trick), EnemyState::Windup { left }) =
@@ -907,6 +1059,7 @@ impl Canvas {
             let color = aura::burst_color(thorn.kind);
             aura::danger_ring(thorn.pos, thorn.radius, grown, color);
         }
+        self.beast_warnings(session, true);
         // Os avisos de Murasaki voltam por cima só quando um golpe do jogador pode tapá-los.
         // Os rastros do bastão, das adagas e dos punhos também chegam longe o bastante para tapar.
         let casting = matches!(&world.player.action, Action::Attack(a)
@@ -1183,6 +1336,42 @@ impl Canvas {
                 };
                 (Sheet::Akane, frame)
             }
+            EnemyKind::Boar => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if preparing => 9,
+                    () if striking => [8, 10][(clock / 5 % 2) as usize],
+                    () if moving => 4 + clock / 6 % 4,
+                    () => clock / 18 % 4,
+                };
+                (Sheet::Boar, frame)
+            }
+            EnemyKind::BoneArcher | EnemyKind::Lantern => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if enemy.hopping() => 8,
+                    () if preparing => 9,
+                    () if striking => 10,
+                    () if moving => 4 + clock / 8 % 4,
+                    () => clock / 16 % 4,
+                };
+                let archer = enemy.kind == EnemyKind::BoneArcher;
+                (if archer { Sheet::BoneArcher } else { Sheet::Lantern }, frame)
+            }
+            EnemyKind::Stag => {
+                let frame = match (enemy.stag_move(), preparing) {
+                    _ if enemy.stunned() => 15,
+                    (Some(StagMove::Charge), true) => 8,
+                    (Some(StagMove::Charge), false) => 9 + clock / 6 % 2,
+                    (Some(StagMove::Kick), true) => 11,
+                    (Some(StagMove::Kick), false) => 12,
+                    (Some(StagMove::Roots), true) => 13,
+                    (Some(StagMove::Roots), false) => 14,
+                    _ if moving => 4 + clock / 8 % 4,
+                    _ => clock / 18 % 4,
+                };
+                (Sheet::Stag, frame)
+            }
             // Desenhada à parte, no começo desta função.
             EnemyKind::Murasaki => return,
         };
@@ -1196,6 +1385,7 @@ impl Canvas {
         let hides = match enemy.kind {
             EnemyKind::Bragar => gap.x.abs() < 24.0 && (0.0..46.0).contains(&gap.y),
             EnemyKind::Akane => gap.x.abs() < 14.0 && (0.0..30.0).contains(&gap.y),
+            EnemyKind::Stag => gap.x.abs() < 24.0 && (0.0..40.0).contains(&gap.y),
             kind if kind.vassal().is_some() => gap.x.abs() < 13.0 && (0.0..28.0).contains(&gap.y),
             _ => false,
         };
@@ -1260,6 +1450,9 @@ impl Canvas {
                 EnemyKind::Akane => 34.0,
                 EnemyKind::Murasaki => 28.0,
                 EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech => 13.0,
+                EnemyKind::Boar => 16.0,
+                EnemyKind::BoneArcher | EnemyKind::Lantern => 25.0,
+                EnemyKind::Stag => 46.0,
                 EnemyKind::Viper => 17.0,
                 kind if kind.vassal().is_some() => 32.0,
                 EnemyKind::Gardener => 27.0,
@@ -1468,6 +1661,11 @@ impl Canvas {
                 ShotKind::Crescent => {
                     let tint = Color::new(1.0, 0.55, 0.85, 1.0);
                     self.crescent(shot.pos, shot.dir, ahead, SwordId::LuaPartida, tint);
+                }
+                ShotKind::Bone => {
+                    let look = Look { turn: ahead, ..Look::default() };
+                    let (x, y) = (shot.pos.x - 8.0, shot.pos.y - 5.0 - 8.0);
+                    self.sprite(Sheet::BoneArrow, session.clock / 6 % 2, x, y, look);
                 }
                 ShotKind::Lance => {
                     let look = Look {
@@ -2091,5 +2289,147 @@ fn sword_angle(player: &Player) -> Option<f32> {
             turn.map(|turn| ahead + turn * side)
         }
         Action::Hurt { .. } | Action::Dead => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use laminas_core::areas::Pieces;
+
+    use super::*;
+
+    #[test]
+    fn stages_rebuild_on_new_seed_and_release_the_old_one() {
+        let root = crate::root();
+        let lands = crate::load_lands(&root).unwrap();
+        let pieces = Pieces::parse(include_str!("../../../data/pieces.txt")).unwrap();
+        let mut built = 0usize;
+        let mut forgotten = Vec::new();
+        let fixed: Vec<_> = Place::FIXED
+            .into_iter()
+            .map(|p| (p, Arc::new((p, 0u64))))
+            .collect();
+        let mut stages = Stages::new(fixed);
+
+        // Um mapa fixo já está pronto ao abrir.
+        let village = lands.map(Place::Village).unwrap();
+        let cur = stages.sync(village, |_| panic!("fixo já existe"), |s| forgotten.push(**s));
+        assert_eq!(*cur, (Place::Village, 0));
+        assert!(forgotten.is_empty());
+
+        // Primeira visita a uma área cria o cenário dela.
+        let edge_one = pieces.draw(Place::Edge, 11);
+        let first = stages.sync(
+            &edge_one,
+            |m| {
+                built += 1;
+                Arc::new((m.place(), m.seed()))
+            },
+            |s| forgotten.push(**s),
+        );
+        assert_eq!((*first, built), ((Place::Edge, 11), 1));
+        assert_eq!(forgotten, [(Place::Village, 0)]);
+
+        // Continuar na mesma área com a mesma semente reaproveita o cenário.
+        let weak = Arc::downgrade(&first);
+        drop(first);
+        let same = stages.sync(&edge_one, |_| panic!("não deve refazer"), |_| panic!("mesmo lugar"));
+        assert_eq!(*same, (Place::Edge, 11));
+        drop(same);
+        assert!(weak.upgrade().is_some());
+
+        // Nova semente na mesma área refaz o cenário e solta o anterior.
+        let edge_two = pieces.draw(Place::Edge, 22);
+        let second = stages.sync(
+            &edge_two,
+            |m| {
+                built += 1;
+                Arc::new((m.place(), m.seed()))
+            },
+            |s| forgotten.push(**s),
+        );
+        assert_eq!((*second, built), ((Place::Edge, 22), 2));
+        assert!(weak.upgrade().is_none(), "o cenário antigo foi liberado");
+
+        // Voltar à vila solta a área guardada.
+        let weak_two = Arc::downgrade(&second);
+        drop(second);
+        stages.sync(village, |_| panic!("fixo"), |s| forgotten.push(**s));
+        assert!(weak_two.upgrade().is_none(), "a vila libera a área anterior");
+    }
+
+    #[test]
+    fn switching_areas_stays_under_budget_across_seeds() {
+        let root = crate::root();
+        let pieces = Pieces::parse(include_str!("../../../data/pieces.txt")).unwrap();
+        let (images, warnings) = crate::sprites::load_images(&root.join("assets/sprites"));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let cloths = Arc::new(Cloths::new(&images));
+        let seeds = [1u64, 2, 3, 4, 5];
+
+        let mut frame_worst = 0.0f64;
+        let mut worst_ms = 0.0f64;
+        for area in Place::AREAS {
+            let (mut draw_ms, mut scen_ms, mut gnd_ms, mut map_ms) = (0.0, 0.0, 0.0, 0.0);
+            let mut max_frame = 0.0f64;
+            let mut max_area = 0.0f64;
+            for seed in seeds {
+                let t0 = Instant::now();
+                let map = pieces.draw(area, seed);
+                let d0 = t0.elapsed().as_secs_f64() * 1000.0;
+
+                let t1 = Instant::now();
+                let scenery = Arc::new(Scenery::new(&map));
+                let d1 = t1.elapsed().as_secs_f64() * 1000.0;
+
+                let entry = map
+                    .first(Marker::Campfire(area.fires().unwrap()[0]))
+                    .unwrap();
+                let size = (map.w as f32 * TILE, map.h as f32 * TILE);
+                let (vx, vy) = corner((entry.x, entry.y), size);
+                let view = Rect::new(vx, vy, VIEW_W, VIEW_H);
+
+                // Usa vários núcleos: com a máquina ocupada, uma medida só pode sair muito alta.
+                let d2 = (0..3).map(|_| {
+                    let t2 = Instant::now();
+                    let ground = Ground::new(&map, &scenery, &cloths);
+                    assert!(ground.paint_cpu(view) > 0);
+                    t2.elapsed().as_secs_f64() * 1000.0
+                });
+                let d2 = d2.fold(f64::MAX, f64::min);
+
+                let t3 = Instant::now();
+                let img = crate::atlas::paint(&map, &scenery);
+                assert!(img.width > 0);
+                let d3 = t3.elapsed().as_secs_f64() * 1000.0;
+
+                // O chão é pintado em threads atrás do véu da porta (`VEIL`); o quadro da troca faz sorteio + cenário + minimapa.
+                let frame = d0 + d1 + d3;
+                let total = frame + d2;
+                draw_ms += d0;
+                scen_ms += d1;
+                gnd_ms += d2;
+                map_ms += d3;
+                max_frame = max_frame.max(frame);
+                max_area = max_area.max(total);
+                frame_worst = frame_worst.max(frame);
+                worst_ms = worst_ms.max(total);
+            }
+            let n = seeds.len() as f64;
+            println!(
+                "{area:?}: quadro {:.2} ms (pior {:.2} ms) | total c/ chão {:.2} ms (sorteio {:.2}, cenário {:.2}, chão async {:.2}, mapa {:.2})",
+                (draw_ms + scen_ms + map_ms) / n,
+                max_frame,
+                (draw_ms + scen_ms + gnd_ms + map_ms) / n,
+                draw_ms / n,
+                scen_ms / n,
+                gnd_ms / n,
+                map_ms / n,
+            );
+        }
+        assert!(frame_worst < 40.0, "quadro da porta lento demais: {frame_worst:.2} ms");
+        assert!(worst_ms < 80.0, "troca de área lenta demais: {worst_ms:.2} ms");
     }
 }

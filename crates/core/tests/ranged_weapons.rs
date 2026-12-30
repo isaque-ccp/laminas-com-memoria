@@ -886,7 +886,7 @@ fn shots_survive_a_swap_and_vanish_on_travel() {
         run(&mut w, NONE, 90);
         assert_eq!(taken(&w, n), hit, "{sword:?}: com a força com que saiu");
 
-        let mut w = inside(laminas_core::lands::Place::Forest, ClassId::Ronin, 1);
+        let mut w = inside(laminas_core::lands::Place::Edge, ClassId::Ronin, 1);
         wield(&mut w, sword, laminas_core::loot::Rarity::Common);
         w.step(&LIGHT);
         run(&mut w, NONE, 10);

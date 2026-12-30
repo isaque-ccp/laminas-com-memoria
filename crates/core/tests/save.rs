@@ -43,7 +43,9 @@ fn load(text: &str) -> Result<World, SaveError> {
 
 #[test]
 fn everything_that_matters_survives_closing_the_game() {
-    let before = advanced();
+    let mut before = advanced();
+    assert!(before.enemies.iter().any(|e| e.den == Some(0)));
+    before.flags.lairs[0] = true;
     let after = load(&to_text(&before)).unwrap();
     let (a, b) = (&before.player, &after.player);
     assert_eq!(
@@ -67,11 +69,8 @@ fn everything_that_matters_survives_closing_the_game() {
     );
     let fire = after.map.find(Marker::Campfire(1))[0];
     assert_eq!(b.pos, fire + vec2(0.0, 16.0));
-    assert_eq!(
-        before.enemies.iter().filter(|e| e.horde.is_none()).count(),
-        after.enemies.iter().filter(|e| e.horde.is_none()).count(),
-        "vencidos não voltam"
-    );
+    assert!(after.map.first(Marker::Den(0)).is_some());
+    assert!(!after.enemies.iter().any(|e| e.den == Some(0)), "o Slime Ancião voltou");
 }
 
 #[test]
@@ -140,7 +139,7 @@ fn gear_survives_closing_the_game() {
     let mut before = armoury();
     let mut after = load(&to_text(&before)).unwrap();
     assert_eq!(version_of(&to_text(&before)), Some(SAVE_VERSION));
-    assert_eq!(SAVE_VERSION, 9);
+    assert_eq!(SAVE_VERSION, 10);
     assert_eq!(after.player.gear(), before.player.gear());
     let id = SwordId::VentoRaso;
     assert_eq!(after.player.gear_of(id), before.player.gear_of(id));
@@ -326,7 +325,7 @@ fn impossible_loadouts_are_refused() {
 /// Os jogos de antes desta versão: os três formatos que o jogo já gravou.
 fn older() -> [String; 3] {
     let now = to_text(&armoury());
-    let as_of = |version| now.replacen("version: 9", &format!("version: {version}"), 1);
+    let as_of = |version| now.replacen("version: 10", &format!("version: {version}"), 1);
     [include_str!("saves/v5_pinned.ron").to_string(), as_of(6), as_of(7)]
 }
 
@@ -338,7 +337,7 @@ fn saves_of_older_versions_are_refused() {
         assert_eq!(why, SaveError::Version(version));
         assert_eq!(
             why.to_string(),
-            format!("é da versão {version}, e este jogo lê a versão 9")
+            format!("é da versão {version}, e este jogo lê a versão 10")
         );
     }
 }

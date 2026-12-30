@@ -95,7 +95,9 @@ pub struct App {
     pub data: GameData,
     pub texts: Texts,
     pub sounds: Vec<Sfx>,
-    lands: Lands,
+    /// Semente fixa da partida nos roteiros de captura.
+    pub seed: Option<u64>,
+    pub(crate) lands: Lands,
     dir: PathBuf,
     /// Como cada luta do treino começa. Enquanto ele durar, nada é salvo.
     training: Option<String>,
@@ -134,6 +136,7 @@ impl App {
             data,
             texts,
             sounds: Vec::new(),
+            seed: None,
             lands,
             dir,
             training: None,
@@ -734,10 +737,12 @@ impl App {
     }
 
     pub(crate) fn new_game(&mut self, class: ClassId, skill: SkillId, id: ModId) {
-        // A hora do relógio só varia os sorteios de Bragar entre partidas.
-        let seed = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(1, |t| t.as_secs());
+        // A hora do relógio só varia os sorteios de Bragar entre partidas; nas capturas a semente é fixa.
+        let seed = self.seed.unwrap_or_else(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |t| t.as_secs())
+        });
         let mut world = World::new_game(self.data.clone(), self.lands.clone(), class, seed);
         world.start_build(skill, id);
         self.training = None;

@@ -5,8 +5,8 @@ menu confirma
 tudo
 5
 espada 2
-vai ruinas
-lugar 125 20
+vai estrada 1
+perto porta fortaleza
 60
 foto 01-fortaleza
 vai fortaleza

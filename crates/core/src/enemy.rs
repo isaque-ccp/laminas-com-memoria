@@ -1,3 +1,7 @@
+mod beasts;
+
+pub use beasts::{CRASH_S, KICKED, StagMove};
+
 use crate::ailment::{Pulse, lasting, rest_pulse};
 use crate::blood::Burst;
 use crate::combat::{PostureHit, Push};
@@ -44,6 +48,10 @@ const BURST_WAIT: u32 = 50;
 const BURST_RADIUS: f32 = 17.0;
 /// Quanto tempo as raízes prendem.
 const ROOT_S: f32 = 2.0;
+/// Onde brotam as raízes de Galhada: uma embaixo do jogador e outras em volta, logo depois.
+const ROOTS: u32 = 4;
+const ROOTS_FAR: f32 = 44.0;
+const ROOTS_LATE: u32 = 26;
 
 /// O Sapo de Esporos estoura de novo depois de cair: espera, tamanho e parte do dano.
 const LAST_WAIT: u32 = 54;
@@ -116,6 +124,8 @@ pub enum EnemyState {
 pub struct Enemy {
     pub id: EntityId,
     pub kind: EnemyKind,
+    /// O nível da área, quando ela substitui o nível natural.
+    pub(crate) level: Option<u32>,
     pub(crate) rematch: Option<u32>,
     pub pos: Vec2,
     pub hp: f32,
@@ -187,6 +197,8 @@ pub struct Enemy {
     pub(crate) marks: crate::modifier::Marks,
     /// Os ataques que já sortearam as chances de efeito nele.
     pub(crate) rolled: Vec<u64>,
+    /// A investida e o que veio depois dela: se bateu ou parou. E o coice e o salto para trás.
+    pub(crate) charging: beasts::Moves,
 }
 
 /// O lugar de um inimigo em um bando.
@@ -256,17 +268,19 @@ impl Enemy {
 
     /// Quanto o corpo e o desenho dele são maiores que os de um comum.
     pub fn scale(&self) -> f32 {
-        match (self.crowned(), self.small()) {
+        // Galhada já é desenhado do tamanho dele.
+        match (self.crowned() && self.kind != EnemyKind::Stag, self.small()) {
             (true, _) => CHAMPION_SIZE,
             (_, true) => SMALL_SIZE,
             _ => 1.0,
         }
     }
 
-    pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2) -> Self {
+    pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2, level: Option<u32>) -> Self {
         Enemy {
             id,
             kind: def.kind,
+            level,
             rematch: None,
             pos,
             hp: def.hp,
@@ -313,6 +327,7 @@ impl Enemy {
             dose_chance: false,
             marks: Default::default(),
             rolled: Vec::new(),
+            charging: Default::default(),
         }
     }
 
@@ -417,6 +432,9 @@ impl Enemy {
     pub(crate) fn volley(&self, def: &EnemyDef) -> Vec<Shot> {
         match (self.kind, self.special) {
             (EnemyKind::Duelist, true) => vec![Shot::new(self.id, self.pos, self.dir, def.damage)],
+            (EnemyKind::BoneArcher, _) => {
+                vec![Shot::arrow(self.id, self.pos, self.dir, def.damage)]
+            }
             (EnemyKind::Acolyte, _) | (EnemyKind::HighAcolyte, false) => {
                 let wide = self.special || self.kind == EnemyKind::HighAcolyte;
                 let fan: &[f32] = if wide { &[-FAN, 0.0, FAN] } else { &[0.0] };
@@ -453,6 +471,11 @@ impl Enemy {
             (EnemyKind::Apothecary, true) => [0.0, -40.0, 40.0]
                 .map(|far| mark(Burst::Venom, at + side * far, BURST_WAIT))
                 .into(),
+            // Uma raiz embaixo dele e, logo depois, o cerco.
+            (EnemyKind::Stag, true) => ring(Burst::Root, ROOTS, ROOTS_FAR)
+                .map(|root| Mark { wait: BURST_WAIT + ROOTS_LATE, ..root })
+                .chain([mark(Burst::Root, at, BURST_WAIT)])
+                .collect(),
             // Um cerco de espinhos, que se fecha no meio logo depois.
             (EnemyKind::Gardener, true) => ring(Burst::Blood, 6, 42.0)
                 .chain([mark(Burst::Blood, at, BURST_WAIT + 26)])
@@ -493,6 +516,9 @@ impl Enemy {
 
     /// Começa o corte e devolve quantos passos ele dura.
     fn open(&mut self, def: &EnemyDef, target: Option<Vec2>) -> u32 {
+        if let Some(kick) = self.kick(def) {
+            return ticks(kick.strike_s);
+        }
         match self.trick(def) {
             Some(trick) if self.kind == EnemyKind::Slime => self.take_off(target, trick.strike_s),
             Some(trick) => ticks(trick.strike_s),
@@ -508,6 +534,13 @@ impl Enemy {
         map: &Map,
         left: u32,
     ) -> bool {
+        if let Some(kick) = self.kick(def) {
+            return self.kicks(kick, target, margin, map);
+        }
+        if self.charges() {
+            self.charge(def, map);
+            return target.is_some_and(|t| (t - self.pos).length() - margin < def.size + PLAYER_RADIUS);
+        }
         let trick = self.trick(def);
         match (trick, self.kind) {
             (Some(_), EnemyKind::Slime) => self.fly(def, map, left),
@@ -520,7 +553,8 @@ impl Enemy {
                 | EnemyKind::Bellows
                 | EnemyKind::Matron
                 | EnemyKind::Gardener
-                | EnemyKind::Toad,
+                | EnemyKind::Toad
+                | EnemyKind::Stag,
             ) => {}
             (_, kind) if kind.casts() => {}
             (Some(trick), kind) if kind.thrusts() => {
@@ -541,7 +575,8 @@ impl Enemy {
                 | EnemyKind::Leech
                 | EnemyKind::Bellows
                 | EnemyKind::Matron
-                | EnemyKind::Gardener,
+                | EnemyKind::Gardener
+                | EnemyKind::Stag,
             ) => false,
             (_, kind) if kind.casts() => false,
             _ => gap < def.size + PLAYER_RADIUS,
@@ -832,6 +867,7 @@ impl Enemy {
         }
         self.posture = 0.0;
         self.broke = true;
+        self.charging.crashed = false;
         self.state = EnemyState::Stunned {
             left: ticks(STUN_S),
         };
@@ -860,7 +896,11 @@ impl Enemy {
         if self.frozen() {
             return;
         }
-        self.pos = map.slide(self.pos, vec2(def.size - 1.0, def.size - 2.0), delta);
+        let half = vec2(def.size - 1.0, def.size - 2.0);
+        self.pos = match self.kind {
+            EnemyKind::Lantern => map.drift(self.pos, half, delta),
+            _ => map.slide(self.pos, half, delta),
+        };
     }
 
     /// Anda `pixels` para onde olha.
@@ -898,6 +938,7 @@ impl Enemy {
         {
             self.state = EnemyState::Chase;
         }
+        self.mind_back(def, target);
         let mut touching = false;
         match self.state {
             EnemyState::Idle => {}
@@ -933,8 +974,11 @@ impl Enemy {
                 }
             }
             EnemyState::Windup { left } => {
-                // Mira até o fim do aviso; depois o ataque sai em linha reta.
-                self.dir = aim.unwrap_or(self.dir);
+                // Mira até o fim do aviso; depois o ataque sai em linha reta. A investida e o coice
+                // travam logo, e o arqueiro, pouco antes do tiro.
+                if !self.aim_locked(def, left) {
+                    self.dir = aim.unwrap_or(self.dir);
+                }
                 self.state = match left {
                     0 | 1 => {
                         self.landed = false;
@@ -947,7 +991,9 @@ impl Enemy {
             }
             EnemyState::Strike { left } => {
                 touching = self.cut(def, (target, margin), map, left) && !self.landed;
-                self.state = if left > 1 {
+                self.state = if let Some(end) = self.end_of_run(def) {
+                    end
+                } else if left > 1 {
                     EnemyState::Strike { left: left - 1 }
                 } else if self.strikes_left > 1 && target.is_some() {
                     self.strikes_left -= 1;
@@ -966,6 +1012,9 @@ impl Enemy {
                     // Tempos diferentes, para a matilha não atacar em ritmo fixo.
                     self.wait = if def.circles || def.keeps > 0.0 {
                         30 + self.id * 37 % 50
+                    } else if def.blaze.is_some() {
+                        // Entre um fogo e outro, a Lanterna chega mais perto.
+                        beasts::HOVER_WAIT
                     } else {
                         0
                     };
@@ -987,6 +1036,9 @@ impl Enemy {
     fn chase(&mut self, def: &EnemyDef, target: Option<Vec2>, map: &Map, may_attack: bool) {
         let distance = target.map_or(f32::INFINITY, |t| (t - self.pos).length());
         self.wait = self.wait.saturating_sub(1);
+        if self.hops(def, target, map) {
+            return;
+        }
         let ready = may_attack && self.wait == 0 && target.is_some_and(|t| map.clear(self.pos, t));
         let trick = self.next_trick(def);
         if ready && distance <= trick.map_or(def.range, |t| t.range) {
@@ -996,6 +1048,7 @@ impl Enemy {
         let speed = def.speed / TICK_RATE;
         let ring = match def.circles {
             true => CIRCLE,
+            false if def.blaze.is_some() => beasts::HOVER,
             false if def.keeps > 0.0 => def.keeps,
             false => def.range,
         };
@@ -1012,6 +1065,7 @@ impl Enemy {
     fn attack(&mut self, def: &EnemyDef, trick: Option<TrickDef>) {
         self.attacks += 1;
         self.special = trick.is_some();
+        self.charging.start();
         self.strikes_left = match (trick, self.kind) {
             (None, _) => def.strikes,
             (Some(_), EnemyKind::Wolf | EnemyKind::Captain) => 2,

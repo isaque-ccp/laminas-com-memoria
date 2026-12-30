@@ -178,13 +178,42 @@ pub const VEIL: u32 = 30;
 pub fn place_name(place: Place) -> &'static str {
     match place {
         Place::Village => "Vila do ferreiro",
-        Place::Forest => "Floresta",
-        Place::Ruins => "Ruínas",
         Place::Crimson => "Jardim Carmesim",
         Place::Swamp => "Pântano de Murasaki",
         Place::Nest => "Ninho de Escamas",
         Place::Forge => "Fortaleza da Forja",
         Place::Palace => "Palácio Carmesim",
+        Place::Edge => "Beira da Mata",
+        Place::Thicket => "Mata Fechada",
+        Place::Howling => "Campina dos Uivos",
+        Place::Grove => "Bosque do Santuário",
+        Place::Heart => "Coração da Floresta",
+        Place::Outskirts => "Ruínas de Fora",
+        Place::Graveyard => "Cemitério",
+        Place::Road => "Estrada da Forja",
+        Place::Foundry => "Fundição Velha",
+    }
+}
+
+pub fn place_banner(place: Place) -> String {
+    match place.area_level() {
+        Some(level) => format!("{} – nível {level}", place_name(place)),
+        None => place_name(place).into(),
+    }
+}
+
+/// A área a que pertence uma fogueira, se for uma das nove áreas sorteadas.
+pub fn fire_area(n: u8) -> Option<Place> {
+    Place::AREAS
+        .into_iter()
+        .find(|p| p.fires().unwrap().contains(&n))
+}
+
+/// O nome da fogueira na lista de viagem, com o nível quando for área.
+pub fn fire_trip_name(n: u8) -> String {
+    match fire_area(n).and_then(|p| Some((p, p.area_level()?))) {
+        Some((_, level)) => format!("{} – nível {level}", fire_name(n)),
+        None => fire_name(n).into(),
     }
 }
 
@@ -192,10 +221,24 @@ pub fn place_name(place: Place) -> &'static str {
 pub fn fire_name(n: u8) -> &'static str {
     match n {
         0 => "Vila do ferreiro",
-        1 => "Entrada da Floresta",
+        1 => "Beira da Mata",
+        12 => "Clareira da Beira",
+        13 => "Mata Fechada",
+        14 => "Clareira da Mata",
+        15 => "Meio da Campina",
+        16 => "Bosque do Santuário",
+        17 => "Meio do Bosque",
+        18 => "Coração da Floresta",
+        19 => "Clareira do Coração",
+        20 => "Meio das Ruínas",
+        21 => "Cemitério",
+        22 => "Meio do Cemitério",
+        23 => "Meio da Estrada",
+        24 => "Fundição Velha",
+        25 => "Meio da Fundição",
         4 => "Campina dos Uivos",
-        2 => "Entrada das Ruínas",
-        10 => "Portões da Fortaleza",
+        2 => "Ruínas de Fora",
+        10 => "Estrada da Forja",
         8 => "Fortaleza da Forja",
         3 => "Entrada do Jardim",
         5 => "Bosque Rubro",
@@ -676,7 +719,7 @@ impl Session {
                 self.frozen = FINISH_STOP;
                 self.shake = SHAKE;
             }
-            Event::Trick { pos, .. } => self.show(FxKind::Dust, pos),
+            Event::Trick { pos, .. } | Event::Beast { pos, .. } => self.show(FxKind::Dust, pos),
             Event::Caught { pos } => self.show(FxKind::Catch, pos),
             Event::Landed { pos, radius } => {
                 self.show(FxKind::Quake { radius }, pos);
@@ -726,6 +769,11 @@ impl Session {
                     _ => return,
                 };
                 self.show(FxKind::Word(word), player);
+            }
+            Event::Scorched { .. } => self.show(FxKind::Spark, player),
+            Event::Crashed { pos } => {
+                self.show(FxKind::Dust, pos);
+                self.shake = SHAKE;
             }
             Event::Endured { .. } => {
                 self.show(FxKind::Spark, player);
@@ -841,7 +889,7 @@ impl Session {
                 self.fx.clear();
                 self.flash.clear();
                 self.veil = VEIL;
-                self.toast(fire_name(n));
+                self.toast(fire_trip_name(n));
                 self.save_due = true;
             }
             Event::Respawned => {
@@ -864,7 +912,9 @@ impl Session {
                 self.save_due = true;
             }
             Event::DenLooted => {
-                self.toast(texts.den_looted.clone());
+                let area = self.world.place.area_level().is_some();
+                let text = if area { &texts.lair_looted } else { &texts.den_looted };
+                self.toast(text.clone());
                 self.save_due = true;
             }
             Event::Entered(place) => {
@@ -872,7 +922,7 @@ impl Session {
                 self.fx.clear();
                 self.flash.clear();
                 self.veil = VEIL;
-                self.toast(place_name(place));
+                self.toast(place_banner(place));
                 self.save_due = true;
             }
             Event::Checkpoint => {
@@ -930,6 +980,15 @@ impl Session {
             Event::Sparks { pos } => {
                 let radius = SPARKS_REACH;
                 self.show(FxKind::Embers { radius }, pos);
+            }
+            Event::WayOpened(to) => {
+                self.toast(format!("Caminho aberto para {}", place_name(to)));
+                self.save_due = true;
+            }
+            Event::PortalSealed(Place::Outskirts) => {
+                let boss = &self.world.data.enemy(EnemyKind::Stag).name;
+                let text = format!("Falta vencer {boss}, no {}.", place_name(Place::Heart));
+                self.moment = Some(Moment::Say(text));
             }
             Event::PortalSealed(to) => {
                 let boss = to.warden().map(|boss| self.world.data.enemy(boss));

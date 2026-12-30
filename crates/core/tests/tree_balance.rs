@@ -110,6 +110,14 @@ fn every_class_finishes_with_and_without_the_tree() {
         for spend in [true, false] {
             let trip = campaign::play(class, class.starters()[0], 3, false, None, None, spend);
             println!("{class:?} {spend}: {:.2} min, {} mortes, nível {} {:?}", trip.minutes, trip.deaths, trip.level, trip.log.last());
+            if spend {
+                for entry in ["entrou em Outskirts", "entrou em Forge", "venceu Bragar", "entrou em Crimson",
+                              "venceu Akane", "entrou em Swamp", "venceu Murasaki"] {
+                    if let Some(line) = trip.log.iter().find(|line| line.ends_with(entry)) {
+                        println!("{class:?} {line}");
+                    }
+                }
+            }
             ok &= trip.minutes > 0.0;
         }
     }

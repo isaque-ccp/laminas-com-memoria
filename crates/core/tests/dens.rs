@@ -17,6 +17,10 @@ fn arrived(place: Place) -> World {
     inside(place, ClassId::Ronin, 5)
 }
 
+fn dens(place: Place) -> std::ops::Range<u8> {
+    0..if place.area_level().is_some() { 1 } else { Marker::DENS as u8 }
+}
+
 /// Derruba o campeão de um covil.
 fn defeat(w: &mut World, den: u8) -> Vec<Event> {
     let foe = w.enemies.iter_mut().find(|e| e.den == Some(den));
@@ -25,10 +29,10 @@ fn defeat(w: &mut World, den: u8) -> Vec<Event> {
 }
 
 #[test]
-fn every_world_has_three_dens_with_one_champion_each() {
-    for place in Place::WORLDS {
+fn each_den_has_one_champion() {
+    for place in den_places() {
         let w = arrived(place);
-        for den in 0..Marker::DENS as u8 {
+        for den in dens(place) {
             let at = w.map.first(Marker::Den(den)).unwrap();
             let mut champions = w.enemies.iter().filter(|e| e.den == Some(den));
             let champion = champions
@@ -37,7 +41,8 @@ fn every_world_has_three_dens_with_one_champion_each() {
             assert!((champion.pos - at).length() < 11.0 * 16.0);
             assert!(champions.next().is_none());
             assert_eq!(w.den(den), Den::Guarded);
-            let road = w.map.first(Marker::Exit(Place::Village)).unwrap();
+            let entry = place.doors().first().copied().unwrap_or(Place::Village);
+            let road = w.map.first(Marker::Exit(entry)).unwrap();
             assert!(
                 (road - at).length() > 200.0,
                 "{place:?} {den} ao lado do portal"
@@ -48,11 +53,14 @@ fn every_world_has_three_dens_with_one_champion_each() {
 
 #[test]
 fn a_champion_is_a_stronger_version_of_an_enemy_of_that_world() {
-    for place in Place::WORLDS {
+    for place in den_places() {
         let w = arrived(place);
-        let (_, top) = place.levels().unwrap();
-        for champion in w.enemies.iter().filter(|e| e.den.is_some()) {
-            let (own, common) = (w.data.foe(champion), w.data.enemy(champion.kind));
+        let (_, top) = place.world().levels().unwrap();
+        // Galhada é um mini chefe único, e não a versão maior de um comum.
+        for champion in w.enemies.iter().filter(|e| e.den.is_some() && e.kind != EnemyKind::Stag) {
+            let mut plain = champion.clone();
+            plain.den = None;
+            let (own, common) = (w.data.foe(champion), w.data.foe(&plain));
             assert_eq!(champion.hp, own.hp);
             assert!(own.hp > common.hp * 1.3, "{}", own.name);
             assert!(own.damage > common.damage && own.xp > common.xp);
@@ -69,7 +77,7 @@ fn a_champion_is_a_stronger_version_of_an_enemy_of_that_world() {
 
 #[test]
 fn the_chest_only_opens_after_the_champion_falls_and_only_once() {
-    let mut w = arrived(Place::Forest);
+    let mut w = arrived(Place::Edge);
     assert_eq!(use_marker(&mut w, Marker::Den(0)), [Event::DenClosed]);
     assert!(defeat(&mut w, 0).contains(&Event::DenOpened));
     assert_eq!((w.den(0), w.den(1)), (Den::Open, Den::Guarded));
@@ -82,10 +90,10 @@ fn the_chest_only_opens_after_the_champion_falls_and_only_once() {
 
 #[test]
 fn resting_or_coming_back_fills_the_den_again() {
-    let mut w = arrived(Place::Forest);
+    let mut w = arrived(Place::Crimson);
     defeat(&mut w, 0);
     use_marker(&mut w, Marker::Den(0));
-    use_marker(&mut w, Marker::Campfire(1));
+    use_marker(&mut w, Marker::Campfire(3));
     assert_eq!(w.den(0), Den::Guarded);
     assert!(w.enemies.iter().any(|e| e.den == Some(0)));
 }
@@ -122,8 +130,8 @@ fn prizes(w: &mut World, den: u8) -> (SwordId, CharmKind) {
 
 #[test]
 fn every_den_gives_the_champions_level_and_no_exclusive() {
-    for place in Place::WORLDS {
-        for den in 0..3 {
+    for place in den_places() {
+        for den in dens(place) {
             let mut w = arrived(place);
             let foe = w.enemies.iter().find(|e| e.den == Some(den)).unwrap();
             let level = w.data.foe(foe).level;
@@ -140,7 +148,7 @@ fn every_den_gives_the_champions_level_and_no_exclusive() {
 
 #[test]
 fn the_duelist_of_a_den_is_not_the_one_of_the_quest() {
-    let mut w = arrived(Place::Ruins);
+    let mut w = arrived(Place::Graveyard);
     let den = w
         .enemies
         .iter()
@@ -149,15 +157,15 @@ fn the_duelist_of_a_den_is_not_the_one_of_the_quest() {
     let events = defeat(&mut w, den);
     assert!(events.contains(&Event::DenOpened));
     assert!(!w.flags.duelist && !w.player.owned.contains(&SwordId::LuaPartida));
-    use_marker(&mut w, Marker::Campfire(2));
+    use_marker(&mut w, Marker::Campfire(21));
     let duelists = w.enemies.iter().filter(|e| e.kind == EnemyKind::Duelist);
     assert_eq!(duelists.count(), 2);
 }
 
 #[test]
 fn a_den_leaves_three_pieces() {
-    for place in Place::WORLDS {
-        for den in 0..3 {
+    for place in den_places() {
+        for den in dens(place) {
             let mut w = arrived(place);
             prizes(&mut w, den);
             assert_eq!(w.drops.iter().filter(|d| d.prize.equipment().is_some()).count(), 3);

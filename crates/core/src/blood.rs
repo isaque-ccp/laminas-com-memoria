@@ -1,6 +1,8 @@
 //! O sangue no chão do Jardim: as poças que os caídos deixam e os espinhos de Akane.
 
 use crate::combat::Shape;
+use crate::data::BlazeDef;
+use crate::enemy::EntityId;
 use crate::gear::AffixKind;
 use crate::map::Map;
 use crate::math::{Vec2, ticks, vec2};
@@ -34,15 +36,18 @@ pub enum Burst {
     Fire,
     /// O veneno dos frascos e de Murasaki, que deixa uma poça verde.
     Venom,
+    /// As raízes de Galhada, que ferem sem elemento.
+    Root,
 }
 
 impl Burst {
     /// A resistência que reduz o dano deste círculo.
-    pub(crate) fn resist(self) -> AffixKind {
+    pub(crate) fn resist(self) -> Option<AffixKind> {
         match self {
-            Burst::Blood => AffixKind::BloodRes,
-            Burst::Fire => AffixKind::FireRes,
-            Burst::Venom => AffixKind::VenomRes,
+            Burst::Blood => Some(AffixKind::BloodRes),
+            Burst::Fire => Some(AffixKind::FireRes),
+            Burst::Venom => Some(AffixKind::VenomRes),
+            Burst::Root => None,
         }
     }
 }
@@ -61,16 +66,57 @@ pub struct Thorn {
     damage: f32,
 }
 
+/// O fogo que a Lanterna Assombrada deixa no chão: primeiro o aviso, depois a área que queima.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Blaze {
+    pub pos: Vec2,
+    pub radius: f32,
+    /// Passos até acender e quanto o aviso dura ao todo.
+    pub wait: u32,
+    pub warned: u32,
+    /// Passos que ainda queima, depois de aceso.
+    pub left: u32,
+    /// Quem deixou, para o limite de cada Lanterna.
+    pub source: EntityId,
+    every: u32,
+    damage: f32,
+}
+
+impl Blaze {
+    pub(crate) fn new(source: EntityId, pos: Vec2, def: BlazeDef, damage: f32) -> Self {
+        Blaze {
+            pos,
+            radius: def.radius,
+            wait: ticks(def.warn_s),
+            warned: ticks(def.warn_s),
+            left: ticks(def.burn_s),
+            source,
+            every: ticks(def.every_s),
+            damage: damage * def.power,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Blood {
     pub pools: Vec<Pool>,
     pub thorns: Vec<Thorn>,
+    pub blazes: Vec<Blaze>,
+    /// Há quantos passos o jogador está parado em um fogo aceso.
+    scorching: u32,
 }
 
 impl Blood {
     pub(crate) fn clear(&mut self) {
         self.pools.clear();
         self.thorns.clear();
+        self.blazes.clear();
+        self.scorching = 0;
+    }
+
+    /// Quantos fogos de quem este número identifica ainda estão no chão.
+    pub(crate) fn blazes_of(&self, source: EntityId) -> usize {
+        self.blazes.iter().filter(|b| b.source == source).count()
     }
 
     pub fn spill(&mut self, pos: Vec2) {
@@ -166,6 +212,33 @@ impl World {
         self.blood.wash(over, events);
     }
 
+    /// Passa o tempo dos fogos no chão. Só fere quem fica dentro de um já aceso, em intervalos, e
+    /// uma parede entre os dois protege.
+    fn blazes_burn(&mut self, events: &mut Vec<Event>) {
+        for blaze in &mut self.blood.blazes {
+            match blaze.wait {
+                0 => blaze.left -= 1,
+                _ => blaze.wait -= 1,
+            }
+        }
+        self.blood.blazes.retain(|b| b.left > 0);
+        let at = self.player.pos;
+        let under = self.blood.blazes.iter().find(|b| {
+            b.wait == 0
+                && (b.pos - at).length() < b.radius + PLAYER_RADIUS * 0.5
+                && self.map.open_line(b.pos, at)
+        });
+        let Some(&blaze) = under.filter(|_| !self.player.invulnerable()) else {
+            self.blood.scorching = 0;
+            return;
+        };
+        self.blood.scorching += 1;
+        if self.blood.scorching >= blaze.every {
+            self.blood.scorching = 0;
+            self.player.scorch(blaze.damage, AffixKind::FireRes, events);
+        }
+    }
+
     /// Passa o tempo das poças e faz os espinhos subirem.
     pub(crate) fn blood_flows(&mut self, events: &mut Vec<Event>) {
         if !self.blood.pools.is_empty() && !self.map.bloody() {
@@ -175,6 +248,7 @@ impl World {
             pool.left -= 1;
         }
         self.blood.pools.retain(|p| p.left > 0);
+        self.blazes_burn(events);
 
         let margin = self.margin();
         let (mut escaped, mut spilled) = (false, Vec::new());
@@ -202,7 +276,7 @@ impl World {
                             &mut self.player,
                             thorn.damage,
                             gap.normalized(),
-                            Some(thorn.kind.resist()),
+                            thorn.kind.resist(),
                             events,
                         );
                         if thorn.kind == Burst::Venom {

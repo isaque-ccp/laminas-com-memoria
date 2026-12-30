@@ -262,18 +262,20 @@ fn modifiers_are_owed_at_start_dens_and_bosses() {
     assert!(w.start_build(Risco, Leque));
     assert!(!w.choose_mod(Brasa));
     for (place, expected) in [
-        (Place::Forest, 1),
-        (Place::Ruins, 1),
+        (Place::Edge, 1),
+        (Place::Howling, 1),
+        (Place::Graveyard, 1),
+        (Place::Foundry, 1),
         (Place::Crimson, 3),
         (Place::Swamp, 5),
     ] {
         cross(&mut w, place);
-        for den in 0..2 {
+        for den in 0..if place.area_level().is_some() { 1 } else { 2 } {
             loot_den(&mut w, den);
             assert_eq!(w.owed_mods(), expected);
         }
         match place {
-            Place::Ruins => w.flags.bragar = true,
+            Place::Foundry => w.flags.bragar = true,
             Place::Crimson => w.flags.akane = true,
             _ => {}
         }
@@ -301,8 +303,8 @@ fn loadout_and_embers_survive_a_save() {
 fn training_requires_a_safe_place() {
     let mut w = game(ClassId::Ronin, 1);
     assert!(w.may_train());
-    cross(&mut w, Place::Forest);
-    let fire = w.map.first(Marker::Campfire(1)).unwrap();
+    cross(&mut w, Place::Edge);
+    let fire = w.map.first(Marker::Campfire(12)).unwrap();
     w.player.pos = fire + vec2(0.0, 16.0);
     assert!(!w.may_train());
     w.step(&INTERACT);

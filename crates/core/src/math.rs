@@ -147,9 +147,14 @@ impl Rng {
 
     /// Um número de 0 a `n - 1`.
     pub fn below(&mut self, n: usize) -> usize {
+        ((self.next_seed() >> 32) as usize) % n
+    }
+
+    /// Uma semente não nula para um sorteio independente.
+    pub(crate) fn next_seed(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        ((self.0 >> 32) as usize) % n
+        self.0
     }
 }

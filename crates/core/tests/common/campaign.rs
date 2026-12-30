@@ -1,6 +1,10 @@
 //! Percurso pelos mapas reais, da vila até Murasaki.
 
-use std::cell::Cell;
+#![allow(dead_code)]
+
+use std::cell::{Cell, RefCell};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 use std::collections::VecDeque;
 
 use crate::common::plans::{Build, Plan};
@@ -52,14 +56,54 @@ fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Vec2> {
     (step != start).then(|| center - from)
 }
 
+// Para atravessar uma área, prefere o chão da trilha. Guarda as setas até a
+// porta enquanto o destino não muda, mesmo se uma luta o tirar do caminho.
+fn trail(w: &World, to: Vec2) -> Input {
+    use laminas_core::map::Tile::*;
+    type Key = (Place, u64, (i32, i32));
+    thread_local! {
+        static WAY: RefCell<Option<(Key, Vec<Vec2>)>> = const { RefCell::new(None) };
+    }
+    let map = &w.map;
+    let goal = tile_of(to);
+    let key = (w.place, map.seed(), goal);
+    let index = |(x, y): (i32, i32)| y as usize * map.w + x as usize;
+    WAY.with_borrow_mut(|cache| {
+        if cache.as_ref().is_none_or(|(old, _)| *old != key) {
+            let mut next = vec![Vec2::ZERO; map.w * map.h];
+            let mut cost = vec![u32::MAX; next.len()];
+            cost[index(goal)] = 0;
+            let mut queue = BinaryHeap::from([Reverse((0, goal))]);
+            while let Some(Reverse((dist, (x, y)))) = queue.pop() {
+                if cost[index((x, y))] != dist { continue }
+                let step = match map.tile(x, y) {
+                    Floor if w.place == Place::Foundry => 12,
+                    Path | Floor | Bridge | Torii => 1,
+                    _ => 12,
+                };
+                for p in [(x-1,y), (x+1,y), (x,y-1), (x,y+1)] {
+                    if !map.solid(p.0, p.1) && dist + step < cost[index(p)] {
+                        cost[index(p)] = dist + step;
+                        next[index(p)] = vec2(x as f32 + 0.5, y as f32 + 0.5) * TILE;
+                        queue.push(Reverse((dist + step, p)));
+                    }
+                }
+            }
+            *cache = Some((key, next));
+        }
+        let next = cache.as_ref().unwrap().1[index(tile_of(w.player.pos))];
+        Input { mv: (next - w.player.pos).normalized(), ..NONE }
+    })
+}
+
 fn walk(w: &World, to: Vec2) -> Input {
-    type Key = (Place, u64, (i32, i32), (i32, i32));
+    type Key = (Place, u64, u64, (i32, i32), (i32, i32));
     thread_local! {
         static LAST: Cell<Option<(Key, Option<Vec2>)>> = const { Cell::new(None) };
     }
     // O caminho só muda quando alguém troca de bloco ou uma grade se mexe.
     let from = w.player.pos;
-    let key = (w.place, w.steps / 20, tile_of(from), tile_of(to));
+    let key = (w.place, w.map.seed(), w.steps / 20, tile_of(from), tile_of(to));
     let kept = LAST.get().filter(|(k, _)| *k == key).map(|(_, next)| next);
     let next = kept.unwrap_or_else(|| route(&w.map, from, to).map(|way| from + way));
     LAST.set(Some((key, next)));
@@ -98,7 +142,10 @@ fn plunder(w: &World, given_up: &[u32]) -> Option<(u32, Input)> {
         },
     };
     let from = w.player.pos;
-    let pieces = w.drops.iter().filter(wanted);
+    // Não volta sem querer por um portal ao tentar pegar uma peça sobre ele.
+    let pieces = w.drops.iter().filter(wanted).filter(|d| {
+        !w.map.markers().iter().any(|(m, p)| matches!(m, Marker::Exit(_)) && (*p - d.pos).length() < 2.0 * TILE)
+    });
     let pieces = pieces.filter(|d| !given_up.contains(&d.id));
     let near = pieces
         .filter(|d| w.map.reachable(from, d.pos))
@@ -271,6 +318,9 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
         _ if drinking => walk(w, foe.pos),
         _ if missed && to.length() < 28.0 => hit,
         _ if missed => walk(w, foe.pos),
+        EnemyState::Windup { left: 1..=3 } if foe.kind == EnemyKind::Duelist && ready => {
+            Input { mv: to.normalized() * 0.01, ..GUARD }
+        }
         EnemyState::Windup { left } if left <= 2 && ready => Input {
             mv: aside,
             dodge: true,
@@ -293,6 +343,8 @@ fn fight(w: &World, foe: &Enemy, distracted: bool) -> Input {
 
 #[derive(Debug, Default)]
 pub struct Journey {
+    /// Níveis ao entrar na Fortaleza e ao cruzar a porta da arena de Bragar.
+    pub arrival: [u32; 2],
     pub cast: [bool; 3],
     pub minutes: f32,
     pub deaths: u32,
@@ -336,19 +388,20 @@ fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
         Some((Village, Marker::Smith))
     } else if !w.flags.bragar {
         if ready(3) && !w.flags.chests[0] {
-            Some((Forest, Marker::Chest(0)))
+            Some((Thicket, Marker::Chest(0)))
         } else if ready(4) && !w.flags.chests[1] {
-            Some((Forest, Marker::Chest(1)))
-        } else if ready(5) && !w.flags.duelist {
-            Some((Ruins, Marker::Spawn(EnemyKind::Duelist)))
+            Some((Howling, Marker::Chest(1)))
+        } else if w.player.level >= 5 && !w.flags.midway {
+            Some((Heart, Marker::Champion(EnemyKind::Stag)))
         } else if ready(6) && !w.flags.stone {
-            Some((Ruins, Marker::Stone))
+            Some((Outskirts, Marker::Stone))
+        } else if ready(7) && !w.flags.duelist {
+            Some((Graveyard, Marker::Spawn(EnemyKind::Duelist)))
         } else if ready(10) {
             vassal(Forge, [0, 1], Some(Marker::Arena))
-        } else if w.player.level < 5 {
-            train([Forest, Forest], 1)
         } else {
-            train([Ruins, Forge], 2)
+            let area = Place::AREAS[w.player.level.min(9) as usize - 1];
+            train([area, area], area.fires().unwrap()[0])
         }
     } else if !w.flags.akane {
         if ready(20) {
@@ -373,6 +426,9 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
         {
             return Some(foe.pos);
         }
+        if let Marker::Champion(kind) = marker {
+            return w.enemies.iter().find(|e| e.kind == kind && e.den.is_some()).map(|e| e.pos);
+        }
         // O vassalo pode ter saído do ponto antes de o jogador chegar.
         if let Marker::Spawn(kind) = marker
             && let Some(foe) = w.enemies.iter().find(|e| e.kind == kind && e.den.is_none() && e.horde.is_none())
@@ -381,12 +437,7 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
         }
         return w.map.first(marker);
     }
-    let next = match w.place {
-        here if here == place.outside() => place,
-        here if here.castle() => here.outside(),
-        Place::Village if place.castle() => place.outside(),
-        _ => Place::Village,
-    };
+    let next = next_stop(w.place, place);
     let doors = w.map.find(Marker::Exit(next));
     doors.get(doors.len() / 2).copied()
 }
@@ -465,6 +516,45 @@ pub fn play(
     build: Option<Build>,
     spend: bool,
 ) -> Journey {
+    run(class, starter, seed, distracted, plan, build, if spend { Trip::Full } else { Trip::NoTree })
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Trip { Full, NoTree, Trail, Detours }
+
+pub fn pace(class: ClassId, seed: u64, trip: Trip) -> Journey {
+    run(class, class.starters()[0], seed, false, None, None, trip)
+}
+
+fn first_goal(w: &World, trip: Trip) -> (Place, Marker) {
+    use Place::*;
+    if w.player.owned.is_empty() { return (Village, Marker::Smith) }
+    for place in Place::AREAS {
+        if place == Heart && !w.flags.midway {
+            return (Heart, Marker::Champion(EnemyKind::Stag));
+        }
+        if trip == Trip::Detours && place.optional() && !w.flags.lairs[place.area_level().unwrap() as usize - 1] {
+            if w.place == place && let Some(foe) = w.enemies.iter().find(|e| e.den.is_some()) {
+                return (place, Marker::Champion(foe.kind));
+            }
+            return (place, Marker::Den(0));
+        }
+    }
+    let guard = (0..2).find(|&i| !w.flags.vassals[i]);
+    (Forge, guard.map_or(Marker::Arena, |i| Marker::Spawn(EnemyKind::VASSALS[i])))
+}
+
+fn run(
+    class: ClassId,
+    starter: SwordId,
+    seed: u64,
+    distracted: bool,
+    plan: Option<&Plan>,
+    build: Option<Build>,
+    trip: Trip,
+) -> Journey {
+    let spend = trip != Trip::NoTree;
+    let measuring = matches!(trip, Trip::Trail | Trip::Detours);
     let mut w = World::new_game(data(), all_lands(), class, seed);
     let first = plan.map_or((SkillId::of_class(class)[0], ModId::Brasa), |p| {
         (p.skills[0], p.mods[0].0)
@@ -483,6 +573,7 @@ pub fn play(
     let mut journey = Journey::default();
     // Quando só restam presas longe, atravessar o reino leva mais de meio minuto.
     let patience = if build.is_some() { 75 } else { 30 };
+    let mut camp = None;
     let (mut resting, mut lost) = (false, 0);
     // Um inimigo do outro lado de um lago pode segurar o robô no mesmo lugar. Depois de dez segundos
     // sem sair dele, esquece esse inimigo por vinte.
@@ -498,8 +589,12 @@ pub fn play(
     let mut prey: Option<EntityId> = None;
     let mut closest: (EntityId, f32) = (0, 0.0);
     for step in 0..130u32 * 60 * 60 {
+        if measuring && step >= 45 * 3600 {
+            panic!("{class:?} {seed} {trip:?} parado em {:?} {:?}, rumo a {:?}", w.place, w.player.pos, first_goal(&w, trip));
+        }
         // No meio do caminho, sai e volta pelo jogo salvo.
-        if step == 8 * 60 * 60 {
+        if !measuring && step == 8 * 60 * 60 {
+            camp = None;
             w = from_text(&to_text(&w), data(), all_lands()).unwrap();
         }
         if let Some(build) = build {
@@ -540,16 +635,17 @@ pub fn play(
             (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
         }
         // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
-        // Nem o vassalo que o caminho pede: o robô iria até ele e ficaria parado ao lado.
+        // Nem o vassalo ou campeão que o caminho pede: o robô ficaria parado ao lado.
         let sought = w.enemies.iter().any(|e| {
-            Some(e.id) == shunned && e.den.is_none() && e.horde.is_none()
-                && goal(&w, lost) == Some((w.place, Marker::Spawn(e.kind)))
+            let marker = if e.den.is_some() { Marker::Champion(e.kind) } else { Marker::Spawn(e.kind) };
+            Some(e.id) == shunned && e.horde.is_none() && goal(&w, lost) == Some((w.place, marker))
         });
         if step >= shuns_until || w.trial.is_some() || sought {
             shunned = None;
         }
         let weak = w.player.hp < w.player.max_hp * 0.4;
         resting = (resting || weak) && w.player.hp < w.player.max_hp;
+        if !resting { camp = None; }
         let serpent = w.boss.as_ref().filter(|b| b.kind == EnemyKind::Murasaki);
         let serpent = serpent.filter(|_| !looks_away(&w, distracted) && w.player.alive());
         let serpent = serpent.and_then(|boss| {
@@ -566,10 +662,15 @@ pub fn play(
             .or_else(|| threat(&w, shunned))
         {
             let mut input = fight(&w, foe, distracted);
+            if stuck && w.player.sword() == Some(SwordId::FimDeTarde) {
+                // Junto à parede uma flecha pode bater na quina para sempre.
+                let dir = (foe.pos - w.player.pos).normalized();
+                input = Input { mv: vec2(-dir.y, dir.x), dodge: true, ..NONE };
+            }
             if build.is_some() && foe.kind.boss() && (foe.pos - w.player.pos).length() > 105.0 {
                 input = Input { mv: (foe.pos - w.player.pos).normalized(), ..NONE };
             }
-            if build.is_some() && matches!(w.player.sword(), Some(SwordId::FimDeTarde | SwordId::VelaDeOsso))
+            if (build.is_some() || measuring) && matches!(w.player.sword(), Some(SwordId::FimDeTarde | SwordId::VelaDeOsso))
                 && !foe.submerged && !foe.guarding && !input.dodge && step - hit_at < 600
                 && (foe.pos - w.player.pos).length() < 105.0
                 && (!foe.attacking() || w.boss.as_ref().is_some_and(|b| b.move_ == BossMove::Drink))
@@ -590,11 +691,19 @@ pub fn play(
                 w.flags.akane && !w.player.owned.iter()
                     .any(|&id| w.data.sword(id).kind == w.data.sword(b.sword).kind)
             });
-            let place = if resting && !w.arena_locked && w.trial.is_none() {
+            let place = if measuring {
+                let (place, marker) = first_goal(&w, trip);
+                Some(toward(&w, place, marker).unwrap())
+            } else if resting && !w.arena_locked && w.trial.is_none() {
                 let from = w.player.pos;
-                let fires = (0..12).filter_map(|n| w.map.first(Marker::Campfire(n)));
-                let fires = fires.filter(|at| w.map.reachable(from, *at + vec2(0.0, TILE)));
-                fires.min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()))
+                // Uma curva pode deixar outra fogueira mais perto em linha reta.
+                // Mantém a escolha até descansar ou trocar de mapa.
+                if camp.is_none() {
+                    let fires = w.map.markers().iter().filter_map(|(m, p)| matches!(m, Marker::Campfire(_)).then_some(*p));
+                    let fires = fires.filter(|at| w.map.reachable(from, *at + vec2(0.0, TILE)));
+                    camp = fires.min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()));
+                }
+                camp
             } else {
                 // Durante uma provação, só importa quem veio com ela.
                 let goal = if seeking {
@@ -626,11 +735,11 @@ pub fn play(
                 let best = match (w.flags.bragar, w.flags.akane) {
                     (_, true) => EnemyKind::Viper,
                     (true, _) => EnemyKind::Leech,
-                    _ if w.place == Place::Forest => EnemyKind::Wolf,
+                    _ if w.place.world() == Place::Edge => EnemyKind::Wolf,
                     _ => EnemyKind::Skeleton,
                 };
                 let teaches = |e: &&&Enemy| {
-                    let level = w.data.enemy(e.kind).level;
+                    let level = w.data.foe(e).level;
                     level + 7 >= w.player.level || level >= w.data.enemy(best).level
                 };
                 let near = || {
@@ -645,11 +754,14 @@ pub fn play(
             match place.or_else(hunted) {
                 Some(to)
                     if place.is_some()
-                        && w.nearby().is_some()
+                        && w.nearby().is_some_and(|m| w.map.first(m) == Some(to))
                         && (to - w.player.pos).length() < 20.0 =>
                 {
                     INTERACT
                 }
+                Some(to) if w.place.area_level().is_some() && w.map.markers().iter().any(|(m, p)| {
+                    matches!(m, Marker::Exit(_) | Marker::Champion(_)) && *p == to
+                }) => trail(&w, to),
                 Some(to) => walk(&w, to),
                 None if w.trial.is_some() => NONE,
                 // Todos caíram: descansar faz os monstros voltarem.
@@ -702,19 +814,19 @@ pub fn play(
             } else {
                 input = NONE;
             }
-        } else if stuck {
+        } else if stuck && !input.dodge {
             // Quem volta por um portal só entra nele de novo depois de parar.
             input = NONE;
         }
-        // Usa o frasco de vida em luta de chefe quando está machucado e fora de um golpe imediato.
+        // Na travessia sem descanso, usa o frasco também fora das arenas.
         let danger = threat(&w, None).is_some_and(|e| {
             matches!(e.state, EnemyState::Windup { .. } | EnemyState::Strike { .. })
         }) || w.shots.iter().any(|s| (s.pos - w.player.pos).length() < 45.0);
-        if w.arena_locked
+        if (w.arena_locked || measuring)
             && !input.dodge
             && !danger
             && w.player.action == Action::Free
-            && w.player.hp < w.player.max_hp * 0.45
+            && w.player.hp < w.player.max_hp * if measuring { 0.65 } else { 0.45 }
             && w.player.sipping(FlaskKind::Life).is_none()
             && w.player.flasks[FlaskKind::Life.index()].uses > 0
         {
@@ -724,6 +836,19 @@ pub fn play(
             };
         }
         for event in w.step(&input) {
+            if matches!(event, Event::Entered(_) | Event::Died) { camp = None; }
+            if event == Event::Entered(Place::Forge) { journey.arrival[0] = w.player.level; }
+            if event == Event::ArenaLocked && w.place == Place::Forge {
+                journey.arrival[1] = w.player.level;
+                if measuring {
+                    for place in Place::AREAS.into_iter().filter(|p| p.optional()) {
+                        assert_eq!(w.visited(place), trip == Trip::Detours);
+                        assert_eq!(w.flags.lairs[place.area_level().unwrap() as usize - 1], trip == Trip::Detours);
+                    }
+                    journey.deaths = w.deaths;
+                    return journey;
+                }
+            }
             if let Event::Skill(id) = event {
                 let slot = w
                     .player

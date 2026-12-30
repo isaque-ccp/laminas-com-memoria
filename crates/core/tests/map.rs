@@ -10,10 +10,9 @@ use laminas_core::math::{Vec2, vec2};
 
 /// A vila e os quatro mundos, com tudo aberto.
 fn open_air() -> impl Iterator<Item = (Place, Map)> {
-    let lands = all_lands();
     let places = Place::ALL.into_iter().filter(|place| !place.castle());
     places.map(move |place| {
-        let mut map = lands.map(place).unwrap().clone();
+        let mut map = map_of(place);
         map.open_all();
         (place, map)
     })
@@ -23,7 +22,7 @@ fn open_air() -> impl Iterator<Item = (Place, Map)> {
 fn way_in(place: Place) -> Marker {
     match place {
         Place::Village => Marker::Start,
-        _ => Marker::Exit(Place::Village),
+        _ => Marker::Exit(place.doors().first().copied().unwrap_or(Place::Village)),
     }
 }
 
@@ -68,7 +67,7 @@ fn every_marker_can_be_reached_from_the_way_in() {
 
 #[test]
 fn everything_unique_exists_only_once_in_the_whole_game() {
-    let fires = (0..12).map(Marker::Campfire);
+    let fires = (0..laminas_core::campfire::FIRES).map(Marker::Campfire);
     let signs = (0..Marker::SIGNS as u8).map(Marker::Sign);
     let shrines = (0..Marker::SHRINES).map(|n| Marker::Shrine(n as u8));
     let others = [
@@ -81,10 +80,9 @@ fn everything_unique_exists_only_once_in_the_whole_game() {
         Marker::Stone,
         Marker::Spawn(EnemyKind::Duelist),
     ];
-    let lands = all_lands();
+    let maps = Place::ALL.map(map_of);
     for marker in fires.chain(signs).chain(shrines).chain(others) {
-        let maps = Place::ALL.into_iter().filter_map(|place| lands.map(place));
-        let found: usize = maps.map(|map| map.find(marker).len()).sum();
+        let found: usize = maps.iter().map(|map| map.find(marker).len()).sum();
         assert_eq!(found, 1, "{marker:?}");
     }
 }
@@ -127,6 +125,27 @@ fn follows_the_path(map: &Map, from: Marker, to: Marker) -> bool {
 }
 
 #[test]
+fn trails_in_generated_areas() {
+    let pieces = laminas_core::areas::Pieces::parse(include_str!("../../../data/pieces.txt")).unwrap();
+    for place in Place::AREAS {
+        for seed in 1..=300 {
+            let mut map = pieces.draw(place, seed);
+            map.open_all();
+            for marker in place.must() {
+                if !matches!(marker, Marker::Spawn(_) | Marker::Champion(_) | Marker::Sign(_)) {
+                    assert!(follows_the_path(&map, way_in(place), marker), "{place:?} {seed} {marker:?}");
+                }
+            }
+            if place == Place::Road {
+                let from = map.first(way_in(place)).unwrap() + vec2(0.0, TILE);
+                let to = map.first(Marker::Exit(Place::Forge)).unwrap();
+                assert!(steps(&map, from, to) as f32 * TILE > (from - to).length() * 1.35, "{seed}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_path_on_the_ground_leads_to_every_important_place() {
     for (place, map) in open_air() {
         for (marker, _) in map.markers() {
@@ -166,7 +185,7 @@ fn steps(map: &Map, from: Vec2, to: Vec2) -> usize {
 fn no_road_to_a_castle_is_a_straight_line() {
     for castle in [Place::Forge, Place::Palace, Place::Nest] {
         let map = map_of(castle.outside());
-        let from = map.first(Marker::Exit(Place::Village)).unwrap() + vec2(0.0, TILE);
+        let from = map.first(way_in(castle.outside())).unwrap() + vec2(0.0, TILE);
         let to = map.first(Marker::Exit(castle)).unwrap();
         let walked = steps(&map, from, to) as f32 * TILE;
         let straight = (from - to).length();
@@ -226,12 +245,12 @@ fn the_arena_ends_at_its_gate() {
 #[test]
 fn the_hunting_grounds_are_large_and_full_around_their_campfires() {
     for (fire, kinds, place) in [
-        (4, [EnemyKind::Slime, EnemyKind::Wolf], Place::Forest),
-        (5, [EnemyKind::Leech, EnemyKind::Acolyte], Place::Crimson),
+        (4, &[EnemyKind::Wolf][..], Place::Howling),
+        (5, &[EnemyKind::Leech, EnemyKind::Acolyte][..], Place::Crimson),
     ] {
         let map = map_of(place);
         let fire = map.find(Marker::Campfire(fire))[0];
-        for kind in kinds {
+        for &kind in kinds {
             let near = map.find(Marker::Spawn(kind)).into_iter();
             let near = near.filter(|p| (*p - fire).length() < 45.0 * TILE);
             assert!(near.count() >= 8, "{kind:?}");

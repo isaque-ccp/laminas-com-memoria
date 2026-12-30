@@ -114,8 +114,10 @@ impl World {
                     Marker::Chest(n) => self.flags.chests[usize::from(n)] = true,
                     _ => self.flags.stone = true,
                 }
-                let level = Trial::waves(trial.prize).iter().flat_map(|wave| wave.iter())
-                    .map(|&kind| self.data.enemy(kind).level).max().unwrap_or(1);
+                let level = self.place.area_level().unwrap_or_else(|| {
+                    Trial::waves(trial.prize).iter().flat_map(|wave| wave.iter())
+                        .map(|&kind| self.data.enemy(kind).level).max().unwrap_or(1)
+                });
                 self.find_sword(trial.sword, level, events);
                 return;
             }

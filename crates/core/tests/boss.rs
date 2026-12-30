@@ -14,7 +14,10 @@ use laminas_core::world::{Event, World};
 
 /// Dentro da arena, abaixo de Bragar.
 fn facing_bragar(class: ClassId, seed: u64) -> World {
-    let mut w = inside(Place::Forge, class, seed);
+    // O sorteio de efeitos de cada golpe usa o número do alvo. Entramos direto
+    // para que os inimigos sorteados no caminho não mudem o duelo.
+    let mut w = game(class, seed);
+    w.travel(Place::Forge, &mut vec![]);
     w.player.pos = w.map.find(Marker::Arena)[0] + vec2(0.0, 80.0);
     w
 }

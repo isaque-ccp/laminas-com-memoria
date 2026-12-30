@@ -11,10 +11,10 @@ lugar 30 34
 1 usa
 menu confirma
 menu confirma
-vai floresta
-lugar 57 64
+vai floresta 1
+perto bando
 6
-lugar 60 45
+perto fogueira
 6
 menu mapa
 foto 02-caminho

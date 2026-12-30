@@ -49,6 +49,10 @@
         (kind: Viper, likes: Scale, charm: 0.12, wear: 0.18, rare: 0.22, legendary: 0.04, orb: 0.25, blade: (0.13, 0.18, 0.02)),
         (kind: Toad, likes: Heart, charm: 0.13, wear: 0.18, rare: 0.22, legendary: 0.04, orb: 0.28, blade: (0.14, 0.18, 0.02)),
         (kind: Murasaki, likes: Scale, charm: 1.00, wear: 1.00, rare: 0.00, legendary: 1.00, orb: 0.00, blade: (1.00, 0.7, 0.3)),
+        (kind: Boar, likes: Heart, charm: 0.07, wear: 0.13, rare: 0.12, legendary: 0.01, orb: 0.18, blade: (0.11, 0.14, 0.01)),
+        (kind: BoneArcher, likes: Fang, charm: 0.10, wear: 0.14, rare: 0.16, legendary: 0.02, orb: 0.25, blade: (0.12, 0.18, 0.02)),
+        (kind: Lantern, likes: Ember, charm: 0.12, wear: 0.15, rare: 0.20, legendary: 0.02, orb: 0.28, blade: (0.13, 0.16, 0.02)),
+        (kind: Stag, likes: Heart, charm: 1.00, wear: 0.50, rare: 0.90, legendary: 0.10, orb: 1.00, blade: (1.00, 0.5, 0.07)),
     ],
     affixes: [
         (kind: Edge, name: "Dano", text: "Todo golpe, skill e efeito fere mais",

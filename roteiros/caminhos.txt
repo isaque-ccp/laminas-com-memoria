@@ -11,35 +11,41 @@ tudo
 portal
 5
 menu confirma
-5
+60
 menu confirma
-40
+60
+menu confirma
+60
+menu confirma
+60
 lugar 41 25
 12
 1 usa
 10
 foto 01-placa-da-vila
 menu confirma
-vai floresta
-lugar 80 28
+vai estrada 1
+perto fogueira
 12
 foto 02-estrada
 medir 3
-lugar 40 43
+vai floresta 1
+perto fogueira
 12
 foto 03-trilha
-lugar 128 63
+vai bosque 1
+perto santuario
 12
 foto 04-santuario
 1 usa
 20
 foto 05-prece
 vai vila
-vai ruinas
-lugar 116 31
+vai ruinas 1
+perto porta estrada
 12
 foto 06-saida-das-ruinas
-lugar 100 34
+perto fogueira
 12
 foto 07-beira-do-rio
 vai vila

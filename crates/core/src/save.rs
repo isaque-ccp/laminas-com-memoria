@@ -20,11 +20,11 @@ use crate::loadout::Loadout;
 use crate::workshop::{Item, Workshop};
 use crate::world::{Flags, World};
 
-pub const SAVE_VERSION: u32 = 9;
+pub const SAVE_VERSION: u32 = 10;
 
 /// Se este jogo abre um save desta versão. Os da 8 ganham o nível das peças ao abrir.
 pub fn readable(version: u32) -> bool {
-    matches!(version, 8 | SAVE_VERSION)
+    matches!(version, 8..=SAVE_VERSION)
 }
 
 /// Longe de qualquer número que uma partida alcance, para o próximo nunca estourar.
@@ -111,6 +111,8 @@ struct SaveFile {
     orbs: Pouch,
     dice: Option<std::num::NonZeroU64>,
     orb_luck: Option<std::num::NonZeroU64>,
+    #[serde(default)]
+    charts: Option<std::num::NonZeroU64>,
     gear: Vec<Gear>,
     in_use: Vec<(SwordId, GearId)>,
     next_gear: GearId,
@@ -169,7 +171,8 @@ pub fn to_text(world: &World) -> String {
         orbs: world.orbs_on_exit(),
         dice: Some(p.dice.state()),
         orb_luck: Some(world.orb_luck.state()),
-        beyond: Place::ALL[1..]
+        charts: Some(world.charts.state()),
+        beyond: Place::FIXED[1..]
             .iter()
             .filter_map(|&place| rows(place).map(|rows| (place, rows)))
             .collect(),
@@ -236,6 +239,19 @@ fn open(
             gear.ancient = matches!(gear.sword(), Some(SwordId::LuaPartida | SwordId::EspinhoDaRainha));
         }
     }
+    if version < 10 {
+        let flags = &file.flags;
+        let visited = file.beyond.iter().any(|(place, rows)| {
+            *place == Place::Outskirts && rows.iter().any(|row| {
+                row.chars().any(|c| c.to_digit(16).is_some_and(|v| v > 0))
+            })
+        });
+        let past = |n: &u8| matches!(n, 2 | 8 | 10);
+        file.flags.midway = past(&file.last_campfire)
+            || file.fires.as_ref().is_some_and(|lit| lit.iter().any(past))
+            || visited || flags.stone || flags.duelist || flags.shrines[1]
+            || flags.vassals[0] || flags.vassals[1] || flags.bragar || flags.akane || flags.murasaki;
+    }
     let lands = lands.into();
     check(&file, &lands)
         .and_then(|()| check_growth(&file, &data.tree, strict))
@@ -244,6 +260,9 @@ fn open(
         .map_err(|why| SaveError::Unreadable(why.into()))?;
 
     let mut world = World::new_game(data, lands, file.class, file.steps);
+    if let Some(charts) = file.charts {
+        world.charts = Rng::resume(charts);
+    }
     world.flags = file.flags;
     world.last_campfire = file.last_campfire;
     world.doorstep = file.doorstep;
@@ -292,13 +311,20 @@ fn open(
     world.settle_ascent();
     world.seen.restore(&file.seen);
     for (place, rows) in &file.beyond {
-        if let Some(seen) = world.seen_of_mut(*place) {
+        if place.area_level().is_none() && let Some(seen) = world.seen_of_mut(*place) {
             seen.restore(rows);
         }
     }
     for saved in file.ground {
         let prize = Prize::Gear(saved.prize);
-        world.lay_back(saved.place, vec2(saved.pos.0, saved.pos.1), prize);
+        // As Ruínas antigas eram mais altas. Mesmo salvando antes de entrar de novo,
+        // a peça já não pode carregar uma posição que só cabia no mapa antigo.
+        let pos = if version < 10 && saved.place.area_level().is_some() {
+            vec2(0., 0.)
+        } else {
+            vec2(saved.pos.0, saved.pos.1)
+        };
+        world.lay_back(saved.place, pos, prize);
     }
     world.recall_fires(file.fires);
     // Só depois de lembrar os mapas, porque a fogueira pode ficar em outro lugar.
@@ -465,10 +491,23 @@ fn check_piece(gear: &Gear, loot: &LootDef) -> Result<(), &'static str> {
 /// Recusa peças no chão fora do mapa.
 fn check_ground(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
     for drop in &file.ground {
-        let inside = lands.map(drop.place).is_some_and(|map| {
+        // Confere as coordenadas mesmo nos mapas que ainda não foram sorteados.
+        let size = match lands.map(drop.place) {
+            Some(map) => Some((map.w, map.h)),
+            None if drop.place.fires().is_some_and(|[n, _]| lands.of_fire(n) == Some(drop.place)) => {
+                match (file.version, drop.place) {
+                    (8 | 9, Place::Outskirts) => Some((170, 80)),
+                    (8 | 9, Place::Edge) => Some((208, 78)),
+                    (SAVE_VERSION, _) => Some((crate::areas::W, crate::areas::H)),
+                    _ => None,
+                }
+            }
+            None => None,
+        };
+        let inside = size.is_some_and(|(w, h)| {
             let (x, y) = drop.pos;
             let fits = |v: f32, blocks: usize| v >= 0.0 && v < blocks as f32 * TILE;
-            fits(x, map.w) && fits(y, map.h)
+            fits(x, w) && fits(y, h)
         });
         if !inside {
             return Err("peça no chão fora do mapa");
@@ -537,7 +576,7 @@ fn check(file: &SaveFile, lands: &Lands) -> Result<(), &'static str> {
         "frasco impossível",
     )?;
     rule(
-        lands.of_fire(file.last_campfire).is_some(),
+        (file.version >= 10 || file.last_campfire < 12) && lands.of_fire(file.last_campfire).is_some(),
         "fogueira que não existe",
     )
 }

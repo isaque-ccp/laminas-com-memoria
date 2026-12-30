@@ -48,8 +48,8 @@ menu filtro
 foto mochila-02-aneis-e-amuletos
 menu volta
 # As peças no chão.
-vai floresta
-lugar 164 59
+vai floresta 1
+perto fogueira
 240
 cai
 100

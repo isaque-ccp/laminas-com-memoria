@@ -425,6 +425,49 @@ fn every_closed_gate_says_who_holds_it() {
         );
         assert!(!text.contains("NIVEL") && !text.contains("CHEFE"), "{text}");
     }
+    s.react(Event::PortalSealed(Place::Outskirts), &texts);
+    let Some(Moment::Say(text)) = s.moment.take() else {
+        panic!("sem texto das Ruínas de Fora")
+    };
+    assert_eq!(
+        text,
+        "Falta vencer Galhada, o Cervo Antigo, no Coração da Floresta."
+    );
+    let font = crate::font::for_tests();
+    assert!(font.wrap(&text, 276).len() <= 3, "{text}");
+}
+
+#[test]
+fn entering_areas_and_opening_ways_show_names_and_levels() {
+    let (mut s, texts) = session();
+    let font = crate::font::for_tests();
+    for (place, expected) in [
+        (Place::Edge, "Beira da Mata – nível 1"),
+        (Place::Thicket, "Mata Fechada – nível 2"),
+        (Place::Howling, "Campina dos Uivos – nível 3"),
+        (Place::Grove, "Bosque do Santuário – nível 4"),
+        (Place::Heart, "Coração da Floresta – nível 5"),
+        (Place::Outskirts, "Ruínas de Fora – nível 6"),
+        (Place::Graveyard, "Cemitério – nível 7"),
+        (Place::Road, "Estrada da Forja – nível 8"),
+        (Place::Foundry, "Fundição Velha – nível 9"),
+        (Place::Village, "Vila do ferreiro"),
+        (Place::Forge, "Fortaleza da Forja"),
+    ] {
+        s.toasts.clear();
+        s.react(Event::Entered(place), &texts);
+        assert_eq!(s.toasts[0].0, expected);
+        assert!(font.width(expected) <= 290, "{expected}");
+    }
+    s.toasts.clear();
+    s.react(Event::Rode(13), &texts);
+    assert_eq!(s.toasts[0].0, "Mata Fechada – nível 2");
+
+    s.toasts.clear();
+    s.save_due = false;
+    s.react(Event::WayOpened(Place::Outskirts), &texts);
+    assert_eq!(s.toasts[0].0, "Caminho aberto para Ruínas de Fora");
+    assert!(s.save_due);
 }
 
 #[test]

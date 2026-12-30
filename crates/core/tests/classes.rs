@@ -193,15 +193,15 @@ fn travelers_of_all_themes_fall_in_every_world() {
         }
     }
     for (place, kind) in [
-        (Place::Forest, EnemyKind::Wolf),
-        (Place::Ruins, EnemyKind::Skeleton),
+        (Place::Howling, EnemyKind::Wolf),
+        (Place::Outskirts, EnemyKind::Skeleton),
         (Place::Crimson, EnemyKind::Acolyte),
         (Place::Swamp, EnemyKind::Toad),
     ] {
         let mut w = standing_in(place, ClassId::Archer, 3);
         let found = blades(&mut w, kind, 12_000);
         for gear in &found {
-            assert_eq!(gear.level, w.data.enemy(kind).level);
+            assert_eq!(gear.level, place.area_level().unwrap_or(w.data.enemy(kind).level));
             assert!(gear.origin.is_none() || gear.sword().unwrap().traveler());
         }
         for realm in Realm::ALL.map(Some).into_iter().chain([None]) {
@@ -278,8 +278,8 @@ fn the_finisher_of_a_realm_piece_leaves_the_mark_of_the_realm() {
 fn they_fall_everywhere_even_if_never_owned() {
     let all: HashSet<SwordId> = NEW.into_iter().collect();
     for (place, kind) in [
-        (Place::Forest, EnemyKind::Slime),
-        (Place::Ruins, EnemyKind::Skeleton),
+        (Place::Edge, EnemyKind::Slime),
+        (Place::Outskirts, EnemyKind::Skeleton),
         (Place::Crimson, EnemyKind::Leech),
         (Place::Swamp, EnemyKind::Viper),
     ] {
@@ -294,8 +294,8 @@ fn they_fall_everywhere_even_if_never_owned() {
 fn they_come_from_dens_and_the_extras_of_boss_chests() {
     let all: HashSet<SwordId> = NEW.into_iter().collect();
     for (place, kind) in [
-        (Place::Forest, EnemyKind::Wolf),
-        (Place::Ruins, EnemyKind::Skeleton),
+        (Place::Howling, EnemyKind::Wolf),
+        (Place::Foundry, EnemyKind::Guard),
     ] {
         let mut w = standing_in(place, ClassId::Ronin, 7);
         let at = w.map.find(Marker::Den(0))[0];
@@ -312,7 +312,7 @@ fn they_come_from_dens_and_the_extras_of_boss_chests() {
             found.extend(swept(&mut w));
         }
         assert!(all.is_subset(&names(&found)), "{place:?}: {:?}", names(&found));
-        assert!(found.iter().all(|g| g.level == w.data.champion(kind).level));
+        assert!(found.iter().all(|g| Some(g.level) == place.area_level()));
         for realm in Realm::ALL {
             assert!(found.iter().any(|g| g.origin == Some(realm)));
         }
@@ -344,7 +344,7 @@ fn they_come_from_dens_and_the_extras_of_boss_chests() {
 #[test]
 fn half_of_the_weapons_fit_the_class() {
     for class in [ClassId::Archer, ClassId::Monk, ClassId::Ronin] {
-        let mut w = standing_in(Place::Ruins, class, 11);
+        let mut w = standing_in(Place::Outskirts, class, 11);
         let found = blades(&mut w, EnemyKind::Skeleton, 12_000);
         let kinds = class.kinds();
         let fits = found.iter().filter(|g| {
@@ -367,7 +367,7 @@ fn half_of_the_weapons_fit_the_class() {
 #[test]
 fn missing_starters_fall_anywhere_after_both_chests() {
     for class in [ClassId::Monk, ClassId::Assassin, ClassId::Mage, ClassId::Ronin] {
-        let mut w = standing_in(Place::Forest, class, 13);
+        let mut w = standing_in(Place::Edge, class, 13);
         let old = |found: Vec<Gear>| -> HashSet<SwordId> {
             names(&found).into_iter().filter(|id| SwordId::STARTERS.contains(id)).collect()
         };
@@ -385,8 +385,8 @@ fn missing_starters_fall_anywhere_after_both_chests() {
 #[test]
 fn quest_weapons_never_fall() {
     for (place, kind) in [
-        (Place::Forest, EnemyKind::Wolf),
-        (Place::Ruins, EnemyKind::Skeleton),
+        (Place::Howling, EnemyKind::Wolf),
+        (Place::Outskirts, EnemyKind::Skeleton),
         (Place::Crimson, EnemyKind::Leech),
         (Place::Swamp, EnemyKind::Toad),
     ] {
