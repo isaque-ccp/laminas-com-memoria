@@ -623,11 +623,11 @@ impl GameData {
         })?;
         let tree = crate::tree::parse(include_str!("../../../data/tree.ron"), &loot)?;
         let ascents = crate::ascent::parse(include_str!("../../../data/ascents.ron"))?;
-        let fights: Vec<(EnemyKind, u32, f32, f32)> =
+        let fights: Vec<(EnemyKind, u32, f32, f32, u32)> =
             ron::from_str(include_str!("../../../data/rematches.ron"))
                 .map_err(|e| format!("rematches.ron: {e}"))?;
-        let rematches = fights.into_iter().map(|(kind, level, hp, damage)| EnemyDef {
-            level, hp, damage, ..enemies[kind as usize].clone()
+        let rematches = fights.into_iter().map(|(kind, level, hp, damage, xp)| EnemyDef {
+            level, hp, damage, xp, ..enemies[kind as usize].clone()
         }).collect();
         Ok(GameData {
             rematches,

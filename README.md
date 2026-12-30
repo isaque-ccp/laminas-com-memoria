@@ -271,7 +271,7 @@ Esse limite também vale para orbes e para a Forja. Uma peça celestial garante 
 
 - Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Do ferreiro e das missões, só caem cópias de armas que você já conquistou.
 - Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
-- Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel pelo menos raro e até um equipamento extra. As peças podem ser de qualquer tema e ficam no nível do chefe. A arma garantida tem 25% de chance de ser a exclusiva daquele chefe. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono para a revanche: o chefe volta no nível do chefe mais alto que você já venceu, com vida, dano e prêmio desse nível.
+- Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel pelo menos raro e até um equipamento extra. As peças podem ser de qualquer tema e ficam no nível do chefe. A arma garantida tem 25% de chance de ser a exclusiva daquele chefe. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono para a revanche: o chefe volta no nível do chefe mais alto que você já venceu, com vida, dano e prêmio desse nível. A experiência também sobe, até perto da que dá o chefe daquele nível.
 - O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças de qualquer tema, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
 - O domínio e a skill são da arma, e não da cópia: reciclar uma cópia não os apaga.
 
@@ -477,7 +477,7 @@ O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, v
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `rematches.ron` (vida e dano dos chefes nas revanches), `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `rematches.ron` (vida, dano e experiência dos chefes nas revanches), `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.

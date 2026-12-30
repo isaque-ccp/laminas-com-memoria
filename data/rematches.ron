@@ -1,6 +1,7 @@
-// Chefe, nível da revanche, vida e dano.
+// Chefe, nível da revanche, vida, dano e experiência. A experiência fica perto de 9/10 da que dá o
+// chefe daquele nível: repetir um chefe antigo rende bem, mas não mais que enfrentar o mais alto.
 [
-    (Bragar, 20, 4100, 68),
-    (Bragar, 30, 7000, 88),
-    (Akane, 30, 5200, 88),
+    (Bragar, 20, 4100, 68, 4000),
+    (Bragar, 30, 7000, 88, 7200),
+    (Akane, 30, 5200, 88, 7200),
 ]

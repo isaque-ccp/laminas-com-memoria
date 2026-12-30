@@ -7,10 +7,10 @@ use laminas_core::lands::{Place, Realm};
 use laminas_core::loot::{Prize, Rarity};
 use laminas_core::map::Marker;
 use laminas_core::math::{Rng, vec2};
-use laminas_core::progress::MAX_LEVEL;
+use laminas_core::progress::{MAX_LEVEL, xp_for_next};
 use laminas_core::save::{from_text, to_text, version_of};
 use laminas_core::workshop::Item;
-use laminas_core::world::Event;
+use laminas_core::world::{Event, World};
 
 #[test]
 fn the_real_v8_bag_and_ground_keep_their_stats_and_strength() {
@@ -132,10 +132,10 @@ fn both_caps_apply_at_birth_and_on_every_upgrade() {
 #[test]
 fn rematches_use_the_new_health_damage_phases_and_prizes() {
     use EnemyKind::*;
-    for (kind, place, marker, level, hp, damage) in [
-        (Bragar, Place::Forge, Marker::Arena, 20, 4100., 68.),
-        (Bragar, Place::Forge, Marker::Arena, 30, 7000., 88.),
-        (Akane, Place::Palace, Marker::Clearing, 30, 5200., 88.),
+    for (kind, place, marker, level, hp, damage, xp) in [
+        (Bragar, Place::Forge, Marker::Arena, 20, 4100., 68., 4000),
+        (Bragar, Place::Forge, Marker::Arena, 30, 7000., 88., 7200),
+        (Akane, Place::Palace, Marker::Clearing, 30, 5200., 88., 7200),
     ] {
         let mut w = inside(place, ClassId::Ronin, 8);
         w.flags.bragar = true;
@@ -152,7 +152,10 @@ fn rematches_use_the_new_health_damage_phases_and_prizes() {
         w.step(&NONE);
         let i = w.enemies.iter().position(|e| e.kind == kind).unwrap();
         let def = w.data.foe(&w.enemies[i]);
-        assert_eq!((def.level, def.hp, def.damage, w.enemies[i].hp), (level, hp, damage, hp));
+        assert_eq!((def.level, def.hp, def.damage, def.xp, w.enemies[i].hp), (level, hp, damage, xp, hp));
+        // Rende mais que a primeira luta e menos que o chefe daquele nível.
+        let master = if level == 20 { Akane } else { Murasaki };
+        assert!((w.data.enemy(kind).xp..w.data.enemy(master).xp).contains(&xp));
         let threshold = if kind == Akane { w.data.akane.phase_two_at } else { w.data.boss.phase_two_at };
         w.enemies[i].hp = hp * threshold + 1.;
         w.step(&NONE);
@@ -161,7 +164,11 @@ fn rematches_use_the_new_health_damage_phases_and_prizes() {
         w.step(&NONE);
         assert_eq!(w.boss.as_ref().unwrap().phase, 2);
         w.enemies[i].hp = 0.;
-        let chest = w.step(&NONE).into_iter().find_map(|e| match e {
+        let earned = |w: &World| w.player.xp + (1..w.player.level).filter_map(xp_for_next).sum::<u32>();
+        let before = earned(&w);
+        let events = w.step(&NONE);
+        assert_eq!(earned(&w) - before, xp);
+        let chest = events.into_iter().find_map(|e| match e {
             Event::Treasure(t) => Some(t),
             _ => None,
         }).unwrap();

@@ -12,7 +12,7 @@ Vale no jogo inteiro, com os mundos de hoje.
 - **Nível do item** é o de quem deixou a peça; no baú de covil, o do campeão. Aparece na peça, dá a força da arma e limita o tier.
 - **Força da arma:** o nível 10 vale a Forja de hoje; o 20, o Sangue; o 30, o Veneno. Sobe aos poucos entre eles. As do ferreiro e das missões seguem mais fracas que as de tema do mesmo nível.
 - **Tier máximo:** I até o nível 4, II até o 9, III até o 17, IV até o 25 e V do 26 em diante. Vale o menor entre este limite e o da raridade, também nos orbes e na Forja. A celestial garante um status no limite do nível dela.
-- **Exclusivas** continuam só com o chefe delas. A revanche sobe para o nível do chefe mais alto já vencido, com vida, dano e prêmio desse nível.
+- **Exclusivas** continuam só com o chefe delas. A revanche sobe para o nível do chefe mais alto já vencido, com vida, dano e prêmio desse nível, e experiência perto da que dá o chefe daquele nível.
 - **Saves:** peças da Forja viram nível 10, do Sangue 20, do Veneno 30 e as outras 1. Mantêm a força e os status de hoje, mesmo acima do limite.
 
 **Pronto quando:** os quatro temas caem em todos os mundos; no mesmo nível, fogo, sangue e veneno batem parecido; as sete classes ainda vencem os três chefes; um save da versão atual abre sem perder nada.
