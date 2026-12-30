@@ -163,17 +163,7 @@ impl List {
         found.sort_unstable();
         let len=found.len();
         let mut pieces:Vec<_>=found.into_iter().map(|(..,id)|id).collect();
-        if filter==1 {
-            let mut by_id:Vec<(Piece,f32)>=p.gear().iter()
-                .filter(|g|g.sword().is_some())
-                .map(|g|(g.id,g.strength()))
-                .collect();
-            by_id.sort_unstable_by_key(|x|x.0);
-            let strength=|id:Piece|by_id.binary_search_by_key(&id,|x|x.0).map_or(0.0,|at|by_id[at].1);
-            pieces.sort_by(|&a,&b|strength(b).total_cmp(&strength(a)));
-        } else {
-            crate::forge::strongest_first(p,&mut pieces);
-        }
+        crate::forge::strongest_first(p,&mut pieces);
         Self{len,pieces}
     }
 

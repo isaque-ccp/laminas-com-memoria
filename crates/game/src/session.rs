@@ -550,7 +550,8 @@ impl Session {
         let ethereal = gear.is_some_and(|g| g.ethereal);
         let trades = gear.is_some_and(Gear::trades_life);
         let same = |r: &&mut Reveal| {
-            r.item == item && r.rarity == rarity && r.level == level && r.ethereal == ethereal
+            (r.item, r.rarity, r.level, r.origin, r.ethereal)
+                == (item, rarity, level, origin, ethereal)
         };
         if let Some(r)=self.reveals.iter_mut().rev().find(|r| same(r) && !r.collected) {
             r.collected=true;

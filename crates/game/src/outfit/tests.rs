@@ -403,3 +403,31 @@ fn every_label_fits() {
         }
     }
 }
+
+/// A força só compara cópias da mesma arma: entre armas diferentes valem o grau e o nível.
+#[test]
+fn different_weapons_are_listed_by_rarity_and_level() {
+    use laminas_core::lands::Realm;
+    let mut w = world();
+    let mut born = |id, rarity, origin, level| {
+        let gear = w.roll_at(Item::Weapon(id), rarity, origin, level);
+        let id = gear.id;
+        w.collect_gear(gear, &mut Vec::new());
+        id
+    };
+    let plain = born(SwordId::FimDeTarde, Rarity::Common, None, 1);
+    let young = born(SwordId::VentoRaso, Rarity::Celestial, Some(Realm::Venom), 12);
+    let best = born(SwordId::Presa, Rarity::Celestial, Some(Realm::Venom), 30);
+    let want = [best, young, plain];
+    let hand: Vec<_> = entries(&w.player, Spot::Hand(0))
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Piece(id) if want.contains(&id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hand, want);
+    let bag = crate::backpack::Backpack { filter: 1, ..Default::default() }.list(&w.player);
+    let bag: Vec<_> = (0..bag.len).filter_map(|i| bag.get(i)).filter(|id| want.contains(id)).collect();
+    assert_eq!(bag, want);
+}

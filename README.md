@@ -161,7 +161,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 | Cerco | Ela corre em volta de você | Saia antes de fechar, ou bata no trecho que brilha |
 | Mergulho | O chão racha onde ela vai sair | Saia do círculo |
 
-  Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
+  Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma de qualquer tema ou a Presa, a exclusiva dela, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira; descansar traz os inimigos comuns de volta, e os bandos voltam sozinhos depois de um minuto e meio.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
 - No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. **Tab** percorre as cinco abas: **Inventário → Equipamento → Skills → Árvore → Status**.
@@ -477,7 +477,7 @@ O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, v
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `rematches.ron` (vida e dano dos chefes nas revanches), `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.

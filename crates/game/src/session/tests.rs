@@ -196,6 +196,27 @@ fn toasts_and_cards_say_where_a_traveler_weapon_was_born() {
     assert_eq!(toast, "Você encontrou Fim de Tarde da Forja");
 }
 
+/// Duas cópias da mesma arma no chão: pegar a de um tema não marca o cartão da outra.
+#[test]
+fn picking_one_theme_leaves_the_card_of_the_other_alone() {
+    use laminas_core::lands::Realm;
+    let (mut s, texts) = session();
+    let item = Item::Weapon(SwordId::FimDeTarde);
+    let mut gear = s.world.roll_at(item, Rarity::Rare, Some(Realm::Venom), 14);
+    gear.ethereal = false;
+    s.world.let_fall(Prize::Gear(gear), s.world.player.pos + vec2(0.0, 60.0));
+    s.tick(&mut Latch::default(), &texts);
+    let mut gear = s.world.roll_at(item, Rarity::Rare, Some(Realm::Forge), 14);
+    gear.ethereal = false;
+    let mut events = Vec::new();
+    s.world.collect_gear(gear, &mut events);
+    for event in events {
+        s.react(event, &texts);
+    }
+    let cards: Vec<_> = s.reveals.iter().map(|r| (r.origin, r.collected)).collect();
+    assert_eq!(cards, [(Some(Realm::Venom), false), (Some(Realm::Forge), true)]);
+}
+
 #[test]
 fn an_ethereal_piece_picked_into_an_empty_slot_says_it_waits_in_the_bag() {
     use laminas_core::gear::{Family, Slot};

@@ -527,12 +527,10 @@ impl World {
         let (_, pieces) = self.refusable(treasure, refused);
         let result = self.player.recycle_pieces(&pieces).unwrap_or_default();
         let mut rewards = treasure.rewards.clone();
+        // O ritmo compara armas diferentes; nas peças de vestir ele é zero e decide o grau.
         let rank = |r: &Reward| self.player.gear_by(r.piece)
-            .map_or((0.0, 0), |g| (g.strength(), g.level));
-        rewards.sort_by(|a, b| {
-            let (a, b) = (rank(a), rank(b));
-            b.0.total_cmp(&a.0).then(b.1.cmp(&a.1))
-        });
+            .map(|g| (g.pace(&self.data, 0.0), g.rarity, g.level));
+        rewards.sort_by(|a, b| rank(b).partial_cmp(&rank(a)).unwrap_or(std::cmp::Ordering::Equal));
         for reward in rewards {
             let id = reward.piece;
             if self.closed_rewards.contains(&id) {

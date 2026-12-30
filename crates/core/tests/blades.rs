@@ -73,7 +73,8 @@ fn only_earned_smith_and_quest_weapons_fall() {
     w.player.pos = w.map.first(Marker::Smith).unwrap();
     let found = harvest(&mut w, EnemyKind::Wolf, 2000);
     assert!(!found.is_empty());
-    let mine = |b: &Blade| b.id == SwordId::VentoRaso || b.id.traveler() || b.id.realm().is_some();
+    let mine = |b: &Blade| b.id == SwordId::VentoRaso || b.id.traveler()
+        || (b.id.realm().is_some() && !b.id.exclusive());
     assert!(found.iter().all(mine));
     assert!(found.iter().any(|b| b.id == SwordId::VentoRaso));
 }
