@@ -118,11 +118,12 @@ fn load_lands(root: &Path) -> Result<Lands, String> {
         Map::parse(&text).map_err(|e| format!("{file}: {e}"))
     };
     let mut maps = Vec::new();
-    for place in Place::ALL {
-        maps.push(read(place.file())?);
+    for place in Place::FIXED {
+        maps.push((place, read(place.file())?));
     }
-    let maps: [Map; 8] = maps.try_into().map_err(|_| "faltam mapas")?;
-    let lands = Lands::from(maps);
+    let path = root.join("data/pieces.txt");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let lands = Lands::new(maps, laminas_core::areas::Pieces::parse(&text)?);
     let problems = lands.problems();
     if problems.is_empty() {
         Ok(lands)

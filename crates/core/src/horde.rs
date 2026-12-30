@@ -1,4 +1,4 @@
-//! As hordas: em cada mundo, quatro bandos de inimigos fracos, fora da trilha, que voltam sozinhos.
+//! As hordas: bandos de inimigos fracos, fora da trilha, que voltam sozinhos.
 
 use crate::data::EnemyKind::{self, *};
 use crate::blades::{themed_blade, rarity_of};
@@ -20,14 +20,14 @@ pub(crate) const SMALL_LOOT: f32 = 0.30;
 /// Quem anda no bando `n` deste mundo. O líder, quando há um, é do primeiro tipo.
 pub fn band(place: Place, n: u8) -> &'static [(EnemyKind, usize)] {
     match (place, n) {
-        (Place::Forest, 0) => &[(Slime, 12)],
-        (Place::Forest, 1) => &[(Slime, 8), (Wolf, 4)],
-        (Place::Forest, 2) => &[(Wolf, 9)],
-        (Place::Forest, 3) => &[(Skeleton, 4), (Wolf, 6)],
-        (Place::Ruins, 0) => &[(Skeleton, 7), (Wolf, 3)],
-        (Place::Ruins, 1) => &[(Skeleton, 8), (Wolf, 5)],
-        (Place::Ruins, 2) => &[(Guard, 5), (Wolf, 4)],
-        (Place::Ruins, 3) => &[(Guard, 5), (Skeleton, 4), (Wolf, 4)],
+        (Place::Edge, 0..=2) => &[(Slime, 12)],
+        (Place::Thicket, 0..=2) => &[(Slime, 8), (Wolf, 4)],
+        (Place::Howling, 0..=2) => &[(Wolf, 10)],
+        (Place::Grove, 0..=2) => &[(Wolf, 6), (Slime, 6)],
+        (Place::Heart, 0..=2) => &[(Skeleton, 4), (Wolf, 6)],
+        (Place::Outskirts | Place::Graveyard, 0..=2) => &[(Skeleton, 10)],
+        (Place::Road, 0..=2) => &[(Guard, 5), (Skeleton, 5)],
+        (Place::Foundry, 0..=3) => &[(Guard, 14)],
         (Place::Crimson, 0) => &[(Leech, 10)],
         (Place::Crimson, 1) => &[(Leech, 14)],
         (Place::Crimson, 2) => &[(Leech, 9), (Acolyte, 3)],
@@ -68,7 +68,8 @@ impl World {
         }
         let mut taken = Vec::new();
         for (kind, leader) in members {
-            let def = if leader { self.data.leader(kind) } else { self.data.small(kind) };
+            let ranks = self.data.ranks(kind, self.place.area_level());
+            let def = if leader { &ranks.leader } else { &ranks.small };
             let (hp, posture) = (def.hp, def.posture);
             let fits = |&p: &Vec2| {
                 self.fits_on(&ground, p, def.size, true)

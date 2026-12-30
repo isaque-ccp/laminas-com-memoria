@@ -1131,7 +1131,7 @@ mod tests {
         use laminas_core::map::Marker;
         let font = crate::font::for_tests();
         let lands = crate::load_lands(&crate::root()).unwrap();
-        let mut fires = Vec::new();
+        let mut fires: Vec<_> = Place::AREAS.into_iter().flat_map(|p| p.fires().unwrap()).collect();
         for map in Place::ALL.into_iter().filter_map(|place| lands.map(place)) {
             fires.extend(map.markers().iter().filter_map(|(m, _)| match m {
                 Marker::Campfire(n) => Some(*n),

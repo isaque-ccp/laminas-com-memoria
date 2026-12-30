@@ -102,7 +102,12 @@ fn way(world: &World) -> Option<Marker> {
         (here, goal) if here == goal => return None,
         (here, _) if here.castle() => here.outside(),
         (here, goal) if here == goal.outside() => goal,
-        (Place::Village, goal) => goal.outside(),
+        (Place::Village, Place::Forge) if !world.flags.midway => Place::Edge,
+        (Place::Village, goal) => goal.world(),
+        (Place::Thicket, Place::Forge) => Place::Grove,
+        (Place::Outskirts, Place::Forge) => Place::Road,
+        (here, Place::Forge) if here.area_level().is_some() && !here.optional() => here.doors()[1],
+        (here, _) if here.area_level().is_some() => here.doors()[0],
         _ => Place::Village,
     };
     Some(Marker::Exit(way))
@@ -445,12 +450,16 @@ mod tests {
     #[test]
     fn places_only_show_up_after_being_seen() {
         let mut world = world();
-        world.travel(Place::Ruins, &mut Vec::new());
+        world.travel(Place::Road, &mut Vec::new());
         for hidden in [Pin::Stone, Pin::Duel, Pin::Den, Pin::Castle, Pin::Shrine] {
             assert_eq!(has(&world, hidden), hidden == Pin::Castle, "{hidden:?}");
         }
+        world.travel(Place::Graveyard, &mut Vec::new());
+        assert!(!has(&world, Pin::Den));
         world.seen.look(world.map.first(Marker::Den(0)).unwrap());
         assert!(has(&world, Pin::Den));
+        world.travel(Place::Outskirts, &mut Vec::new());
+        assert!(!has(&world, Pin::Stone));
         world.seen.look(world.map.first(Marker::Stone).unwrap());
         assert!(has(&world, Pin::Stone));
         world.flags.stone = true;
@@ -469,22 +478,30 @@ mod tests {
         let mut world = world();
         world.flags.told[0] = true;
         assert!(!has(&world, Pin::Chest), "os baús ficam na Floresta");
-        world.travel(Place::Forest, &mut Vec::new());
+        world.travel(Place::Thicket, &mut Vec::new());
         assert!(has(&world, Pin::Chest));
-        world.travel(Place::Ruins, &mut Vec::new());
+        world.travel(Place::Outskirts, &mut Vec::new());
         assert!(!has(&world, Pin::Stone) && !has(&world, Pin::Duel));
         world.flags.told[1] = true;
-        assert!(has(&world, Pin::Stone) && has(&world, Pin::Duel));
+        assert!(has(&world, Pin::Stone));
+        world.travel(Place::Graveyard, &mut Vec::new());
+        assert!(has(&world, Pin::Duel));
     }
 
     #[test]
     fn the_map_leads_to_one_castle_at_a_time() {
         let mut world = world();
         let exit = |to| Some(Marker::Exit(to));
-        assert_eq!(way(&world), exit(Place::Ruins));
+        assert_eq!(way(&world), exit(Place::Edge));
+        world.flags.midway = true;
+        assert_eq!(way(&world), exit(Place::Outskirts));
         for (here, to) in [
-            (Place::Forest, Place::Village),
-            (Place::Ruins, Place::Forge),
+            (Place::Edge, Place::Thicket),
+            (Place::Thicket, Place::Grove),
+            (Place::Grove, Place::Heart),
+            (Place::Heart, Place::Outskirts),
+            (Place::Outskirts, Place::Road),
+            (Place::Road, Place::Forge),
         ] {
             world.travel(here, &mut Vec::new());
             assert_eq!(way(&world), exit(to));
@@ -492,8 +509,10 @@ mod tests {
         world.travel(Place::Forge, &mut Vec::new());
         assert_eq!(way(&world), None);
         world.flags.bragar = true;
-        assert_eq!(way(&world), exit(Place::Ruins));
-        world.travel(Place::Ruins, &mut Vec::new());
+        assert_eq!(way(&world), exit(Place::Road));
+        world.travel(Place::Road, &mut Vec::new());
+        assert_eq!(way(&world), exit(Place::Outskirts));
+        world.travel(Place::Outskirts, &mut Vec::new());
         assert_eq!(way(&world), exit(Place::Village));
         world.travel(Place::Village, &mut Vec::new());
         assert_eq!(way(&world), exit(Place::Crimson));
@@ -515,17 +534,17 @@ mod tests {
         let font = crate::font::for_tests();
         for (land, marker, name) in [
             (Place::Village, Marker::Start, "Vila do ferreiro"),
-            (Place::Forest, Marker::Chest(0), "Floresta"),
-            (Place::Ruins, Marker::Stone, "Ruínas"),
+            (Place::Thicket, Marker::Chest(0), "Floresta"),
+            (Place::Outskirts, Marker::Stone, "Ruínas"),
             (
-                Place::Ruins,
+                Place::Road,
                 Marker::Exit(Place::Forge),
                 "Portões da Fortaleza",
             ),
             (Place::Crimson, Marker::Campfire(3), "Jardim Carmesim"),
-            (Place::Forest, Marker::Campfire(4), "Campina dos Uivos"),
+            (Place::Howling, Marker::Campfire(4), "Campina dos Uivos"),
             (Place::Crimson, Marker::Campfire(5), "Bosque Rubro"),
-            (Place::Ruins, Marker::Spawn(EnemyKind::Duelist), "Cemitério"),
+            (Place::Graveyard, Marker::Spawn(EnemyKind::Duelist), "Cemitério"),
             (Place::Forge, Marker::Campfire(8), "Fortaleza da Forja"),
             (Place::Forge, Marker::Arena, "Trono de Bragar"),
             (Place::Palace, Marker::Campfire(9), "Palácio Carmesim"),

@@ -551,15 +551,49 @@ pub struct MurasakiDef {
     pub rest_s: [f32; 3],
 }
 
+#[derive(Clone, Debug)]
+pub(crate) struct Ranks {
+    pub common: EnemyDef,
+    pub champion: EnemyDef,
+    pub small: EnemyDef,
+    pub leader: EnemyDef,
+}
+
+#[derive(Deserialize)]
+struct Weights {
+    hp: f32,
+    damage: f32,
+    xp: f32,
+}
+
+impl Ranks {
+    fn at_level(&self, level: u32, curve: &[Weights]) -> Self {
+        let adjust = |original: &EnemyDef| {
+            let mut def = original.clone();
+            let base = &curve[(def.level.clamp(1, 10) - 1) as usize];
+            let area = &curve[(level - 1) as usize];
+            def.level = level;
+            def.hp *= area.hp / base.hp;
+            def.damage *= area.damage / base.damage;
+            def.xp = (def.xp as f32 * (area.xp / base.xp)).round().max(1.0) as u32;
+            def
+        };
+        Self {
+            common: adjust(&self.common),
+            champion: adjust(&self.champion),
+            small: adjust(&self.small),
+            leader: adjust(&self.leader),
+        }
+    }
+}
+
 /// Os números do jogo, com exatamente uma entrada para cada espada, classe e inimigo.
 #[derive(Clone, Debug)]
 pub struct GameData {
     swords: Vec<SwordDef>,
     classes: Vec<ClassDef>,
-    enemies: Vec<EnemyDef>,
-    champions: Vec<EnemyDef>,
-    smalls: Vec<EnemyDef>,
-    leaders: Vec<EnemyDef>,
+    enemies: Vec<Ranks>,
+    areas: std::sync::Arc<Vec<Vec<Ranks>>>,
     rematches: Vec<EnemyDef>,
     pub boss: BossDef,
     pub akane: AkaneDef,
@@ -629,11 +663,25 @@ impl GameData {
         let rematches = fights.into_iter().map(|(kind, level, hp, damage, xp)| EnemyDef {
             level, hp, damage, xp, ..enemies[kind as usize].clone()
         }).collect();
+        let enemies: Vec<_> = enemies.into_iter().map(|common| Ranks {
+            champion: common.crowned(),
+            small: common.shrunk(),
+            leader: common.leading(),
+            common,
+        }).collect();
+        let curve: Vec<Weights> = ron::from_str(include_str!("../../../data/areas.ron"))
+            .map_err(|e| format!("areas.ron: {e}"))?;
+        if curve.len() != 10 || curve.iter().any(|w| {
+            [w.hp, w.damage, w.xp].iter().any(|n| !n.is_finite() || *n <= 0.0)
+        }) {
+            return Err("areas.ron: são dez níveis com pesos positivos".into());
+        }
+        let areas = (1..=10).map(|level| {
+            enemies.iter().map(|ranks| ranks.at_level(level, &curve)).collect()
+        }).collect();
         Ok(GameData {
             rematches,
-            champions: enemies.iter().map(EnemyDef::crowned).collect(),
-            smalls: enemies.iter().map(EnemyDef::shrunk).collect(),
-            leaders: enemies.iter().map(EnemyDef::leading).collect(),
+            areas: std::sync::Arc::new(areas),
             enemies,
             swords: read_table("swords.ron", swords, &SwordId::ALL, |s: &SwordDef| s.id)?,
             classes: read_table("classes.ron", classes, &ClassId::ALL, |c: &ClassDef| c.id)?,
@@ -672,20 +720,25 @@ impl GameData {
         &self.classes[id as usize]
     }
 
+    pub(crate) fn ranks(&self, kind: EnemyKind, level: Option<u32>) -> &Ranks {
+        let table = level.map_or(&self.enemies, |n| &self.areas[(n - 1) as usize]);
+        &table[kind as usize]
+    }
+
     pub fn enemy(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.enemies[kind as usize]
+        &self.enemies[kind as usize].common
     }
 
     pub fn champion(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.champions[kind as usize]
+        &self.enemies[kind as usize].champion
     }
 
     pub fn small(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.smalls[kind as usize]
+        &self.enemies[kind as usize].small
     }
 
     pub fn leader(&self, kind: EnemyKind) -> &EnemyDef {
-        &self.leaders[kind as usize]
+        &self.enemies[kind as usize].leader
     }
 
     /// Os números deste inimigo, que são outros se ele for um campeão ou andar em um bando.
@@ -695,11 +748,12 @@ impl GameData {
         {
             return def;
         }
+        let ranks = self.ranks(enemy.kind, enemy.level);
         match (enemy.den, enemy.horde) {
-            (Some(_), _) => self.champion(enemy.kind),
-            (None, Some(member)) if member.leader => self.leader(enemy.kind),
-            (None, Some(_)) => self.small(enemy.kind),
-            (None, None) => self.enemy(enemy.kind),
+            (Some(_), _) => &ranks.champion,
+            (None, Some(member)) if member.leader => &ranks.leader,
+            (None, Some(_)) => &ranks.small,
+            (None, None) => &ranks.common,
         }
     }
 }

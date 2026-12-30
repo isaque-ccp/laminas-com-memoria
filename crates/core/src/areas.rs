@@ -102,8 +102,9 @@ impl Place {
 #[derive(Clone, Debug)]
 pub struct Pieces(BTreeMap<String, Vec<Map>>);
 
-const W: usize = 213;
-const H: usize = 81;
+/// O tamanho de toda área sorteada, em blocos.
+pub(crate) const W: usize = 213;
+pub(crate) const H: usize = 81;
 type Point = (i32, i32);
 
 fn index((x, y): Point) -> usize {
@@ -461,7 +462,7 @@ impl Area<'_> {
             let (px, py) = tile_of(pos);
             let at = center((left + px, row(py)));
             let marker = match marker {
-                Marker::Exit(Place::Forest) => {
+                Marker::Exit(Place::Edge) => {
                     if name == "capitao" { self.tiles[index(tile_of(at))] = Tile::Veil(dest); }
                     Marker::Exit(dest)
                 }

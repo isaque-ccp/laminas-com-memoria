@@ -33,23 +33,23 @@ fn stand(w: &mut World, fire: u8) -> Vec<Event> {
 fn a_fire_lights_when_the_player_arrives_and_becomes_the_place_to_wake() {
     let mut w = begin();
     assert!(w.fire_lit(0), "a da vila já nasce acesa");
-    go(&mut w, Place::Forest);
-    assert!(!w.fire_lit(4));
-    let events = stand(&mut w, 4);
-    assert_eq!(events.iter().filter(|e| **e == Event::FireLit(4)).count(), 1);
-    assert!(w.fire_lit(4));
-    assert_eq!(w.last_campfire, 4);
+    go(&mut w, Place::Edge);
+    assert!(!w.fire_lit(12));
+    let events = stand(&mut w, 12);
+    assert_eq!(events.iter().filter(|e| **e == Event::FireLit(12)).count(), 1);
+    assert!(w.fire_lit(12));
+    assert_eq!(w.last_campfire, 12);
     // Passar de novo não anuncia outra vez, mas volta a ser onde se acorda.
     stand(&mut w, 1);
     assert_eq!(w.last_campfire, 1);
-    assert!(!stand(&mut w, 4).contains(&Event::FireLit(4)));
-    assert_eq!(w.last_campfire, 4);
+    assert!(!stand(&mut w, 12).contains(&Event::FireLit(12)));
+    assert_eq!(w.last_campfire, 12);
     // Longe dela, cair traz de volta.
-    w.player.pos = w.map.first(Marker::Chest(0)).unwrap();
+    w.player.pos = w.map.first(Marker::Den(0)).unwrap();
     w.player.hp = 0.0;
     w.player.action = Action::Dead;
     run(&mut w, NONE, 200);
-    let fire = w.map.first(Marker::Campfire(4)).unwrap();
+    let fire = w.map.first(Marker::Campfire(12)).unwrap();
     assert!((w.player.pos - fire).length() < 20.0);
 }
 
@@ -58,15 +58,17 @@ fn trips_go_to_the_village_and_to_lit_fires_of_the_same_world() {
     let mut w = begin();
     stand(&mut w, 0);
     assert_eq!(w.fire_trips(), [], "nada aceso lá fora");
-    go(&mut w, Place::Forest);
+    go(&mut w, Place::Edge);
     stand(&mut w, 1);
+    go(&mut w, Place::Howling);
     stand(&mut w, 4);
     go(&mut w, Place::Village);
     stand(&mut w, 0);
-    assert_eq!(w.fire_trips(), [1, 4], "da vila, para todas as acesas");
-    go(&mut w, Place::Ruins);
+    assert_eq!(w.fire_trips(), [1, 13, 4], "da vila, para todas as acesas");
+    go(&mut w, Place::Outskirts);
     stand(&mut w, 2);
     assert_eq!(w.fire_trips(), [0], "a outra das Ruínas ainda está apagada");
+    go(&mut w, Place::Road);
     stand(&mut w, 10);
     assert_eq!(w.fire_trips(), [0, 2]);
     // O castelo é do mesmo mundo, e a fogueira dele se acende na entrada.
@@ -74,8 +76,8 @@ fn trips_go_to_the_village_and_to_lit_fires_of_the_same_world() {
     stand(&mut w, 8);
     assert_eq!(w.fire_trips(), [0, 2, 10]);
     assert_eq!(w.ride(0), [Event::Rode(0)]);
-    assert_eq!(w.fire_trips(), [1, 4, 2, 10, 8]);
-    assert_eq!(w.fire_world(8), Some(Place::Ruins));
+    assert_eq!(w.fire_trips(), [1, 13, 4, 2, 10, 8]);
+    assert_eq!(w.fire_world(8), Some(Place::Outskirts));
     assert_eq!(w.ride(8), [Event::Rode(8)]);
     assert_eq!((w.place, w.last_campfire), (Place::Forge, 8));
     // Longe de uma fogueira não se viaja.
@@ -86,7 +88,8 @@ fn trips_go_to_the_village_and_to_lit_fires_of_the_same_world() {
 #[test]
 fn a_trip_lands_beside_the_other_fire_with_everyone_back_in_place() {
     let mut w = begin();
-    go(&mut w, Place::Ruins);
+    go(&mut w, Place::Outskirts);
+    go(&mut w, Place::Road);
     stand(&mut w, 10);
     go(&mut w, Place::Forge);
     stand(&mut w, 8);
@@ -96,7 +99,7 @@ fn a_trip_lands_beside_the_other_fire_with_everyone_back_in_place() {
         (w.player.pos - fire).length() < 20.0 && !w.map.solid_at(w.player.pos)
     };
     assert_eq!(w.ride(10), [Event::Rode(10)]);
-    assert_eq!((w.place, w.last_campfire, w.doorstep), (Place::Ruins, 10, None));
+    assert_eq!((w.place, w.last_campfire, w.doorstep), (Place::Road, 10, None));
     assert!(beside(&w, 10) && !w.enemies.is_empty());
     assert_eq!(w.ride(0), [Event::Rode(0)]);
     assert_eq!(w.place, Place::Village);
@@ -106,25 +109,25 @@ fn a_trip_lands_beside_the_other_fire_with_everyone_back_in_place() {
 #[test]
 fn a_trip_that_is_not_offered_does_nothing() {
     let mut w = begin();
-    go(&mut w, Place::Forest);
+    go(&mut w, Place::Edge);
     stand(&mut w, 1);
     let at: Vec2 = w.player.pos;
     // Apagada, de outro mundo, a mesma e uma que não existe.
     for fire in [4, 2, 1, 200] {
         assert_eq!(w.ride(fire), []);
-        assert_eq!((w.place, w.player.pos), (Place::Forest, at), "{fire}");
+        assert_eq!((w.place, w.player.pos), (Place::Edge, at), "{fire}");
     }
 }
 
 #[test]
 fn lit_fires_are_saved_and_old_saves_remember_the_ones_already_seen() {
     let mut w = begin();
-    go(&mut w, Place::Forest);
-    stand(&mut w, 4);
-    go(&mut w, Place::Ruins);
+    go(&mut w, Place::Crimson);
+    stand(&mut w, 3);
+    go(&mut w, Place::Outskirts);
     stand(&mut w, 2);
     let text = to_text(&w);
-    let lit = |w: &World| (0..12).filter(|&n| w.fire_lit(n)).collect::<Vec<_>>();
+    let lit = |w: &World| (0..laminas_core::campfire::FIRES).filter(|&n| w.fire_lit(n)).collect::<Vec<_>>();
     let back = from_text(&text, data(), all_lands()).unwrap();
     assert_eq!(lit(&back), lit(&w));
     // Um jogo salvo de antes não tem a lista: valem as fogueiras que já apareceram na tela.
@@ -133,7 +136,7 @@ fn lit_fires_are_saved_and_old_saves_remember_the_ones_already_seen() {
     let end = end + text[end..].find(',').unwrap() + 1;
     let old = format!("{}{}", &text[..start], &text[end..]);
     let back = from_text(&old, data(), all_lands()).unwrap();
-    for fire in [0, 2, 4] {
+    for fire in [0, 2, 3] {
         assert!(back.fire_lit(fire), "{fire}");
     }
     assert!(!back.fire_lit(5) && !back.fire_lit(8));

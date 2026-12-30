@@ -394,7 +394,8 @@ impl Painter {
         }
         if here == Soil::Water {
             let tones = match self.map.place() {
-                Place::Village | Place::Forest | Place::Ruins => CLEAR,
+                Place::Village => CLEAR,
+                place if place.area_level().is_some() => CLEAR,
                 Place::Forge => MOLTEN,
                 Place::Crimson | Place::Palace => BLOODY,
                 _ => TOXIC,

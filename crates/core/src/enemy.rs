@@ -116,6 +116,8 @@ pub enum EnemyState {
 pub struct Enemy {
     pub id: EntityId,
     pub kind: EnemyKind,
+    /// O nível da área, quando ela substitui o nível natural.
+    pub(crate) level: Option<u32>,
     pub(crate) rematch: Option<u32>,
     pub pos: Vec2,
     pub hp: f32,
@@ -263,10 +265,11 @@ impl Enemy {
         }
     }
 
-    pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2) -> Self {
+    pub(crate) fn new(id: EntityId, def: &EnemyDef, pos: Vec2, level: Option<u32>) -> Self {
         Enemy {
             id,
             kind: def.kind,
+            level,
             rematch: None,
             pos,
             hp: def.hp,

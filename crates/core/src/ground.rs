@@ -65,8 +65,8 @@ impl World {
         };
         if place == self.place {
             self.drops.push(drop);
-        } else if let Some(land) = self.lands.0.get_mut(place as usize) {
-            land.drops.push(drop);
+        } else {
+            self.lands.drops[place as usize].push(drop);
         }
     }
 
@@ -74,11 +74,11 @@ impl World {
     pub(crate) fn kept_drops(&self) -> impl Iterator<Item = (Place, &Drop)> {
         Place::ALL.into_iter().flat_map(|place| {
             let drops = if place == self.place {
-                Some(&self.drops)
+                &self.drops
             } else {
-                self.lands.get(place).map(|land| &land.drops)
+                &self.lands.drops[place as usize]
             };
-            let kept = drops.into_iter().flatten().filter(|drop| drop.kept);
+            let kept = drops.iter().filter(|drop| drop.kept);
             kept.map(move |drop| (place, drop))
         })
     }

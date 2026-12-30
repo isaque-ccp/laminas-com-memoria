@@ -66,6 +66,7 @@ impl World {
             });
             if let Some((n, _)) = fires.min_by(|a, b| a.1.total_cmp(&b.1)) {
                 self.last_campfire = n;
+                self.light(n);
             }
         }
         events

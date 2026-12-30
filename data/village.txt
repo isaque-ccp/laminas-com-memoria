@@ -8,8 +8,8 @@
 // Marcadores (o chão embaixo é igual ao do bloco à esquerda):
 // @ começo    S ferreiro    1 2 moradores    a b baús da floresta    P pedra da espada    % lótus
 // A B C G J V X Y E F ä ö fogueiras de 0 a 11    3 4 5 6 7 8 9 0 u v j k placas    m n o santuários
-// Passagens: W vila    ! floresta    ? ruínas    ; Carmesim    y pântano    p Fortaleza    q Palácio    z Ninho
-//            * Carmesim e & pântano, fechadas até o chefe de antes cair
+// Passagens: W vila    ! Beira da Mata    ? Ruínas de Fora    N Estrada da Forja    ; Carmesim    y pântano    p Fortaleza    q Palácio    z Ninho
+//            Q Ruínas de Fora, * Carmesim e & pântano, fechadas até o chefe de antes cair
 // Chefes: O Bragar    K Akane    $ Murasaki
 // Hordas: á é í ó centros dos quatro bandos, do mais perto do portal ao mais longe
 // Inimigos: s slime    w lobo    e esqueleto    D duelista    g guarda da Forja    l sanguessuga    c acólito
@@ -24,7 +24,7 @@ TTTTTTTTTTTTTTTTTTTTTTTTTTT............TTTTTTTTTTTTTTTTTTTTTTTTT
 TTTTTTTTTTTTTTTTTT...........................TTTTTTTTTTTTTTTTTTT
 TTTTTTTTTTTTTTTT....._______........_______......TTTTTTTTTTTTTTT
 TTTTTTTTTTT.........._IIIII_........_IIIII_........TTTTTTTTTTTTT
-TTTTTTTTTT..........._I???I_........_I***I_..........TTTTTTTTTTT
+TTTTTTTTTT..........._IQQQI_........_I***I_..........TTTTTTTTTTT
 TTTTTTTTT............__________i___________............TTTTTTTTT
 TTTTTTT...........____________________________..........TTTTTTTT
 TTTTTT.........__________________________________........TTTTTTT

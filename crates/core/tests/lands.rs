@@ -16,6 +16,7 @@ use laminas_core::world::{Event, World};
 fn traveler() -> World {
     let mut w = World::new_game(data(), all_lands(), ClassId::Knight, 1);
     assert!(w.choose_starter(SwordId::VentoRaso));
+    w.flags.midway = true;
     w.flags.bragar = true;
     w.flags.akane = true;
     from_text(&to_text(&w), data(), all_lands()).unwrap()
@@ -69,12 +70,18 @@ fn a_door_leaves_the_player_beside_the_way_back() {
     let mut w = traveler();
     use Place::*;
     for to in [
-        Forest, Village, Ruins, Forge, Ruins, Village, Crimson, Palace, Crimson, Village, Swamp,
+        Edge, Thicket, Howling, Thicket, Grove, Heart, Outskirts, Graveyard, Outskirts, Road,
+        Foundry, Road, Forge, Road, Outskirts, Village, Crimson, Palace, Crimson, Village, Swamp,
         Nest, Swamp, Village,
     ] {
         let from = w.place;
+        let entry = to.fires().map(|[n, _]| n).filter(|&n| !w.fire_lit(n));
         let events = go(&mut w, to);
-        assert_eq!(events, [Event::Entered(to)]);
+        if let Some(n) = entry {
+            assert_eq!(events, [Event::FireLit(n), Event::Entered(to)]);
+        } else {
+            assert_eq!(events, [Event::Entered(to)]);
+        }
         assert!(!w.map.solid_at(w.player.pos));
         let door = |at: Vec2| (at - w.player.pos).length();
         let near = w.map.find(Marker::Exit(from)).into_iter().map(door);
@@ -150,18 +157,27 @@ fn what_was_left_on_the_ground_waits_for_the_player() {
 #[test]
 fn whoever_arrives_running_is_not_sent_back() {
     let mut w = game(ClassId::Ronin, 1);
-    let doors = w.map.find(Marker::Exit(Place::Forest));
+    let doors = w.map.find(Marker::Exit(Place::Edge));
     w.player.pos = doors[1] + vec2(0.0, TILE);
     let up = Input {
         mv: vec2(0.0, -1.0),
         ..NONE
     };
-    let events = run(&mut w, up, 180);
+    let mut events = Vec::new();
+    for _ in 0..60 {
+        events.extend(w.step(&up));
+        if w.place == Place::Edge { break }
+    }
+    assert_eq!(w.place, Place::Edge);
+    let doors = w.map.find(Marker::Exit(Place::Village));
+    let door = doors[doors.len() / 2];
+    let back = Input { mv: (door - w.player.pos).normalized(), ..NONE };
+    events.extend(run(&mut w, back, 180));
     let entered = |e: &&Event| matches!(e, Event::Entered(_));
     assert_eq!(events.iter().filter(entered).count(), 1);
-    assert_eq!(w.place, Place::Forest);
+    assert_eq!(w.place, Place::Edge);
     // Soltou a direção: agora a porta leva de volta.
     w.step(&NONE);
-    run(&mut w, up, 60);
+    assert!(run(&mut w, back, 10).contains(&Event::Entered(Place::Village)));
     assert_eq!(w.place, Place::Village);
 }

@@ -179,6 +179,7 @@ pub enum Event {
     StoneRefused,
     /// O portal do Jardim ainda espera a queda de Bragar.
     PortalSealed(Place),
+    WayOpened(Place),
     /// O baú de um covil ainda está trancado, destrancou ou foi esvaziado.
     DenClosed,
     DenOpened,
@@ -372,6 +373,11 @@ const SPARKS_POWER: f32 = 0.6;
 pub struct Flags {
     #[serde(default)]
     pub embers: [bool; 3],
+    /// Na entrega 3 o Galhada toma o lugar do Capitão dos Ossos.
+    #[serde(default)]
+    pub midway: bool,
+    #[serde(default)]
+    pub lairs: [bool; Place::AREAS.len()],
     pub chests: [bool; 2],
     pub stone: bool,
     pub duelist: bool,
@@ -390,6 +396,7 @@ impl Flags {
     /// Se este chefe já caiu.
     pub fn beaten(&self, boss: EnemyKind) -> bool {
         match boss {
+            EnemyKind::Skeleton => self.midway,
             EnemyKind::Bragar => self.bragar,
             EnemyKind::Akane => self.akane,
             EnemyKind::Murasaki => self.murasaki,
@@ -457,6 +464,7 @@ pub struct World {
     pub(crate) luck: Rng,
     pub(crate) orb_luck: Rng,
     pub(crate) horde_luck: Rng,
+    pub(crate) charts: Rng,
     pub(crate) horde_wait: [Option<u32>; Marker::HORDES],
     small_kills: u8,
     /// Peças do último baú concluído, para não repetir a escolha.
@@ -533,6 +541,7 @@ impl World {
             luck: Rng::new(!seed),
             orb_luck: Rng::new(!seed).aside(),
             horde_luck: Rng::new(seed).aside(),
+            charts: Rng::new(seed ^ 0xA4EA_5EED),
             horde_wait: [None; Marker::HORDES],
             small_kills: 0,
             closed_rewards: Vec::new(),
@@ -547,20 +556,24 @@ impl World {
 
     /// Troca o lugar atual com o que está guardado neste espaço.
     fn trade(&mut self, place: Place) {
-        if let Some(land) = self.lands.0.get_mut(place as usize) {
+        if let Some(land) = self.lands.get_mut(place) {
             std::mem::swap(&mut self.map, &mut land.map);
             std::mem::swap(&mut self.seen, &mut land.seen);
-            std::mem::swap(&mut self.drops, &mut land.drops);
+            std::mem::swap(&mut self.drops, &mut self.lands.drops[place as usize]);
         }
     }
 
     /// Muda de lugar, sem mexer no jogador. Devolve se o lugar existe.
     fn move_to(&mut self, place: Place) -> bool {
+        self.lands.prepare(place, &mut self.charts);
         if place != self.place && self.lands.get(place).is_some() {
             self.gather_orbs();
             self.trade(self.place);
             self.trade(place);
             self.place = place;
+            if place == Place::Village {
+                self.lands.redraw();
+            }
         }
         self.place == place
     }
@@ -575,6 +588,9 @@ impl World {
 
     /// Se o jogador já pisou neste lugar.
     pub fn visited(&self, place: Place) -> bool {
+        if let Some([entry, _]) = place.fires() {
+            return self.fire_lit(entry);
+        }
         self.seen_of(place).is_some_and(|seen| seen.share() > 0.0)
     }
 
@@ -582,7 +598,7 @@ impl World {
         if place == self.place {
             return Some(&mut self.seen);
         }
-        let land = self.lands.0.get_mut(place as usize);
+        let land = self.lands.get_mut(place);
         land.map(|land| &mut land.seen)
     }
 
@@ -622,9 +638,15 @@ impl World {
         let (at, way) = arrival(&self.map, from).unwrap_or((self.map.origin(), Vec2::ZERO));
         self.player.arrive(at, way);
         self.passing = Some(at);
-        if to.castle()
-            && let Some(fire) = castle_fire(&self.map)
-        {
+        let entry = to.fires().filter(|_| {
+            to.doors().first() == Some(&from) || (to == Place::Outskirts && from == Place::Heart)
+        });
+        if let Some([fire, _]) = entry {
+            self.last_campfire = fire;
+            if self.light(fire) {
+                events.push(Event::FireLit(fire));
+            }
+        } else if to.castle() && let Some(fire) = castle_fire(&self.map) {
             self.last_campfire = fire;
             self.light(fire);
         }
@@ -873,8 +895,9 @@ impl World {
     pub fn spawn(&mut self, kind: EnemyKind, pos: Vec2) -> EntityId {
         let id = self.next_id;
         self.next_id += 1;
-        self.enemies
-            .push(Enemy::new(id, self.data.enemy(kind), pos));
+        let level = self.place.area_level();
+        let def = &self.data.ranks(kind, level).common;
+        self.enemies.push(Enemy::new(id, def, pos, level));
         id
     }
 
@@ -916,7 +939,7 @@ impl World {
             self.player.pos = before;
         }
         if let (Some(to), true, false) = (
-            self.map.exit_at(self.player.pos),
+            self.map.exit_at(self.player.pos).filter(|_| !self.map.veiled(self.player.pos)),
             self.player.alive(),
             self.arena_locked,
         ) {

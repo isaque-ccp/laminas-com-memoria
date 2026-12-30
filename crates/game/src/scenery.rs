@@ -673,8 +673,8 @@ pub fn gate(map: &Map, to: Place) -> Option<(f32, f32)> {
 /// A cor da luz de cada portal.
 pub fn portal_light(to: Place) -> Color {
     match to {
-        Place::Forest => Color::new(0.62, 1.0, 0.48, 1.0),
-        Place::Ruins => PALE,
+        Place::Edge => Color::new(0.62, 1.0, 0.48, 1.0),
+        Place::Outskirts => PALE,
         Place::Crimson => ROSE,
         Place::Swamp => Color::new(0.76, 0.50, 1.0, 1.0),
         _ => Color::new(1.0, 0.84, 0.46, 1.0),
@@ -730,8 +730,6 @@ fn regions(map: &Map) -> Vec<Region> {
     let (w, h) = (map.w as i32, map.h as i32);
     let whole = match map.place() {
         Place::Village => Region::Village,
-        Place::Forest => Region::Forest,
-        Place::Ruins => Region::Ruins,
         Place::Crimson => Region::Garden,
         Place::Swamp => Region::Swamp,
         Place::Nest => Region::Nest,
@@ -815,31 +813,35 @@ mod tests {
 
     fn land(place: Place) -> (Map, Scenery) {
         let lands = crate::load_lands(&crate::root()).unwrap();
-        let map = lands.map(place).unwrap();
-        let scenery = Scenery::new(map);
-        (map.clone(), scenery)
+        let map = match lands.map(place) {
+            Some(map) => map.clone(),
+            None => laminas_core::areas::Pieces::parse(include_str!("../../../data/pieces.txt"))
+                .unwrap().draw(place, 1),
+        };
+        let scenery = Scenery::new(&map);
+        (map, scenery)
     }
 
     #[test]
     fn each_place_has_its_own_mood() {
         for (place, region) in [
             (Place::Village, Region::Village),
-            (Place::Forest, Region::Forest),
+            (Place::Edge, Region::Forest),
             (Place::Crimson, Region::Garden),
             (Place::Swamp, Region::Swamp),
         ] {
             let (_, scenery) = land(place);
             assert!(scenery.region.iter().all(|r| *r == region), "{place:?}");
         }
-        let (map, scenery) = land(Place::Ruins);
-        let mood = |marker| {
+        let mood = |place, marker| {
+            let (map, scenery) = land(place);
             let p = map.first(marker).unwrap();
             scenery.region(p.x, p.y)
         };
-        assert_eq!(mood(Marker::Exit(Place::Forge)), Region::Arena);
-        assert_eq!(mood(Marker::Stone), Region::Ruins);
+        assert_eq!(mood(Place::Road, Marker::Exit(Place::Forge)), Region::Arena);
+        assert_eq!(mood(Place::Outskirts, Marker::Stone), Region::Ruins);
         let duelist = Marker::Spawn(laminas_core::data::EnemyKind::Duelist);
-        assert_eq!(mood(duelist), Region::Cemetery);
+        assert_eq!(mood(Place::Graveyard, duelist), Region::Cemetery);
     }
 
     #[test]
@@ -856,7 +858,7 @@ mod tests {
             let arch = arches.find(same).unwrap();
             assert_eq!((arch.corner.0 + 60.0, arch.base), (x, base));
         }
-        assert_eq!(gate(&land(Place::Forge).0, Place::Ruins), None);
+        assert_eq!(gate(&land(Place::Forge).0, Place::Road), None);
     }
 
     #[test]
@@ -864,11 +866,11 @@ mod tests {
         let lands = crate::load_lands(&crate::root()).unwrap();
         let mut walls = Vec::new();
         for (castle, outside, front) in [
-            (Place::Forge, Place::Ruins, Sheet::Fortress),
+            (Place::Forge, Place::Road, Sheet::Fortress),
             (Place::Palace, Place::Crimson, Sheet::Palace),
             (Place::Nest, Place::Swamp, Sheet::Lair),
         ] {
-            let yard = Scenery::new(lands.map(outside).unwrap());
+            let (_, yard) = land(outside);
             let fronts = yard.standing.iter().flatten();
             assert_eq!(fronts.filter(|t| t.sheet == front).count(), 1, "{castle:?}");
             let inside = Scenery::new(lands.map(castle).unwrap());
@@ -882,7 +884,7 @@ mod tests {
 
     #[test]
     fn tall_scenery_only_stands_where_nobody_can_walk() {
-        for place in [Place::Village, Place::Forest, Place::Ruins, Place::Crimson] {
+        for place in [Place::Village, Place::Edge, Place::Outskirts, Place::Crimson] {
             let (map, scenery) = land(place);
             for thing in scenery.standing.iter().flatten() {
                 if matches!(

@@ -123,18 +123,14 @@ impl Marker {
     pub const HORDES: usize = 4;
 
     /// Os lugares sem os quais uma partida não pode ser completada.
-    pub const REQUIRED: [(Place, Marker); 13] = [
+    pub const REQUIRED: [(Place, Marker); 9] = [
         (Place::Village, Marker::Start),
         (Place::Village, Marker::Smith),
         (Place::Village, Marker::Villager(0)),
         (Place::Village, Marker::Villager(1)),
         (Place::Village, Marker::Campfire(0)),
-        (Place::Forest, Marker::Campfire(1)),
-        (Place::Forest, Marker::Chest(0)),
-        (Place::Forest, Marker::Chest(1)),
-        (Place::Ruins, Marker::Campfire(2)),
-        (Place::Ruins, Marker::Stone),
-        (Place::Ruins, Marker::Spawn(EnemyKind::Duelist)),
+        (Place::Village, Marker::Exit(Place::Edge)),
+        (Place::Village, Marker::Exit(Place::Outskirts)),
         (Place::Crimson, Marker::Campfire(3)),
         (Place::Swamp, Marker::Campfire(6)),
     ];
@@ -168,6 +164,7 @@ fn cell(c: char) -> Option<Cell> {
         '_' => Cell::Tile(Tile::Floor),
         '=' => Cell::Tile(Tile::Bridge),
         '+' => Cell::Tile(Tile::Gate),
+        'Q' => Cell::Veil(Place::Outskirts),
         '*' => Cell::Veil(Place::Crimson),
         '&' => Cell::Veil(Place::Swamp),
         '(' => Cell::Tile(Tile::Seal(0)),
@@ -224,11 +221,12 @@ fn cell(c: char) -> Option<Cell> {
         'è' => Cell::Marker(Den(1)),
         'ò' => Cell::Marker(Den(2)),
         'W' => Cell::Marker(Exit(Place::Village)),
-        '!' => Cell::Marker(Exit(Place::Forest)),
-        '?' => Cell::Marker(Exit(Place::Ruins)),
+        '!' => Cell::Marker(Exit(Place::Edge)),
+        '?' => Cell::Marker(Exit(Place::Outskirts)),
         ';' => Cell::Marker(Exit(Place::Crimson)),
         'y' => Cell::Marker(Exit(Place::Swamp)),
         'z' => Cell::Marker(Exit(Place::Nest)),
+        'N' => Cell::Marker(Exit(Place::Road)),
         'p' => Cell::Marker(Exit(Place::Forge)),
         'q' => Cell::Marker(Exit(Place::Palace)),
         'g' => Cell::Marker(Spawn(EnemyKind::Guard)),
@@ -444,9 +442,6 @@ impl Map {
     /// Se o portal da vila para este mundo está aberto. Os que nenhum chefe fecha estão sempre.
     pub fn portal_open(&self, to: Place) -> bool {
         let mut worlds = Place::WORLDS.iter().zip(self.unveiled);
-        if to == Place::Outskirts {
-            return worlds.any(|(world, open)| matches!(world, Place::Ruins | Place::Outskirts) && open);
-        }
         to.warden().is_none() || worlds.any(|(world, open)| *world == to && open)
     }
 

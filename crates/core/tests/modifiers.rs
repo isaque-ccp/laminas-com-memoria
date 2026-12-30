@@ -407,7 +407,7 @@ fn a_fuse_vanishes_on_rest_travel_or_death() {
             "rest" => use_marker(&mut copy, Marker::Campfire(0)),
             "travel" => {
                 let mut events = Vec::new();
-                copy.travel(Place::Forest, &mut events);
+                copy.travel(Place::Edge, &mut events);
                 events
             }
             _ => {

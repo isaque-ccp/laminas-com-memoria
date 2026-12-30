@@ -226,7 +226,7 @@ fn the_thrown_dagger_always_comes_back() {
     throw(&mut w);
     let mut events = Vec::new();
     w.map.open_all();
-    w.travel(Place::Forest, &mut events);
+    w.travel(Place::Edge, &mut events);
     assert!(!w.player.dagger_out() && daggers_flying(&w) == 0);
 }
 

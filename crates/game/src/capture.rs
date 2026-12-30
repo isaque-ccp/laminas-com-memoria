@@ -431,8 +431,8 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
             )),
             "vai" => Some(Cue::Travel(match word("o lugar")? {
                 "vila" => Place::Village,
-                "floresta" => Place::Forest,
-                "ruinas" => Place::Ruins,
+                "floresta" => Place::Edge,
+                "ruinas" => Place::Outskirts,
                 "carmesim" => Place::Crimson,
                 "pantano" => Place::Swamp,
                 "ninho" => Place::Nest,

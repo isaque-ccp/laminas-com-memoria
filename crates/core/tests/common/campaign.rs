@@ -53,13 +53,13 @@ fn route(map: &Map, from: Vec2, to: Vec2) -> Option<Vec2> {
 }
 
 fn walk(w: &World, to: Vec2) -> Input {
-    type Key = (Place, u64, (i32, i32), (i32, i32));
+    type Key = (Place, u64, u64, (i32, i32), (i32, i32));
     thread_local! {
         static LAST: Cell<Option<(Key, Option<Vec2>)>> = const { Cell::new(None) };
     }
     // O caminho só muda quando alguém troca de bloco ou uma grade se mexe.
     let from = w.player.pos;
-    let key = (w.place, w.steps / 20, tile_of(from), tile_of(to));
+    let key = (w.place, w.map.seed(), w.steps / 20, tile_of(from), tile_of(to));
     let kept = LAST.get().filter(|(k, _)| *k == key).map(|(_, next)| next);
     let next = kept.unwrap_or_else(|| route(&w.map, from, to).map(|way| from + way));
     LAST.set(Some((key, next)));
@@ -336,19 +336,20 @@ fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
         Some((Village, Marker::Smith))
     } else if !w.flags.bragar {
         if ready(3) && !w.flags.chests[0] {
-            Some((Forest, Marker::Chest(0)))
+            Some((Thicket, Marker::Chest(0)))
         } else if ready(4) && !w.flags.chests[1] {
-            Some((Forest, Marker::Chest(1)))
-        } else if ready(5) && !w.flags.duelist {
-            Some((Ruins, Marker::Spawn(EnemyKind::Duelist)))
+            Some((Howling, Marker::Chest(1)))
+        } else if w.player.level >= 5 && !w.flags.midway {
+            Some((Heart, Marker::Champion(EnemyKind::Skeleton)))
         } else if ready(6) && !w.flags.stone {
-            Some((Ruins, Marker::Stone))
+            Some((Outskirts, Marker::Stone))
+        } else if ready(7) && !w.flags.duelist {
+            Some((Graveyard, Marker::Spawn(EnemyKind::Duelist)))
         } else if ready(10) {
             vassal(Forge, [0, 1], Some(Marker::Arena))
-        } else if w.player.level < 5 {
-            train([Forest, Forest], 1)
         } else {
-            train([Ruins, Forge], 2)
+            let area = Place::AREAS[w.player.level.min(9) as usize - 1];
+            train([area, area], area.fires().unwrap()[0])
         }
     } else if !w.flags.akane {
         if ready(20) {
@@ -373,6 +374,9 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
         {
             return Some(foe.pos);
         }
+        if let Marker::Champion(kind) = marker {
+            return w.enemies.iter().find(|e| e.kind == kind && e.den.is_some()).map(|e| e.pos);
+        }
         // O vassalo pode ter saído do ponto antes de o jogador chegar.
         if let Marker::Spawn(kind) = marker
             && let Some(foe) = w.enemies.iter().find(|e| e.kind == kind && e.den.is_none() && e.horde.is_none())
@@ -381,12 +385,7 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
         }
         return w.map.first(marker);
     }
-    let next = match w.place {
-        here if here == place.outside() => place,
-        here if here.castle() => here.outside(),
-        Place::Village if place.castle() => place.outside(),
-        _ => Place::Village,
-    };
+    let next = next_stop(w.place, place);
     let doors = w.map.find(Marker::Exit(next));
     doors.get(doors.len() / 2).copied()
 }
@@ -540,10 +539,10 @@ pub fn play(
             (since, hit_at, shuns_until, prey) = (step, step, step + 1200, None);
         }
         // Em uma provação não dá para esquecer ninguém: a onda só acaba com todos no chão.
-        // Nem o vassalo que o caminho pede: o robô iria até ele e ficaria parado ao lado.
+        // Nem o vassalo ou campeão que o caminho pede: o robô ficaria parado ao lado.
         let sought = w.enemies.iter().any(|e| {
-            Some(e.id) == shunned && e.den.is_none() && e.horde.is_none()
-                && goal(&w, lost) == Some((w.place, Marker::Spawn(e.kind)))
+            let marker = if e.den.is_some() { Marker::Champion(e.kind) } else { Marker::Spawn(e.kind) };
+            Some(e.id) == shunned && e.horde.is_none() && goal(&w, lost) == Some((w.place, marker))
         });
         if step >= shuns_until || w.trial.is_some() || sought {
             shunned = None;
@@ -592,7 +591,7 @@ pub fn play(
             });
             let place = if resting && !w.arena_locked && w.trial.is_none() {
                 let from = w.player.pos;
-                let fires = (0..12).filter_map(|n| w.map.first(Marker::Campfire(n)));
+                let fires = (0..laminas_core::campfire::FIRES).filter_map(|n| w.map.first(Marker::Campfire(n)));
                 let fires = fires.filter(|at| w.map.reachable(from, *at + vec2(0.0, TILE)));
                 fires.min_by(|a, b| (*a - from).length().total_cmp(&(*b - from).length()))
             } else {
@@ -626,11 +625,11 @@ pub fn play(
                 let best = match (w.flags.bragar, w.flags.akane) {
                     (_, true) => EnemyKind::Viper,
                     (true, _) => EnemyKind::Leech,
-                    _ if w.place == Place::Forest => EnemyKind::Wolf,
+                    _ if w.place.world() == Place::Edge => EnemyKind::Wolf,
                     _ => EnemyKind::Skeleton,
                 };
                 let teaches = |e: &&&Enemy| {
-                    let level = w.data.enemy(e.kind).level;
+                    let level = w.data.foe(e).level;
                     level + 7 >= w.player.level || level >= w.data.enemy(best).level
                 };
                 let near = || {

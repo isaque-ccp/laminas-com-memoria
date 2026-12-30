@@ -35,13 +35,14 @@ fn fell(w: &mut World, kind: EnemyKind) -> Vec<Event> {
 fn beaten(bragar: bool, akane: bool) -> World {
     let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
     assert!(w.choose_starter(SwordId::VentoRaso));
+    w.flags.midway = true;
     (w.flags.bragar, w.flags.akane) = (bragar, akane);
     from_text(&to_text(&w), data(), all_lands()).unwrap()
 }
 
 #[test]
 fn only_the_next_world_can_be_reached() {
-    let doors = [Place::Ruins, Place::Crimson, Place::Swamp].map(Marker::Exit);
+    let doors = [Place::Outskirts, Place::Crimson, Place::Swamp].map(Marker::Exit);
     for (bragar, akane, open) in [
         (false, false, [true, false, false]),
         (true, false, [true, true, false]),
@@ -297,11 +298,15 @@ fn leaving_the_castle_keeps_what_was_beaten() {
     w.player.pos = w.map.doorstep().unwrap();
     run(&mut w, NONE, 8);
     fall(&mut w);
-    assert_eq!(w.leave_castle(), [Event::Entered(Place::Ruins)]);
-    assert_eq!((w.place, w.boss_ahead()), (Place::Ruins, None));
-    assert_eq!(w.last_campfire, 10, "a fogueira ao lado da Fortaleza");
+    assert_eq!(w.leave_castle(), [Event::Entered(Place::Road)]);
+    assert_eq!((w.place, w.boss_ahead()), (Place::Road, None));
+    let near = Place::Road.fires().unwrap().into_iter().min_by(|&a, &b| {
+        let gap = |n| (w.map.first(Marker::Campfire(n)).unwrap() - w.player.pos).length();
+        gap(a).total_cmp(&gap(b))
+    });
+    assert_eq!(Some(w.last_campfire), near, "a fogueira mais perto da Fortaleza");
     fall(&mut w);
-    assert_eq!(w.place, Place::Ruins);
+    assert_eq!(w.place, Place::Road);
     cross(&mut w, Place::Forge);
     assert!(walkable(&w, Marker::Arena), "os guardas não voltam");
 }
@@ -319,7 +324,7 @@ fn walking_out_leaves_the_checkpoint_behind() {
     let mut w = at_the_throne(Place::Forge);
     w.player.pos = w.map.doorstep().unwrap();
     assert!(run(&mut w, NONE, 8).contains(&Event::Checkpoint));
-    w.travel(Place::Ruins, &mut Vec::new());
+    w.travel(Place::Road, &mut Vec::new());
     assert_eq!(w.boss_ahead(), None);
     let events = fall(&mut w);
     assert!(!events.contains(&Event::AtTheDoor(EnemyKind::Bragar)));

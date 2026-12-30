@@ -508,7 +508,7 @@ fn loose_orbs_follow_even_at_full_health_or_wait_until_leaving_or_reloading() {
     let again = from_text(&to_text(&w), data(), all_lands()).unwrap();
     assert_eq!(again.player.orbs.count(Curse), 1);
     assert!(floor(&again).is_empty());
-    w.travel(Place::Forest, &mut vec![]);
+    w.travel(Place::Edge, &mut vec![]);
     assert_eq!(w.player.orbs.count(Curse), 1);
     w.travel(Place::Village, &mut vec![]);
     assert!(floor(&w).is_empty());
@@ -565,7 +565,7 @@ fn luck_only_increases_common_drops_and_guards_always_leave_a_simple_orb() {
 
 #[test]
 fn each_den_has_two_simple_orbs_and_one_essence_once() {
-    for place in Place::WORLDS {
+    for place in den_places() {
         let mut w = inside(place, ClassId::Ronin, 8);
         w.enemies.iter_mut().find(|e| e.den == Some(0)).unwrap().hp = 0.;
         w.step(&NONE);

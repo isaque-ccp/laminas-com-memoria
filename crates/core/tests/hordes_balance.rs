@@ -23,15 +23,15 @@ fn ready(place: Place, n: u8, seed: u64) -> World {
     let mut w = World::new_game(data(), maps, ClassId::Ronin, seed);
     assert!(w.choose_starter(SwordId::VentoRaso));
     w.travel(place, &mut vec![]);
-    let sword = match place {
-        Place::Forest => SwordId::VentoRaso,
-        Place::Ruins => SwordId::FioDaForja,
+    let sword = match place.world() {
+        Place::Edge => SwordId::VentoRaso,
+        Place::Outskirts => SwordId::FioDaForja,
         Place::Crimson => SwordId::UltimaGota,
         Place::Swamp => SwordId::LinguaBifida,
         _ => unreachable!(),
     };
-    let (low, high) = place.levels().unwrap();
-    while w.player.level < (low + high) / 2 {
+    let (low, high) = place.world().levels().unwrap();
+    while w.player.level < place.area_level().unwrap_or((low + high) / 2) {
         w.player.gain_xp(20);
     }
     for i in 0..w.player.points {
@@ -48,8 +48,8 @@ fn ready(place: Place, n: u8, seed: u64) -> World {
 
 #[test]
 fn one_or_two_lights_kill_each_small_foe() {
-    for place in Place::WORLDS {
-        for n in 0..4 {
+    for place in band_places() {
+        for n in bands(place) {
             for &(kind, _) in band(place, n) {
                 let mut w = ready(place, n, 1);
                 w.enemies.retain(|e| e.small() && e.kind == kind);
@@ -103,8 +103,8 @@ fn fight(mut w: World, n: u8, leader: bool) -> (bool, f32, f32) {
 #[test]
 fn every_band_is_easy_but_costs_life() {
     let mut failed = Vec::new();
-    for place in Place::WORLDS {
-        for n in 0..4 {
+    for place in band_places() {
+        for n in bands(place) {
             for leader in [false, true] {
                 let (mut wins, mut hurt, mut life, mut seconds) = (0, 0, 0., 0.);
                 for seed in 1..=5 {
@@ -126,8 +126,8 @@ fn every_band_is_easy_but_costs_life() {
 
 #[test]
 fn small_foes_leave_about_one_piece_and_two_orbs_per_three_bands() {
-    for place in Place::WORLDS {
-        for n in 0..4 {
+    for place in band_places() {
+        for n in bands(place) {
             let mut w = ready(place, n, 1);
             let (mut gear, mut orbs) = (0, 0);
             for _ in 0..500 {

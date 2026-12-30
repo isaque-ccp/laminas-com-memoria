@@ -9,7 +9,6 @@ use laminas_core::math::vec2;
 use laminas_core::save::{from_text, to_text};
 use laminas_core::world::World;
 
-const FORTRESS: Marker = Marker::Exit(Place::Forge);
 
 fn sees(w: &World, marker: Marker) -> bool {
     w.seen.at(w.map.first(marker).unwrap())
@@ -29,7 +28,7 @@ fn a_new_game_only_knows_the_village() {
 #[test]
 fn walking_reveals_what_the_screen_shows() {
     let mut w = game(ClassId::Ronin, 1);
-    cross(&mut w, Place::Ruins);
+    cross(&mut w, Place::Outskirts);
     let stone = w.map.first(Marker::Stone).unwrap();
     w.player.pos = stone + vec2(0.0, TILE);
     for _ in 0..6 {
@@ -43,15 +42,15 @@ fn walking_reveals_what_the_screen_shows() {
 }
 
 #[test]
-fn what_was_seen_survives_the_save() {
+fn what_was_seen_on_fixed_maps_survives_the_save() {
     let mut w = game(ClassId::Knight, 3);
-    cross(&mut w, Place::Ruins);
-    let place = w.map.first(Marker::Stone).unwrap();
+    cross(&mut w, Place::Crimson);
+    let place = w.map.first(Marker::Shrine(2)).unwrap();
     w.seen.look(place);
     let mut after = from_text(&to_text(&w), data(), all_lands()).unwrap();
-    cross(&mut after, Place::Ruins);
-    assert!(sees(&after, Marker::Stone));
-    assert!(!sees(&after, FORTRESS));
+    cross(&mut after, Place::Crimson);
+    assert!(sees(&after, Marker::Shrine(2)));
+    assert!(!sees(&after, Marker::Exit(Place::Palace)));
     cross(&mut after, Place::Village);
     // Abrir revela a volta da fogueira. Fora isso, nada muda de uma vez para a outra.
     let again = from_text(&to_text(&after), data(), all_lands()).unwrap();

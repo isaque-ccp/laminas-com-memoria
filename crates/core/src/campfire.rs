@@ -7,7 +7,7 @@ use crate::math::vec2;
 use crate::world::{Event, World};
 
 /// Quantas fogueiras o jogo pode ter.
-pub const FIRES: u8 = 12;
+pub const FIRES: u8 = 26;
 /// Chegar a esta distância acende a fogueira.
 const WARMTH: f32 = 3.5 * TILE;
 
@@ -69,6 +69,12 @@ impl World {
         self.fire_place(n).map(Place::world)
     }
 
+    /// Nas áreas só a fogueira da entrada recebe viajantes.
+    fn destination(&self, n: u8) -> Option<Place> {
+        let place = self.fire_place(n)?;
+        place.fires().is_none_or(|[entry, _]| entry == n).then_some(place)
+    }
+
     /// Para que fogueiras acesas dá para viajar daqui, mundo por mundo, com a do castelo por último: da
     /// vila, para todas; das outras, para a vila e as do mesmo mundo. Vazio longe de uma fogueira ou no meio de uma provação.
     pub fn fire_trips(&self) -> Vec<u8> {
@@ -83,12 +89,15 @@ impl World {
             .fires
             .iter()
             .filter(|&&n| n != here)
-            .filter_map(|&n| Some((self.fire_place(n)?, n)))
+            .filter_map(|&n| Some((self.destination(n)?, n)))
             .filter(|(place, _)| {
                 [*place, world].contains(&Place::Village) || place.world() == world
             })
             .collect();
-        trips.sort_by_key(|(place, n)| (place.world() as usize, place.castle(), *n));
+        trips.sort_by_key(|(place, n)| {
+            let world = Place::WORLDS.iter().position(|p| *p == place.world()).map_or(0, |i| i + 1);
+            (world, place.castle(), place.area_level(), *n)
+        });
         trips.into_iter().map(|(_, n)| n).collect()
     }
 
@@ -108,12 +117,12 @@ impl World {
         events
     }
 
-    /// Quantas fogueiras deste mundo ainda estão apagadas.
+    /// Quantos destinos deste mundo ainda estão apagados.
     pub fn dark_fires(&self) -> usize {
         let world = self.place.world();
         (0..FIRES)
             .filter(|&n| !self.fire_lit(n))
-            .filter(|&n| self.fire_place(n).is_some_and(|place| place.world() == world))
+            .filter(|&n| self.destination(n).is_some_and(|place| place.world() == world))
             .count()
     }
 }

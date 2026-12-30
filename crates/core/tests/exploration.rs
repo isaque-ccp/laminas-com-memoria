@@ -75,7 +75,7 @@ fn the_duelist_gives_a_sword_and_never_returns() {
     let mut w = game(ClassId::Ronin, 1);
     let events = defeat(&mut w, EnemyKind::Duelist);
     assert!(events.contains(&Event::SwordFound(SwordId::LuaPartida)));
-    use_marker(&mut w, Marker::Campfire(2));
+    use_marker(&mut w, Marker::Campfire(21));
     assert!(
         !w.enemies
             .iter()
@@ -103,8 +103,8 @@ fn quests_and_all_three_boss_prizes_fit_in_one_game() {
     cross(&mut w, Place::Nest);
     defeat(&mut w, EnemyKind::Murasaki);
     for (id, level) in [
-        (SwordId::VentoRaso, 1), (SwordId::QuebraMuro, 6), (SwordId::Agulha, 6),
-        (SwordId::LuaPartida, 8), (SwordId::EspinhoDaRainha, 7),
+        (SwordId::VentoRaso, 1), (SwordId::QuebraMuro, 2), (SwordId::Agulha, 3),
+        (SwordId::LuaPartida, 7), (SwordId::EspinhoDaRainha, 6),
     ] {
         assert_eq!(w.player.gear_of(id).unwrap().level, level);
     }
@@ -116,9 +116,9 @@ fn quests_and_all_three_boss_prizes_fit_in_one_game() {
 #[test]
 fn resting_heals_resets_ronin_and_brings_common_enemies_back() {
     let mut w = game(ClassId::Ronin, 1);
-    cross(&mut w, Place::Forest);
+    cross(&mut w, Place::Edge);
     let all = common_enemies(&w);
-    defeat(&mut w, EnemyKind::Wolf);
+    defeat(&mut w, EnemyKind::Slime);
     assert_eq!(common_enemies(&w), all - 1);
     w.player.hp = 5.0;
     w.player.stamina = 5.0;
@@ -137,7 +137,7 @@ fn death_returns_to_the_last_campfire_and_keeps_the_progress() {
     let mut w = game(ClassId::Ronin, 1);
     use_marker(&mut w, Marker::Campfire(1));
     w.player.gain_xp(70);
-    w.player.pos = w.map.find(Marker::Spawn(EnemyKind::Skeleton))[0];
+    w.player.pos = w.map.find(Marker::Spawn(EnemyKind::Slime))[0];
     w.player.hp = 1.0;
     striking_skeleton(&mut w, 1.0, 1);
     let events = run(&mut w, NONE, 200);
@@ -213,7 +213,7 @@ fn a_skeleton_blocks_light_hits_but_not_heavy_ones() {
 #[test]
 fn whoever_loses_the_player_goes_home_and_heals() {
     let mut w = game(ClassId::Ronin, 1);
-    cross(&mut w, Place::Forest);
+    cross(&mut w, Place::Edge);
     let i = w
         .enemies
         .iter()
@@ -285,11 +285,32 @@ fn a_shrine_gives_one_point_and_only_once() {
 
 #[test]
 fn a_trial_cannot_spawn_a_skeleton_inside_a_tree_between_its_corners() {
-    let mut w = game(ClassId::Ronin, 3);
+    // O trecho da antiga Floresta onde os cantos do corpo não viam a árvore do meio.
+    let map = laminas_core::map::Map::parse(&[
+        ".TTTTTTTTTTTTT..T",
+        "...TTTTTTTTTTT...",
+        "TT.TTTTTTTTTT.T..",
+        "TT..TTTTTTTTT....",
+        "TT...TTT.TTTTT...",
+        "TTT.........TTT..",
+        "TTTT.......T.TT..",
+        "TTTT.........TT.T",
+        "TTTT....a....TT..",
+        "TTT...T..........",
+        "T........::....::",
+        "..........:::.:::",
+        ".................",
+        ".................",
+        "..T......TTTTTTTT",
+        "............TTTTT",
+        "...............TT",
+    ].join("\n")).unwrap();
+    let mut w = World::new_game(data(), map, ClassId::Ronin, 3);
+    w.choose_starter(SwordId::VentoRaso);
     use_marker(&mut w, Marker::Chest(0));
     w.trial.as_mut().unwrap().wave = 2;
     w.enemies.clear();
-    w.player.pos = vec2(279., 632.);
+    w.player.pos = vec2(279., 632.) - vec2(12., 28.) * 16.;
     for _ in 0..90 {
         w.step(&NONE);
         if !w.enemies.is_empty() { break; }

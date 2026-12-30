@@ -178,8 +178,6 @@ pub const VEIL: u32 = 30;
 pub fn place_name(place: Place) -> &'static str {
     match place {
         Place::Village => "Vila do ferreiro",
-        Place::Forest => "Floresta",
-        Place::Ruins => "Ruínas",
         Place::Crimson => "Jardim Carmesim",
         Place::Swamp => "Pântano de Murasaki",
         Place::Nest => "Ninho de Escamas",
@@ -201,10 +199,24 @@ pub fn place_name(place: Place) -> &'static str {
 pub fn fire_name(n: u8) -> &'static str {
     match n {
         0 => "Vila do ferreiro",
-        1 => "Entrada da Floresta",
+        1 => "Beira da Mata",
+        12 => "Clareira da Beira",
+        13 => "Mata Fechada",
+        14 => "Clareira da Mata",
+        15 => "Meio da Campina",
+        16 => "Bosque do Santuário",
+        17 => "Meio do Bosque",
+        18 => "Coração da Floresta",
+        19 => "Clareira do Coração",
+        20 => "Meio das Ruínas",
+        21 => "Cemitério",
+        22 => "Meio do Cemitério",
+        23 => "Meio da Estrada",
+        24 => "Fundição Velha",
+        25 => "Meio da Fundição",
         4 => "Campina dos Uivos",
-        2 => "Entrada das Ruínas",
-        10 => "Portões da Fortaleza",
+        2 => "Ruínas de Fora",
+        10 => "Estrada da Forja",
         8 => "Fortaleza da Forja",
         3 => "Entrada do Jardim",
         5 => "Bosque Rubro",
@@ -940,8 +952,15 @@ impl Session {
                 let radius = SPARKS_REACH;
                 self.show(FxKind::Embers { radius }, pos);
             }
+            Event::WayOpened(to) => {
+                self.toast(format!("Caminho aberto para {}", place_name(to)));
+                self.save_due = true;
+            }
             Event::PortalSealed(to) => {
-                let boss = to.warden().map(|boss| self.world.data.enemy(boss));
+                let boss = to.warden().map(|boss| match to {
+                    Place::Outskirts => self.world.data.champion(boss),
+                    _ => self.world.data.enemy(boss),
+                });
                 let text = texts.portal_sealed.replace("MUNDO", place_name(to));
                 let text = text.replace("CHEFE", boss.map_or("", |b| &b.name));
                 let from = to.levels().map_or(1, |(from, _)| from);

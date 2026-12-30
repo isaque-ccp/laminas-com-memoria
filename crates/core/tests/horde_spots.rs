@@ -5,17 +5,15 @@ mod common;
 use common::*;
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::horde::band;
-use laminas_core::lands::Place;
 use laminas_core::map::{Marker, TILE, Tile, tile_of};
 use laminas_core::math::{Vec2, vec2};
 use laminas_core::world::World;
 
 #[test]
-fn every_world_has_four_roomy_and_quiet_spots() {
-    let lands = all_lands();
-    for place in Place::WORLDS {
-        let map = lands.map(place).unwrap();
-        let spots: Vec<_> = (0..Marker::HORDES as u8)
+fn every_band_has_a_roomy_and_quiet_spot() {
+    for place in band_places() {
+        let map = map_of(place);
+        let spots: Vec<_> = bands(place)
             .map(|n| {
                 let found = map.find(Marker::Horde(n));
                 assert_eq!(found.len(), 1, "{place:?} horda {n}: quantidade {}", found.len());
@@ -76,9 +74,11 @@ fn every_world_has_four_roomy_and_quiet_spots() {
 
 #[test]
 fn a_whole_band_is_born_on_its_side_of_the_walls_and_out_of_sight_of_the_trail() {
-    let lands = all_lands();
-    for place in Place::WORLDS {
-        let map = lands.map(place).unwrap();
+    for place in band_places() {
+        let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
+        assert!(w.choose_starter(SwordId::VentoRaso));
+        w.travel(place, &mut vec![]);
+        let map = w.map.clone();
         // Onde passa quem não procurou o bando: a trilha e a pedra da provação.
         let mut quiet = map.find(Marker::Stone);
         for y in 0..(map.center().y * 2.0 / TILE) as i32 {
@@ -93,10 +93,7 @@ fn a_whole_band_is_born_on_its_side_of_the_walls_and_out_of_sight_of_the_trail()
             let solid = (0..=200).filter(|&i| map.solid_at(a + (b - a) * (i as f32 / 200.0))).count();
             solid as f32 / 200.0 * (b - a).length() >= TILE
         };
-        let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
-        assert!(w.choose_starter(SwordId::VentoRaso));
-        w.travel(place, &mut vec![]);
-        for n in 0..Marker::HORDES as u8 {
+        for n in bands(place) {
             let spot = map.first(Marker::Horde(n)).unwrap();
             let count: usize = band(place, n).iter().map(|b| b.1).sum();
             for _ in 0..40 {
