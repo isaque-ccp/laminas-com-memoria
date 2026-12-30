@@ -195,7 +195,7 @@ impl Area<'_> {
     }
 
     fn trail(&self) -> Tile {
-        if self.place.area_level().unwrap() >= 6 { Tile::Floor } else { Tile::Path }
+        if matches!(self.place, Place::Outskirts | Place::Graveyard | Place::Road) { Tile::Floor } else { Tile::Path }
     }
 
     fn border(&self) -> Tile {
@@ -294,7 +294,7 @@ impl Area<'_> {
         }
     }
 
-    /// Dá curvas aos trechos longos da trilha. A Estrada é reta, e os torii do bosque também.
+    /// Dá curvas aos trechos longos da trilha. A Estrada já tem curvas próprias e o bosque tem fileiras de torii.
     fn wander(&mut self, line: Vec<Point>) -> Vec<Point> {
         if matches!(self.place, Place::Road | Place::Grove) {
             return line;
@@ -347,7 +347,7 @@ impl Area<'_> {
         let start = self.roll(12, 19);
         let finish = self.roll(190, 197);
         let camp = self.roll(100, 111);
-        let entry_top = if entry != "entrada" { 6 } else if self.rng.below(2) == 0 { 3 } else { 71 };
+        let entry_top = if entry != "entrada" { 6 } else if self.place == Road || self.rng.below(2) == 0 { 3 } else { 71 };
         let end_top = if end == "passagem" && self.rng.below(2) == 0 { 71 } else { 3 };
         let back = if self.place == Outskirts { Heart } else { doors[0] };
         let mut pieces = vec![
@@ -364,11 +364,16 @@ impl Area<'_> {
         }
         let count = if self.place == Foundry { 4 } else { 3 };
         for (i, base) in [45, 81, 130, 163].into_iter().enumerate() {
-            let x = base + self.roll(-3, 3);
-            let y = if self.place == Road { 40 } else { self.roll(34, 46) };
-            main.push((x, y));
+            let x = if self.place == Road { base } else { base + self.roll(-3, 3) };
+            let y = if self.place != Road { self.roll(34, 46) }
+                else if i % 2 == 0 { self.roll(57, 61) } else { self.roll(19, 23) };
+            if self.place == Road {
+                main.extend([(x - 11, y), (x + 11, y)]);
+            } else {
+                main.push((x, y));
+            }
             if i == 1 { main.push((camp, 40)); }
-            let north = self.rng.below(2) == 0;
+            let north = if self.place == Road { y < 40 } else { self.rng.below(2) == 0 };
             if slots[i] < stops.len() {
                 let (name, dest) = stops[slots[i]];
                 let top = match (dest, north) {
@@ -377,9 +382,9 @@ impl Area<'_> {
                     (None, true) => self.roll(7, 14),
                     (None, false) => self.roll(56, 64),
                 };
-                let target = (x + self.roll(-5, 5), if top == 71 { 71 } else { top + 5 });
+                let target = (x + self.roll(-5, 5), if top > 40 { top } else { top + 6 });
                 pieces.push((name, target.0, top, dest.unwrap_or(doors[0])));
-                let bend = (x + self.roll(-5, 5), (target.1 + y) / 2);
+                let bend = (target.0, (target.1 + y) / 2);
                 branches.push([(x, y), bend, target]);
             }
             if slots[i] < count {
@@ -389,10 +394,11 @@ impl Area<'_> {
         }
         let end_y = if end_top > 40 { 71 } else if self.place == Heart { 26 } else { 9 };
         main.extend([(finish, 40), (finish, end_y)]);
+        // A trilha cruza o centro de cada desenho pela boca, sem cortar a quina.
         let corners = main.clone();
         let main = self.wander(main);
         for &(from, at) in &bands {
-            let bend = (from.0 + self.roll(-9, 9), (from.1 + at.1) / 2);
+            let bend = (from.0 + if self.place == Road { self.roll(-7, 7) } else { self.roll(-9, 9) }, (from.1 + at.1) / 2);
             self.stroke(from, bend, self.ground(), 2);
             self.stroke(bend, at, self.ground(), 2);
             self.patch(at, 9, 8, self.ground());
@@ -411,11 +417,22 @@ impl Area<'_> {
                 self.stroke(pair[0], pair[1], self.trail(), 1);
             }
         }
+        if self.place == Road {
+            // Mesmo pela grama é preciso contornar os muros. Cada um termina
+            // antes da curva, deixando livres os sete blocos da estrada.
+            for (x, south) in [(55, true), (71, false), (140, true), (153, false)] {
+                for y in 3..78 {
+                    if (south && y < 49) || (!south && y > 31) {
+                        self.tiles[index((x, y))] = Tile::Wall;
+                    }
+                }
+            }
+        }
         // Pares de lanternas marcam as curvas. No bosque, os torii atravessam a trilha.
         for &(x, y) in &corners[1..corners.len() - 1] {
             let offset = if self.place == Road { 4 } else { 3 };
             for dy in [-offset, offset] {
-                if self.place == Foundry || self.tiles[index((x, y + dy))] != self.trail() {
+                if self.tiles[index((x, y + dy))] != self.trail() {
                     self.tiles[index((x, y + dy))] = Tile::Lantern;
                 }
             }
@@ -455,7 +472,10 @@ impl Area<'_> {
                     Tile::Tree => self.border(),
                     tile => tile,
                 };
-                self.tiles[index((left + x, row(y)))] = tile;
+                let i = index((left + x, row(y)));
+                if tile != Tile::Grass || self.tiles[i] != self.trail() {
+                    self.tiles[i] = tile;
+                }
             }
         }
         for &(marker, pos) in piece.markers() {
@@ -526,19 +546,30 @@ impl Area<'_> {
             true
         };
         // Quem só segue a trilha encontra pequenos grupos, como na floresta antiga.
+        let spacing = match self.place {
+            Howling => 40, Graveyard | Foundry => 98, Road => 36, Outskirts => 25, _ => 19,
+        };
+        let mut near = vec![false; W * H];
+        let mut distance = 16;
         for line in route.windows(2) {
             let ((x, y), (tx, ty)) = (line[0], line[1]);
             let length = (tx - x).abs().max((ty - y).abs());
-            for n in (6..length).step_by(14) {
-                let cx = x + (tx - x) * n / length;
-                let cy = y + (ty - y) * n / length;
-                for _ in 0..if forest { 3 } else { 2 } {
-                    for _ in 0..4 {
-                        let at = (cx + self.roll(-4, 4), cy + self.roll(-4, 4));
-                        if spawn(self, at) { break; }
-                    }
+            for n in 0..length {
+                let (cx, cy) = (x + (tx - x) * n / length, y + (ty - y) * n / length);
+                for row in (cy - 11).max(0)..=(cy + 11).min(H as i32 - 1) {
+                    near[index(((cx - 11).max(0), row))..=index(((cx + 11).min(W as i32 - 1), row))].fill(true);
                 }
             }
+            while distance < length {
+                let cx = x + (tx - x) * distance / length;
+                let cy = y + (ty - y) * distance / length;
+                for _ in 0..4 {
+                    let at = (cx + self.roll(-2, 2), cy + self.roll(-2, 2));
+                    if spawn(self, at) { break; }
+                }
+                distance += spacing;
+            }
+            distance -= length;
         }
         // Outros ficam nas margens e nos desvios.
         let step = if forest { 17 } else { 21 };
@@ -546,7 +577,8 @@ impl Area<'_> {
             for x in (4..208).step_by(step) {
                 for _ in 0..6 {
                     let at = (x + self.roll(1, step as i32 - 2), y + self.roll(1, step as i32 - 2));
-                    if spawn(self, at) { break; }
+                    if (3..210).contains(&at.0) && (3..78).contains(&at.1)
+                        && !near[index(at)] && spawn(self, at) { break; }
                 }
             }
         }

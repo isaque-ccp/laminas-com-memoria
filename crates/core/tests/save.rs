@@ -43,7 +43,9 @@ fn load(text: &str) -> Result<World, SaveError> {
 
 #[test]
 fn everything_that_matters_survives_closing_the_game() {
-    let before = advanced();
+    let mut before = advanced();
+    assert!(before.enemies.iter().any(|e| e.den == Some(0)));
+    before.flags.lairs[0] = true;
     let after = load(&to_text(&before)).unwrap();
     let (a, b) = (&before.player, &after.player);
     assert_eq!(
@@ -67,11 +69,8 @@ fn everything_that_matters_survives_closing_the_game() {
     );
     let fire = after.map.find(Marker::Campfire(1))[0];
     assert_eq!(b.pos, fire + vec2(0.0, 16.0));
-    assert_eq!(
-        before.enemies.iter().filter(|e| e.horde.is_none()).count(),
-        after.enemies.iter().filter(|e| e.horde.is_none()).count(),
-        "vencidos não voltam"
-    );
+    assert!(after.map.first(Marker::Den(0)).is_some());
+    assert!(!after.enemies.iter().any(|e| e.den == Some(0)), "o Slime Ancião voltou");
 }
 
 #[test]

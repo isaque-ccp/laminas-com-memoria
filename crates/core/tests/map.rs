@@ -125,6 +125,27 @@ fn follows_the_path(map: &Map, from: Marker, to: Marker) -> bool {
 }
 
 #[test]
+fn trails_in_generated_areas() {
+    let pieces = laminas_core::areas::Pieces::parse(include_str!("../../../data/pieces.txt")).unwrap();
+    for place in Place::AREAS {
+        for seed in 1..=300 {
+            let mut map = pieces.draw(place, seed);
+            map.open_all();
+            for marker in place.must() {
+                if !matches!(marker, Marker::Spawn(_) | Marker::Champion(_) | Marker::Sign(_)) {
+                    assert!(follows_the_path(&map, way_in(place), marker), "{place:?} {seed} {marker:?}");
+                }
+            }
+            if place == Place::Road {
+                let from = map.first(way_in(place)).unwrap() + vec2(0.0, TILE);
+                let to = map.first(Marker::Exit(Place::Forge)).unwrap();
+                assert!(steps(&map, from, to) as f32 * TILE > (from - to).length() * 1.35, "{seed}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_path_on_the_ground_leads_to_every_important_place() {
     for (place, map) in open_air() {
         for (marker, _) in map.markers() {

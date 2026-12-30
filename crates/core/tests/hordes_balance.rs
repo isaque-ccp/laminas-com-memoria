@@ -37,7 +37,11 @@ fn ready(place: Place, n: u8, seed: u64) -> World {
     for i in 0..w.player.points {
         assert!(w.grow_towards(if i % 2 == 0 { &ATTACK_FIRST } else { &LIFE_FIRST }));
     }
-    let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
+    let mut gear = if let Some(level) = place.area_level() {
+        w.roll_at(Item::Weapon(sword), Rarity::Common, None, level)
+    } else {
+        w.roll_gear(Item::Weapon(sword), Rarity::Common)
+    };
     gear.affixes.clear();
     let id = gear.id;
     w.collect_gear(gear, &mut vec![]);
