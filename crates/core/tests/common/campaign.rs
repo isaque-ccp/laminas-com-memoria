@@ -392,7 +392,7 @@ fn goal(w: &World, lost: u32) -> Option<(Place, Marker)> {
         } else if ready(4) && !w.flags.chests[1] {
             Some((Howling, Marker::Chest(1)))
         } else if w.player.level >= 5 && !w.flags.midway {
-            Some((Heart, Marker::Champion(EnemyKind::Skeleton)))
+            Some((Heart, Marker::Champion(EnemyKind::Stag)))
         } else if ready(6) && !w.flags.stone {
             Some((Outskirts, Marker::Stone))
         } else if ready(7) && !w.flags.duelist {
@@ -531,7 +531,7 @@ fn first_goal(w: &World, trip: Trip) -> (Place, Marker) {
     if w.player.owned.is_empty() { return (Village, Marker::Smith) }
     for place in Place::AREAS {
         if place == Heart && !w.flags.midway {
-            return (Heart, Marker::Champion(EnemyKind::Skeleton));
+            return (Heart, Marker::Champion(EnemyKind::Stag));
         }
         if trip == Trip::Detours && place.optional() && !w.flags.lairs[place.area_level().unwrap() as usize - 1] {
             if w.place == place && let Some(foe) = w.enemies.iter().find(|e| e.den.is_some()) {

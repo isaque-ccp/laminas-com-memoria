@@ -107,7 +107,7 @@ fn both_gates_open_on_the_kill_before_the_chest() {
     w.step(&NONE);
     locked(&w);
     assert!(defeat(&mut w).contains(&Event::WayOpened(Outskirts)));
-    assert!(w.flags.midway && w.flags.beaten(EnemyKind::Skeleton));
+    assert!(w.flags.midway && w.flags.beaten(EnemyKind::Stag));
     assert!(!w.map.veiled(w.map.first(gate).unwrap()));
     assert_eq!(w.den(0), Den::Open);
     w.player.pos = w.map.first(gate).unwrap();
@@ -243,7 +243,8 @@ fn each_area_sets_the_numbers_of_every_rank_and_the_experience_earned() {
 #[test]
 fn bands_only_bring_local_foes() {
     use EnemyKind::*;
-    let kinds: [&[_]; 9] = [&[Slime], &[Slime, Wolf], &[Wolf], &[Wolf, Slime], &[Wolf, Skeleton],
+    let kinds: [&[_]; 9] = [&[Slime], &[Slime, Wolf, Boar], &[Wolf], &[Wolf, Slime, Boar],
+        &[Wolf, Skeleton, Boar],
         &[Skeleton], &[Skeleton], &[Guard, Skeleton], &[Guard]];
     for (place, kinds) in Place::AREAS.into_iter().zip(kinds) {
         for n in bands(place) {

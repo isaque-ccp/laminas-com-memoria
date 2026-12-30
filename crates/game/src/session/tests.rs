@@ -431,7 +431,7 @@ fn every_closed_gate_says_who_holds_it() {
     };
     assert_eq!(
         text,
-        "Falta vencer o Capitão dos Ossos, no Coração da Floresta."
+        "Falta vencer Galhada, o Cervo Antigo, no Coração da Floresta."
     );
     let font = crate::font::for_tests();
     assert!(font.wrap(&text, 276).len() <= 3, "{text}");

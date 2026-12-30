@@ -520,7 +520,7 @@ pub(crate) fn take_shot(
         .filter(|_| facing_it);
     let resist = match shot.kind {
         ShotKind::Lance => Some(AffixKind::BloodRes),
-        ShotKind::Crescent => None,
+        ShotKind::Crescent | ShotKind::Bone => None,
     };
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, shot.damage));
     match (guard, sword) {

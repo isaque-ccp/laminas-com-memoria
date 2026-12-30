@@ -21,10 +21,10 @@ pub(crate) const SMALL_LOOT: f32 = 0.30;
 pub fn band(place: Place, n: u8) -> &'static [(EnemyKind, usize)] {
     match (place, n) {
         (Place::Edge, 0..=2) => &[(Slime, 12)],
-        (Place::Thicket, 0..=2) => &[(Slime, 8), (Wolf, 4)],
+        (Place::Thicket, 0..=2) => &[(Slime, 7), (Wolf, 4), (Boar, 1)],
         (Place::Howling, 0..=2) => &[(Wolf, 10)],
-        (Place::Grove, 0..=2) => &[(Wolf, 6), (Slime, 6)],
-        (Place::Heart, 0..=2) => &[(Skeleton, 4), (Wolf, 6)],
+        (Place::Grove, 0..=2) => &[(Wolf, 5), (Slime, 5), (Boar, 2)],
+        (Place::Heart, 0..=2) => &[(Skeleton, 4), (Wolf, 4), (Boar, 2)],
         (Place::Outskirts | Place::Graveyard, 0..=2) => &[(Skeleton, 12)],
         (Place::Road, 0..=2) => &[(Guard, 7), (Skeleton, 6)],
         (Place::Foundry, 0..=3) => &[(Guard, 14)],

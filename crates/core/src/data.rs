@@ -208,10 +208,17 @@ pub enum EnemyKind {
     Toad,
     /// A serpente do Ninho de Escamas.
     Murasaki,
+    /// O Javali de Musgo, que investe em linha reta, e o Arqueiro de Ossos.
+    Boar,
+    BoneArcher,
+    /// A Lanterna Assombrada flutua e deixa fogo no chão.
+    Lantern,
+    /// Galhada, o Cervo Antigo, o mini chefe do Coração da Floresta.
+    Stag,
 }
 
 impl EnemyKind {
-    pub const ALL: [EnemyKind; 20] = [
+    pub const ALL: [EnemyKind; 24] = [
         EnemyKind::Slime,
         EnemyKind::Wolf,
         EnemyKind::Skeleton,
@@ -232,6 +239,10 @@ impl EnemyKind {
         EnemyKind::Viper,
         EnemyKind::Toad,
         EnemyKind::Murasaki,
+        EnemyKind::Boar,
+        EnemyKind::BoneArcher,
+        EnemyKind::Lantern,
+        EnemyKind::Stag,
     ];
 
     /// Os guardas dos castelos. A grade de cada um tem o mesmo número.
@@ -257,12 +268,12 @@ impl EnemyKind {
         EnemyKind::VASSALS.iter().position(|k| *k == self)
     }
 
-    /// Chefes, guardas de castelo e guardiões de espada: nada os prende, e o que eles deixam não
-    /// se perde.
+    /// Chefes, guardas de castelo, guardiões de espada e o mini chefe: nada os prende, e o que eles
+    /// deixam não se perde.
     pub fn elite(self) -> bool {
         self.boss()
             || self.vassal().is_some()
-            || matches!(self, EnemyKind::Duelist | EnemyKind::Gardener)
+            || matches!(self, EnemyKind::Duelist | EnemyKind::Gardener | EnemyKind::Stag)
     }
 
     /// Quem avança em linha reta no especial, com uma lança ou com as presas.
@@ -277,7 +288,11 @@ impl EnemyKind {
     pub fn casts(self) -> bool {
         matches!(
             self,
-            EnemyKind::Acolyte | EnemyKind::HighAcolyte | EnemyKind::Apothecary
+            EnemyKind::Acolyte
+                | EnemyKind::HighAcolyte
+                | EnemyKind::Apothecary
+                | EnemyKind::BoneArcher
+                | EnemyKind::Lantern
         )
     }
 }
@@ -357,6 +372,39 @@ pub struct EnemyDef {
     /// A vida e o dano da versão pequena, que anda em bandos.
     #[serde(default)]
     pub small: Option<(f32, f32)>,
+    /// A mira de quem atira trava tanto tempo antes do tiro.
+    #[serde(default)]
+    pub lock_s: f32,
+    /// O salto para trás de quem atira.
+    #[serde(default)]
+    pub hop: Option<HopDef>,
+    /// O fogo que fica no chão.
+    #[serde(default)]
+    pub blaze: Option<BlazeDef>,
+    /// O coice em quem fica nas costas. `range` é a distância em que o prepara.
+    #[serde(default)]
+    pub kick: Option<TrickDef>,
+}
+
+/// O salto para trás: com o jogador a menos de `near`, pula até `far`, e só de novo `every_s` depois.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct HopDef {
+    pub near: f32,
+    pub far: f32,
+    pub hop_s: f32,
+    pub every_s: f32,
+}
+
+/// Uma área que queima: o aviso, quanto dura, de quanto em quanto fere quem fica, quantas cada um
+/// mantém acesas e a parte do dano dele que cada ferida leva.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct BlazeDef {
+    pub radius: f32,
+    pub warn_s: f32,
+    pub burn_s: f32,
+    pub every_s: f32,
+    pub limit: usize,
+    pub power: f32,
 }
 
 /// O que muda em um inimigo quando ele é o campeão de um covil. O resto é igual ao dos outros.

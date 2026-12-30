@@ -82,9 +82,13 @@ impl Place {
             Place::Thicket => &[Marker::Chest(0)],
             Place::Howling => &[Marker::Chest(1), Marker::Den(0), Marker::Champion(EnemyKind::Wolf)],
             Place::Grove => &[Marker::Shrine(0)],
-            // Até a entrega 3, o Capitão dos Ossos é o mini chefe daqui, e não aparece nas Ruínas de Fora.
-            Place::Heart => &[Marker::Den(0), Marker::Champion(EnemyKind::Skeleton)],
-            Place::Outskirts => &[Marker::Stone, Marker::Shrine(1)],
+            Place::Heart => &[Marker::Den(0), Marker::Champion(EnemyKind::Stag)],
+            Place::Outskirts => &[
+                Marker::Stone,
+                Marker::Shrine(1),
+                Marker::Den(0),
+                Marker::Champion(EnemyKind::Skeleton),
+            ],
             Place::Graveyard => &[
                 Marker::Spawn(EnemyKind::Duelist),
                 Marker::Den(0),
@@ -126,7 +130,7 @@ impl Pieces {
                     let piece = Map::parse(&rows).map_err(|e| format!("{name}: {e}"))?;
                     let height = match name {
                         "entrada" | "passagem" => 7,
-                        "altar" | "ferreiro" | "slime" | "pedra" => 14,
+                        "altar" | "ferreiro" | "slime" | "pedra" | "ossario" => 14,
                         _ => 25,
                     };
                     if piece.w > 23 || piece.h > height {
@@ -148,7 +152,8 @@ impl Pieces {
             }
         }
         for key in ["portal", "dupla", "entrada", "passagem", "fogo", "ferreiro", "altar",
-                    "pedra", "slime", "matilha", "duelista", "sentinela", "capitao", "fortaleza"] {
+                    "pedra", "slime", "matilha", "duelista", "sentinela", "capitao", "ossario",
+                    "fortaleza"] {
             if !pieces.contains_key(key) {
                 return Err(format!("falta o pedaço {key}"));
             }
@@ -340,7 +345,12 @@ impl Area<'_> {
             Thicket => vec![("ferreiro", None), ("passagem", Some(Howling))],
             Howling => vec![("ferreiro", None)],
             Grove => vec![("altar", None)],
-            Outskirts => vec![("pedra", None), ("altar", None), ("passagem", Some(Graveyard))],
+            Outskirts => vec![
+                ("pedra", None),
+                ("altar", None),
+                ("passagem", Some(Graveyard)),
+                ("ossario", None),
+            ],
             Road => vec![("passagem", Some(Foundry))],
             _ => vec![],
         };
@@ -499,12 +509,19 @@ impl Area<'_> {
     fn populate(&mut self, route: &[Point]) {
         use EnemyKind::*;
         use Place::*;
-        let kinds: &[_] = match self.place {
-            Edge => &[Slime], Thicket => &[Slime, Wolf], Howling => &[Wolf],
-            Grove => &[Wolf, Slime], Heart => &[Wolf, Skeleton],
-            Outskirts | Graveyard => &[Skeleton], Road => &[Guard, Skeleton],
-            Foundry => &[Guard], _ => unreachable!(),
+        // Quantos de cada em cada leva: os novos são poucos e não tomam o lugar dos de sempre.
+        let kinds: &[(EnemyKind, usize)] = match self.place {
+            Edge => &[(Slime, 11), (Boar, 1)],
+            Thicket => &[(Slime, 4), (Wolf, 4), (Boar, 1)],
+            Howling => &[(Wolf, 1)],
+            Grove => &[(Wolf, 4), (Slime, 4), (Boar, 2)],
+            Heart => &[(Wolf, 4), (Skeleton, 4), (Boar, 2)],
+            Outskirts | Graveyard => &[(Skeleton, 6), (BoneArcher, 2)],
+            Road => &[(Guard, 6), (Skeleton, 6), (BoneArcher, 1), (Lantern, 2)],
+            Foundry => &[(Guard, 5), (Lantern, 1)],
+            _ => unreachable!(),
         };
+        let mut bag = Vec::new();
         // A borda sólida deixa visitar os quatro vizinhos sem testar os limites.
         let mut blocked: Vec<_> = self.tiles.iter().map(|t| t.solid()).collect();
         let mut safe = Vec::new();
@@ -540,7 +557,12 @@ impl Area<'_> {
             }
             let pos = center(at);
             if safe.iter().any(|&(p, r)| (pos - p).dot(pos - p) < r) { return false; }
-            let kind = kinds[area.rng.below(kinds.len())];
+            // Tira de um saco, para nenhum dos poucos faltar em um mapa.
+            if bag.is_empty() {
+                let each = kinds.iter().flat_map(|&(kind, n)| std::iter::repeat_n(kind, n));
+                bag.extend(each);
+            }
+            let kind = bag.swap_remove(area.rng.below(bag.len()));
             area.markers.push((Marker::Spawn(kind), pos));
             safe.push((pos, (2.0 * TILE).powi(2)));
             true

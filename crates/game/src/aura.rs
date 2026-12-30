@@ -4,7 +4,7 @@ use std::f32::consts::{PI, TAU};
 
 use laminas_core::blood::Burst;
 use laminas_core::data::{EnemyKind, SwordId};
-use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::enemy::{Enemy, EnemyState, KICKED};
 use laminas_core::field::Rampart;
 use laminas_core::lands::Realm;
 use laminas_core::math::{Vec2 as Pos, ticks};
@@ -700,12 +700,49 @@ pub fn lane(at: Pos, dir: Pos, (long, half): (f32, f32), grown: f32, clock: u32)
     draw_line(a.x, a.y, b.x, b.y, 1.5, WHITE);
 }
 
+/// A linha que o arqueiro mira: clara enquanto acompanha, e vermelha e grossa quando trava.
+pub fn aim(from: Pos, to: Pos, locked: bool) {
+    let (wide, color) = if locked { (2.0, LIFE) } else { (1.0, faded(WHITE, 0.55)) };
+    // A flecha sai da altura do arco.
+    draw_line(from.x, from.y - 5.0, to.x, to.y - 5.0, wide + 1.5, faded(NIGHT, 0.35));
+    draw_line(from.x, from.y - 5.0, to.x, to.y - 5.0, wide, color);
+}
+
+/// O leque atrás de Galhada, onde o coice pega. `rings` desenha só o contorno.
+pub fn kick(at: Pos, dir: Pos, reach: f32, grown: f32, rings: bool) {
+    let back = (-dir.y).atan2(-dir.x);
+    let wide = (-KICKED).acos();
+    let rim = |n: i32, r: f32| {
+        let a = back + wide * n as f32 / 8.0;
+        vec2(at.x + a.cos() * r, at.y + a.sin() * r)
+    };
+    for n in -8..8 {
+        if !rings {
+            let color = faded(VIOLET, 0.28);
+            draw_triangle(vec2(at.x, at.y), rim(n, reach), rim(n + 1, reach), color);
+        }
+        for (r, color) in [(reach, VIOLET), (reach * grown, WHITE)] {
+            let (a, b) = (rim(n, r), rim(n + 1, r));
+            draw_line(a.x, a.y, b.x, b.y, 1.5, color);
+        }
+    }
+}
+
+/// O chão que está queimando, com a beira onde a ferida começa.
+pub fn embers(at: Pos, radius: f32, color: Color) {
+    draw_circle(at.x, at.y, radius, faded(color, 0.14));
+    draw_circle_lines(at.x, at.y, radius, 1.0, faded(color, 0.8));
+}
+
+const ROOT: Color = Color::new(0.35, 0.90, 0.66, 1.0);
+
 /// A cor do que vai subir de um círculo.
 pub fn burst_color(kind: Burst) -> Color {
     match kind {
         Burst::Blood => LIFE,
         Burst::Fire => ORANGE,
         Burst::Venom => VENOM,
+        Burst::Root => ROOT,
     }
 }
 

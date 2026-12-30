@@ -53,7 +53,7 @@ fn check(mut map: Map) {
         assert!((fire[1] - (start + end) * 0.5).length() < 45.0 * TILE);
     }
     if place == Place::Heart {
-        let boss = map.first(Champion(EnemyKind::Skeleton)).unwrap();
+        let boss = map.first(Champion(EnemyKind::Stag)).unwrap();
         let seen = visit(&map, start, None);
         let reached = |p| {
             let (x, y) = tile_of(p);
@@ -66,7 +66,7 @@ fn check(mut map: Map) {
     }
     map.open_all();
     if place == Place::Heart {
-        let bypass = visit(&map, start, map.first(Champion(EnemyKind::Skeleton)));
+        let bypass = visit(&map, start, map.first(Champion(EnemyKind::Stag)));
         let (x, y) = tile_of(map.first(Exit(Place::Outskirts)).unwrap());
         assert!(!bypass[y as usize * map.w + x as usize], "atalho por fora da clareira");
     }
@@ -88,10 +88,11 @@ fn check(mut map: Map) {
     }
     use EnemyKind::*;
     let kinds: &[_] = match place {
-        Place::Edge => &[Slime], Place::Thicket | Place::Grove => &[Slime, Wolf],
-        Place::Howling => &[Wolf], Place::Heart => &[Wolf, Skeleton],
-        Place::Outskirts => &[Skeleton], Place::Graveyard => &[Skeleton, Duelist],
-        Place::Road => &[Guard, Skeleton], Place::Foundry => &[Guard], _ => unreachable!(),
+        Place::Edge => &[Slime, Boar], Place::Thicket | Place::Grove => &[Slime, Wolf, Boar],
+        Place::Howling => &[Wolf], Place::Heart => &[Wolf, Skeleton, Boar],
+        Place::Outskirts => &[Skeleton, BoneArcher], Place::Graveyard => &[Skeleton, Duelist, BoneArcher],
+        Place::Road => &[Guard, Skeleton, BoneArcher, Lantern], Place::Foundry => &[Guard, Lantern],
+        _ => unreachable!(),
     };
     for &kind in kinds { assert!(map.first(Spawn(kind)).is_some()); }
     for &(marker, p) in map.markers() {

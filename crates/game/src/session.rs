@@ -719,7 +719,7 @@ impl Session {
                 self.frozen = FINISH_STOP;
                 self.shake = SHAKE;
             }
-            Event::Trick { pos, .. } => self.show(FxKind::Dust, pos),
+            Event::Trick { pos, .. } | Event::Beast { pos, .. } => self.show(FxKind::Dust, pos),
             Event::Caught { pos } => self.show(FxKind::Catch, pos),
             Event::Landed { pos, radius } => {
                 self.show(FxKind::Quake { radius }, pos);
@@ -769,6 +769,11 @@ impl Session {
                     _ => return,
                 };
                 self.show(FxKind::Word(word), player);
+            }
+            Event::Scorched { .. } => self.show(FxKind::Spark, player),
+            Event::Crashed { pos } => {
+                self.show(FxKind::Dust, pos);
+                self.shake = SHAKE;
             }
             Event::Endured { .. } => {
                 self.show(FxKind::Spark, player);
@@ -981,8 +986,8 @@ impl Session {
                 self.save_due = true;
             }
             Event::PortalSealed(Place::Outskirts) => {
-                let boss = &self.world.data.champion(EnemyKind::Skeleton).name;
-                let text = format!("Falta vencer o {boss}, no {}.", place_name(Place::Heart));
+                let boss = &self.world.data.enemy(EnemyKind::Stag).name;
+                let text = format!("Falta vencer {boss}, no {}.", place_name(Place::Heart));
                 self.moment = Some(Moment::Say(text));
             }
             Event::PortalSealed(to) => {

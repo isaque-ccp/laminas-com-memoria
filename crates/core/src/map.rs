@@ -252,6 +252,7 @@ fn cell(c: char) -> Option<Cell> {
         'ŝ' => Cell::Marker(Champion(EnemyKind::Slime)),
         'ŵ' => Cell::Marker(Champion(EnemyKind::Wolf)),
         'ê' => Cell::Marker(Champion(EnemyKind::Skeleton)),
+        'ĥ' => Cell::Marker(Champion(EnemyKind::Stag)),
         'ĝ' => Cell::Marker(Champion(EnemyKind::Guard)),
         'ď' => Cell::Marker(Champion(EnemyKind::Duelist)),
         'ľ' => Cell::Marker(Champion(EnemyKind::Leech)),
@@ -572,34 +573,61 @@ impl Map {
     }
 
     pub(crate) fn blocked(&self, pos: Vec2, half: Vec2) -> bool {
+        self.covers(pos, half, |x, y| self.solid(x, y))
+    }
+
+    /// Se um corpo neste ponto encosta em árvore, muro, lápide ou outra coisa que não seja água.
+    pub(crate) fn walled(&self, pos: Vec2, half: Vec2) -> bool {
+        self.covers(pos, half, |x, y| self.barrier(x, y))
+    }
+
+    /// Se nada além de água fica no caminho reto entre os dois pontos.
+    pub(crate) fn open_line(&self, from: Vec2, to: Vec2) -> bool {
+        line(from, to).all(|(x, y)| !self.barrier(x, y))
+    }
+
+    fn barrier(&self, x: i32, y: i32) -> bool {
+        self.solid(x, y) && self.tile(x, y) != Tile::Water
+    }
+
+    fn covers(&self, pos: Vec2, half: Vec2, hit: impl Fn(i32, i32) -> bool) -> bool {
         // Encostar na borda de um bloco não é entrar nele.
         const EDGE: f32 = 0.001;
         let first = |v: f32| ((v + EDGE) / TILE).floor() as i32;
         let last = |v: f32| ((v - EDGE) / TILE).floor() as i32;
         (first(pos.y - half.y)..=last(pos.y + half.y))
-            .any(|y| (first(pos.x - half.x)..=last(pos.x + half.x)).any(|x| self.solid(x, y)))
+            .any(|y| (first(pos.x - half.x)..=last(pos.x + half.x)).any(|x| hit(x, y)))
     }
 
     /// Move um corpo de meia-medida `half`, um eixo por vez, encostando nas paredes.
     pub fn slide(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
+        self.slide_past(pos, half, delta, |p| self.blocked(p, half))
+    }
+
+    /// O mesmo para quem flutua: passa por cima da água e da lava.
+    pub(crate) fn drift(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
+        self.slide_past(pos, half, delta, |p| self.walled(p, half))
+    }
+
+    fn slide_past(&self, pos: Vec2, half: Vec2, delta: Vec2, stops: impl Fn(Vec2) -> bool) -> Vec2 {
         // Avanços longos vão aos poucos, para não pular por cima de uma parede.
         let pieces = (delta.length() / (TILE / 2.0)).ceil().max(1.0);
         let piece = delta * (1.0 / pieces);
-        (0..pieces as u32).fold(pos, |p, _| self.slide_piece(p, half, piece))
+        (0..pieces as u32).fold(pos, |p, _| slide_piece(p, half, piece, &stops))
     }
+}
 
-    fn slide_piece(&self, pos: Vec2, half: Vec2, delta: Vec2) -> Vec2 {
-        let mut p = pos;
-        p.x += delta.x;
-        if self.blocked(p, half) {
-            p.x = snap(pos.x, half.x, delta.x);
-        }
-        p.y += delta.y;
-        if self.blocked(p, half) {
-            p.y = snap(pos.y, half.y, delta.y);
-        }
-        p
+fn slide_piece(pos: Vec2, half: Vec2, delta: Vec2, stops: &impl Fn(Vec2) -> bool) -> Vec2 {
+    let mut p = pos;
+    p.x += delta.x;
+    if stops(p) {
+        p.x = snap(pos.x, half.x, delta.x);
     }
+    p.y += delta.y;
+    if stops(p) {
+        p.y = snap(pos.y, half.y, delta.y);
+    }
+    p
 }
 
 const STEPS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];

@@ -4,12 +4,12 @@ use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use laminas_core::blood::{Burst, THORN_UP, Thorn};
+use laminas_core::blood::{Blaze, Burst, THORN_UP, Thorn};
 use laminas_core::boss::{Boss, BossMove};
 use laminas_core::branch::Branch;
 use laminas_core::data::{EnemyKind, SwordId, SwordKind};
 use laminas_core::dens::Den;
-use laminas_core::enemy::{Enemy, EnemyState};
+use laminas_core::enemy::{Enemy, EnemyState, StagMove};
 use laminas_core::field::WaveKind;
 use laminas_core::lands::{Lands, Place};
 use laminas_core::loot::{CharmKind, Drop, ORB_STEPS, Prize, Rarity};
@@ -116,6 +116,8 @@ enum Body<'a> {
     Block(usize),
     /// Espinhos de sangue de pé.
     Thorns(&'a Thorn),
+    /// Uma chama do fogo que a Lanterna deixou: a do meio ou a de um lado.
+    Blaze(&'a Blaze, i32),
     /// Um amuleto ou uma gota de vida no chão.
     Drop(&'a Drop),
     Player,
@@ -404,7 +406,8 @@ impl Canvas {
         let open = world.map.portal_open(to);
         let mut rows: Vec<(String, Color)> = vec![(name, portal_light(to))];
         if !open && to == Place::Outskirts {
-            rows.push(("Falta vencer o Capitão dos Ossos,".into(), FADED));
+            let boss = &world.data.enemy(EnemyKind::Stag).name;
+            rows.push((format!("Falta vencer {boss},"), FADED));
             rows.push((format!("no {}", place_name(Place::Heart)), FADED));
         } else if !open
             && let Some(boss) = to.warden()
@@ -597,10 +600,17 @@ impl Canvas {
         if let Some((at, radius, color)) = session.farewell.as_ref().and_then(Farewell::light) {
             add(at, radius, color);
         }
+        for blaze in world.blood.blazes.iter().filter(|b| b.wait == 0) {
+            add(blaze.pos, 60.0, FIRE);
+        }
+        for foe in world.enemies.iter().filter(|e| e.kind == EnemyKind::Lantern && !e.stunned()) {
+            add(foe.pos, 44.0, FIRE);
+        }
         for shot in &world.shots {
             let color = match shot.kind {
                 ShotKind::Crescent => aura::VIOLET,
                 ShotKind::Lance => aura::PINK,
+                ShotKind::Bone => PALE,
             };
             add(shot.pos, 40.0, color);
         }
@@ -767,6 +777,13 @@ impl Canvas {
         }
         let risen = world.blood.thorns.iter().filter(|t| t.wait == 0);
         bodies.extend(risen.map(|t| (t.pos.y + 7.0, Body::Thorns(t))));
+        for blaze in world.blood.blazes.iter().filter(|b| b.wait == 0) {
+            for side in -1..=1 {
+                // A do meio fica um pouco à frente das outras.
+                let foot = blaze.pos.y + if side == 0 { 6.0 } else { 3.0 };
+                bodies.push((foot, Body::Blaze(blaze, side)));
+            }
+        }
         for drop in world.drops.iter().filter(|d| near(d.pos)) {
             bodies.push((drop.pos.y + 3.0, Body::Drop(drop)));
             seen.push(drop.pos);
@@ -799,6 +816,8 @@ impl Canvas {
                 EnemyKind::Bragar => 2.6,
                 EnemyKind::Akane => 1.7,
                 EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech | EnemyKind::Viper => 1.2,
+                EnemyKind::Boar => 1.3,
+                EnemyKind::Stag => 2.2,
                 EnemyKind::Toad => 1.4,
                 kind if kind.vassal().is_some() => 1.6,
                 _ => 1.0,
@@ -854,13 +873,29 @@ impl Canvas {
                         up if up + 4 > THORN_UP => 0,
                         up => 1 + up / 3 % 2,
                     };
-                    let row = if thorn.kind == Burst::Fire { 0 } else { 3 };
                     let look = Look {
                         scale: thorn.radius / 13.0,
                         ..Look::default()
                     };
                     let (x, y) = (thorn.pos.x - 16.0, thorn.pos.y - 22.0);
-                    self.sprite(Sheet::Bursts, row + step, x, y, look);
+                    let (sheet, frame) = match thorn.kind {
+                        // Brotam, ficam altas e murcham.
+                        Burst::Root if thorn.up < 3 => (Sheet::Roots, 1),
+                        Burst::Root if thorn.up + 4 > THORN_UP => (Sheet::Roots, 3),
+                        Burst::Root => (Sheet::Roots, 2),
+                        Burst::Venom => (Sheet::Bursts, 3 + step),
+                        _ => (Sheet::Bursts, step),
+                    };
+                    self.sprite(sheet, frame, x, y, look);
+                }
+                Body::Blaze(blaze, side) => {
+                    // Uma chama no meio e duas dos lados, que baixam antes de apagar.
+                    let x = blaze.pos.x + *side as f32 * blaze.radius * 0.55;
+                    let step = (session.clock + (*side + 1) as u32 * 5) / 6 % 2;
+                    let frame = if blaze.left < 20 { 0 } else { 1 + step };
+                    let scale = if *side == 0 { 0.95 } else { 0.75 };
+                    let look = Look { scale, ..Look::default() };
+                    self.sprite(Sheet::Bursts, frame, x - 16.0, blaze.pos.y - 20.0, look);
                 }
                 Body::Thorns(thorn) => {
                     // Sobem de uma vez e afundam no fim.
@@ -920,6 +955,39 @@ impl Canvas {
         self.sprite(Sheet::Fx, SHADOW_FRAME, at.x - 8.0, at.y - 4.5, look);
     }
 
+    /// Os avisos dos inimigos das áreas: a corrida, o coice, a mira e o fogo por acender. Com
+    /// `rings`, só os contornos, que passam por cima dos efeitos do jogador.
+    fn beast_warnings(&self, session: &Session, rings: bool) {
+        let world = &session.world;
+        for enemy in &world.enemies {
+            let def = world.data.foe(enemy);
+            let EnemyState::Windup { left } = enemy.state else { continue };
+            let grown = |all: f32| 1.0 - left as f32 / ticks(all) as f32;
+            if let Some(kick) = def.kick.filter(|_| enemy.stag_move() == Some(StagMove::Kick)) {
+                aura::kick(enemy.pos, enemy.dir, kick.reach, grown(kick.windup_s), rings);
+            } else if let Some(dir) = enemy.charge_dir() {
+                let (size, grown) = ((def.lunge, def.size), grown(def.windup_s));
+                if rings {
+                    aura::lane_ring(enemy.pos, dir, size, grown);
+                } else {
+                    aura::lane(enemy.pos, dir, size, grown, session.clock);
+                }
+            } else if let Some((from, to, locked)) = world.aim_line(enemy) {
+                aura::aim(from, to, locked);
+            }
+        }
+        for blaze in &world.blood.blazes {
+            let grown = 1.0 - blaze.wait as f32 / blaze.warned.max(1) as f32;
+            if blaze.wait == 0 {
+                aura::embers(blaze.pos, blaze.radius, FIRE);
+            } else if rings {
+                aura::danger_ring(blaze.pos, blaze.radius, grown, FIRE);
+            } else {
+                aura::danger(blaze.pos, blaze.radius, grown, session.clock, FIRE);
+            }
+        }
+    }
+
     /// Mostra no chão até onde vão os ataques especiais e o tremor de Bragar.
     fn warnings(&self, session: &Session, stage: &Stage) {
         let world = &session.world;
@@ -947,6 +1015,7 @@ impl Canvas {
             let color = aura::burst_color(thorn.kind);
             aura::danger(thorn.pos, thorn.radius, grown, session.clock, color);
         }
+        self.beast_warnings(session, false);
         let Some(boss) = &world.boss else { return };
         let found = world.enemies.iter().find(|e| e.kind == boss.kind);
         let Some(body) = found else { return };
@@ -990,6 +1059,7 @@ impl Canvas {
             let color = aura::burst_color(thorn.kind);
             aura::danger_ring(thorn.pos, thorn.radius, grown, color);
         }
+        self.beast_warnings(session, true);
         // Os avisos de Murasaki voltam por cima só quando um golpe do jogador pode tapá-los.
         // Os rastros do bastão, das adagas e dos punhos também chegam longe o bastante para tapar.
         let casting = matches!(&world.player.action, Action::Attack(a)
@@ -1266,6 +1336,42 @@ impl Canvas {
                 };
                 (Sheet::Akane, frame)
             }
+            EnemyKind::Boar => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if preparing => 9,
+                    () if striking => [8, 10][(clock / 5 % 2) as usize],
+                    () if moving => 4 + clock / 6 % 4,
+                    () => clock / 18 % 4,
+                };
+                (Sheet::Boar, frame)
+            }
+            EnemyKind::BoneArcher | EnemyKind::Lantern => {
+                let frame = match () {
+                    () if enemy.stunned() => 11,
+                    () if enemy.hopping() => 8,
+                    () if preparing => 9,
+                    () if striking => 10,
+                    () if moving => 4 + clock / 8 % 4,
+                    () => clock / 16 % 4,
+                };
+                let archer = enemy.kind == EnemyKind::BoneArcher;
+                (if archer { Sheet::BoneArcher } else { Sheet::Lantern }, frame)
+            }
+            EnemyKind::Stag => {
+                let frame = match (enemy.stag_move(), preparing) {
+                    _ if enemy.stunned() => 15,
+                    (Some(StagMove::Charge), true) => 8,
+                    (Some(StagMove::Charge), false) => 9 + clock / 6 % 2,
+                    (Some(StagMove::Kick), true) => 11,
+                    (Some(StagMove::Kick), false) => 12,
+                    (Some(StagMove::Roots), true) => 13,
+                    (Some(StagMove::Roots), false) => 14,
+                    _ if moving => 4 + clock / 8 % 4,
+                    _ => clock / 18 % 4,
+                };
+                (Sheet::Stag, frame)
+            }
             // Desenhada à parte, no começo desta função.
             EnemyKind::Murasaki => return,
         };
@@ -1279,6 +1385,7 @@ impl Canvas {
         let hides = match enemy.kind {
             EnemyKind::Bragar => gap.x.abs() < 24.0 && (0.0..46.0).contains(&gap.y),
             EnemyKind::Akane => gap.x.abs() < 14.0 && (0.0..30.0).contains(&gap.y),
+            EnemyKind::Stag => gap.x.abs() < 24.0 && (0.0..40.0).contains(&gap.y),
             kind if kind.vassal().is_some() => gap.x.abs() < 13.0 && (0.0..28.0).contains(&gap.y),
             _ => false,
         };
@@ -1343,6 +1450,9 @@ impl Canvas {
                 EnemyKind::Akane => 34.0,
                 EnemyKind::Murasaki => 28.0,
                 EnemyKind::Slime | EnemyKind::Wolf | EnemyKind::Leech => 13.0,
+                EnemyKind::Boar => 16.0,
+                EnemyKind::BoneArcher | EnemyKind::Lantern => 25.0,
+                EnemyKind::Stag => 46.0,
                 EnemyKind::Viper => 17.0,
                 kind if kind.vassal().is_some() => 32.0,
                 EnemyKind::Gardener => 27.0,
@@ -1551,6 +1661,11 @@ impl Canvas {
                 ShotKind::Crescent => {
                     let tint = Color::new(1.0, 0.55, 0.85, 1.0);
                     self.crescent(shot.pos, shot.dir, ahead, SwordId::LuaPartida, tint);
+                }
+                ShotKind::Bone => {
+                    let look = Look { turn: ahead, ..Look::default() };
+                    let (x, y) = (shot.pos.x - 8.0, shot.pos.y - 5.0 - 8.0);
+                    self.sprite(Sheet::BoneArrow, session.clock / 6 % 2, x, y, look);
                 }
                 ShotKind::Lance => {
                     let look = Look {

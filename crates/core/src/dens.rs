@@ -66,7 +66,7 @@ impl World {
         self.den_levels[usize::from(n)] = self.data.foe(champion).level;
         self.let_fall(Prize::Orb, champion.pos + vec2(0.0, 5.0));
         events.push(Event::DenOpened);
-        if self.place == Place::Heart && champion.kind == EnemyKind::Skeleton && !self.flags.midway {
+        if self.place == Place::Heart && champion.kind == EnemyKind::Stag && !self.flags.midway {
             self.flags.midway = true;
             self.open_ways();
             events.push(Event::WayOpened(Place::Outskirts));

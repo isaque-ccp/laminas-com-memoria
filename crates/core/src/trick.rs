@@ -27,6 +27,8 @@ const SHOT_SPEED: f32 = 2.6;
 const SHOT_RANGE: f32 = 170.0;
 const LANCE_SPEED: f32 = 2.9;
 const LANCE_RANGE: f32 = 210.0;
+const BONE_SPEED: f32 = 3.6;
+pub(crate) const BONE_RANGE: f32 = 200.0;
 /// Quanto as lanças do leque se afastam, em radianos.
 pub(crate) const FAN: f32 = 0.32;
 pub const SHOT_RADIUS: f32 = 8.0;
@@ -39,6 +41,8 @@ pub enum ShotKind {
     Crescent,
     /// A lança de sangue do Acólito e de Akane.
     Lance,
+    /// A flecha do Arqueiro de Ossos.
+    Bone,
 }
 
 /// Algo que voa até o jogador.
@@ -80,10 +84,23 @@ impl Shot {
         }
     }
 
+    pub(crate) fn arrow(source: EntityId, pos: Vec2, dir: Vec2, damage: f32) -> Self {
+        Shot {
+            source,
+            pos,
+            dir,
+            kind: ShotKind::Bone,
+            damage,
+            left: BONE_RANGE,
+            dodged: false,
+        }
+    }
+
     fn speed(&self) -> f32 {
         match self.kind {
             ShotKind::Crescent => SHOT_SPEED,
             ShotKind::Lance => LANCE_SPEED,
+            ShotKind::Bone => BONE_SPEED,
         }
     }
 }

@@ -112,7 +112,7 @@ impl Place {
     /// O chefe que precisa cair para o portal deste mundo se abrir.
     pub fn warden(self) -> Option<EnemyKind> {
         match self {
-            Place::Outskirts => Some(EnemyKind::Skeleton),
+            Place::Outskirts => Some(EnemyKind::Stag),
             Place::Crimson => Some(EnemyKind::Bragar),
             Place::Swamp => Some(EnemyKind::Akane),
             _ => None,

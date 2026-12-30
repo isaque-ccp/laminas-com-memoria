@@ -56,7 +56,8 @@ fn a_champion_is_a_stronger_version_of_an_enemy_of_that_world() {
     for place in den_places() {
         let w = arrived(place);
         let (_, top) = place.world().levels().unwrap();
-        for champion in w.enemies.iter().filter(|e| e.den.is_some()) {
+        // Galhada é um mini chefe único, e não a versão maior de um comum.
+        for champion in w.enemies.iter().filter(|e| e.den.is_some() && e.kind != EnemyKind::Stag) {
             let mut plain = champion.clone();
             plain.den = None;
             let (own, common) = (w.data.foe(champion), w.data.foe(&plain));

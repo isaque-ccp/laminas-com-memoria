@@ -14,7 +14,7 @@ use laminas_core::world::{Event, World};
 use std::sync::LazyLock;
 
 const N: usize = 20_000;
-const COMMON: [(EnemyKind, f32, f32); 9] = [
+const COMMON: [(EnemyKind, f32, f32); 12] = [
     (EnemyKind::Slime, 0.12, 0.06),
     (EnemyKind::Wolf, 0.13, 0.07),
     (EnemyKind::Skeleton, 0.14, 0.10),
@@ -24,6 +24,9 @@ const COMMON: [(EnemyKind, f32, f32); 9] = [
     (EnemyKind::Scaled, 0.18, 0.14),
     (EnemyKind::Viper, 0.18, 0.12),
     (EnemyKind::Toad, 0.18, 0.13),
+    (EnemyKind::Boar, 0.13, 0.07),
+    (EnemyKind::BoneArcher, 0.14, 0.10),
+    (EnemyKind::Lantern, 0.15, 0.12),
 ];
 
 fn defeat(w: &mut World, kind: EnemyKind) -> Vec<Event> {

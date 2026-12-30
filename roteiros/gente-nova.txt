@@ -1,0 +1,46 @@
+# Os três inimigos novos e Galhada: cada aviso e cada golpe.
+semente 3
+classe ronin
+menu confirma
+tudo
+equipa
+espada 2
+vai mata
+perto fogueira
+200
+especial javali -70 0
+12
+foto 01-javali-aviso
+40
+foto 02-javali-corre
+vai cemiterio
+perto fogueira
+200
+especial arqueiro 80 -10
+10
+foto 03-arqueiro-mira
+35
+foto 04-arqueiro-trava
+14
+foto 05-flecha
+vai fundicao
+perto fogueira
+200
+especial lanterna 60 -20
+12
+foto 06-lanterna-aviso
+40
+foto 07-lanterna-marca
+50
+foto 08-lanterna-fogo
+vai coracao
+perto campeao
+200
+foto 09-galhada
+especial galhada 70 10
+14
+foto 10-galhada-raizes-aviso
+50
+foto 11-galhada-marcas
+14
+foto 12-galhada-raizes
