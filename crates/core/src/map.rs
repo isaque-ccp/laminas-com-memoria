@@ -42,7 +42,7 @@ pub enum Tile {
 }
 
 impl Tile {
-    fn solid(self) -> bool {
+    pub(crate) fn solid(self) -> bool {
         !matches!(
             self,
             Tile::Grass
@@ -99,7 +99,7 @@ pub enum Marker {
 
 impl Marker {
     /// Pessoas e objetos ocupam o bloco; portas e lugares de nascer, não.
-    fn solid(self) -> bool {
+    pub(crate) fn solid(self) -> bool {
         !matches!(
             self,
             Marker::Start
@@ -444,6 +444,9 @@ impl Map {
     /// Se o portal da vila para este mundo está aberto. Os que nenhum chefe fecha estão sempre.
     pub fn portal_open(&self, to: Place) -> bool {
         let mut worlds = Place::WORLDS.iter().zip(self.unveiled);
+        if to == Place::Outskirts {
+            return worlds.any(|(world, open)| matches!(world, Place::Ruins | Place::Outskirts) && open);
+        }
         to.warden().is_none() || worlds.any(|(world, open)| *world == to && open)
     }
 
