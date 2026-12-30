@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::ailment::Theme;
 use crate::blades::{Blade, Tally};
-use crate::blood::{Blaze, Blood, roomy};
+use crate::blood::{Blaze, Blood, Burst, roomy};
 use crate::boss::BossMove;
 use crate::boss::{Boss, Stage};
 use crate::branch::Branch;
@@ -1544,7 +1544,9 @@ impl World {
                 }
                 self.shots.extend(enemy.volley(def));
                 for mark in enemy.marks(target.0) {
-                    if roomy(&self.map, mark.pos) {
+                    // As raízes correm pelo chão: um obstáculo entre Galhada e o ponto as segura.
+                    let reaches = mark.kind != Burst::Root || self.map.open_line(pos, mark.pos);
+                    if reaches && roomy(&self.map, mark.pos) {
                         let spot = (mark.pos, mark.radius);
                         self.blood
                             .mark(mark.kind, spot, mark.wait, def.damage * mark.power);

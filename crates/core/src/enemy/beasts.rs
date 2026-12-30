@@ -13,6 +13,8 @@ const BEHIND_S: f32 = 0.40;
 /// O que conta como costas: o cosseno do ângulo com a frente, para preparar e para acertar.
 const BEHIND: f32 = -0.5;
 pub const KICKED: f32 = -0.3;
+/// Quantos pixels a investida pode sair da faixa antes de contar como batida.
+const STRAY: f32 = 3.0;
 /// A que distância a Lanterna chega entre um fogo e outro, e quantos passos espera para o próximo.
 pub(super) const HOVER: f32 = 28.0;
 pub(super) const HOVER_WAIT: u32 = 90;
@@ -33,6 +35,8 @@ pub(crate) struct Moves {
     pub crashed: bool,
     halted: bool,
     kicking: bool,
+    /// Quanto a investida já saiu da faixa avisada, para um lado ou para o outro.
+    strayed: f32,
     /// Passos seguidos com o jogador nas costas.
     behind: u32,
     /// Passos que faltam do salto para trás, o passo dele e a espera até o próximo.
@@ -45,6 +49,7 @@ impl Moves {
     /// Um golpe novo apaga o que sobrou do anterior.
     pub(super) fn start(&mut self) {
         (self.crashed, self.halted, self.kicking, self.hop) = (false, false, false, 0);
+        self.strayed = 0.0;
     }
 }
 
@@ -107,8 +112,10 @@ impl Enemy {
         let step = def.lunge / ticks(def.lunge_s) as f32;
         let before = self.pos;
         self.advance(def, map, step);
-        // Raspar de lado em um obstáculo só desvia um pouco.
-        if (self.pos - before).dot(self.dir) < step * 0.75 {
+        let moved = self.pos - before;
+        self.charging.strayed += moved.dot(vec2(-self.dir.y, self.dir.x));
+        // Raspar de lado desvia no máximo alguns pixels: a corrida nunca sai da faixa do aviso.
+        if moved.dot(self.dir) < step * 0.75 || self.charging.strayed.abs() > STRAY {
             if map.walled(before + self.dir * (step + 2.0), half(def)) {
                 self.charging.crashed = true;
             } else {
@@ -162,11 +169,13 @@ impl Enemy {
         def.kick.filter(|_| self.charging.kicking)
     }
 
-    /// Se o coice alcança quem está atrás.
-    pub(super) fn kicks(&self, kick: TrickDef, target: Option<Vec2>, margin: f32) -> bool {
+    /// Se o coice alcança quem está atrás. Uma árvore ou um muro no meio protege.
+    pub(super) fn kicks(&self, kick: TrickDef, target: Option<Vec2>, margin: f32, map: &Map) -> bool {
         target.is_some_and(|t| {
             let to = t - self.pos;
-            to.length() - margin < kick.reach && to.normalized().dot(self.dir) < KICKED
+            to.length() - margin < kick.reach
+                && to.normalized().dot(self.dir) < KICKED
+                && map.open_line(self.pos, t)
         })
     }
 

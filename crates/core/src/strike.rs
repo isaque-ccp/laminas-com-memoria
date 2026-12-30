@@ -423,11 +423,14 @@ pub(crate) fn receive(
         .sword()
         .map(|id| data.sword(id))
         .filter(|_| facing_it);
+    // O coice empurra para trás de Galhada, e não para onde ele olha.
+    let kicked = enemy.stag_move() == Some(crate::enemy::StagMove::Kick);
+    let push = if kicked { (player.pos - enemy.pos).normalized() } else { enemy.dir };
     let guard = sword.map_or(GuardResult::None, |s| resolve_guard(player, s, def.damage));
     match (guard, sword) {
         (GuardResult::Blocked { taken }, _) => {
             player.on_block(enemy.id, data);
-            blocked(player, (def.damage, taken), enemy.dir, resist, events);
+            blocked(player, (def.damage, taken), push, resist, events);
         }
         (GuardResult::Parried, _) => {
             parried(player, events);
@@ -455,7 +458,7 @@ pub(crate) fn receive(
             player.remember(sword.id, Move::Counter, true);
         }
         _ if player.unstoppable() => player.endure(def.damage, resist, events),
-        _ => player.hurt(def.damage, enemy.dir, resist, events),
+        _ => player.hurt(def.damage, push, resist, events),
     }
 }
 

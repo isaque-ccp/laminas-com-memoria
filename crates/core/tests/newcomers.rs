@@ -611,3 +611,57 @@ fn a_lantern_over_water_leaves_its_loot_on_the_shore() {
         }
     }
 }
+
+#[test]
+fn a_boar_never_leaves_the_warned_lane() {
+    // Um muro que a investida em diagonal vai raspando.
+    let mut w = room(&(5..35).map(|x| (x, 17, 'T')).collect::<Vec<_>>());
+    w.player.pos = at(20, 16);
+    put(&mut w, EnemyKind::Boar, at(15, 14));
+    wait_for(&mut w, warned);
+    let (from, dir) = (foe(&w).pos, foe(&w).charge_dir().unwrap());
+    assert!(dir.y > 0.1, "a corrida vai de encontro ao muro");
+    w.player.pos = at(20, 5);
+    wait_for(&mut w, |w| {
+        let gone = foe(w).pos - from;
+        let aside = gone - dir * gone.dot(dir);
+        assert!(!foe(w).attacking() || aside.length() < 6.0, "saiu {} da faixa", aside.length());
+        !foe(w).attacking()
+    });
+    assert!(foe(&w).crashed(), "quem bate de lado também fica tonto");
+}
+
+/// Galhada olhando para a direita, já preparando o coice, com o jogador a `gap` pixels das costas.
+fn kicking(blocks: &[(usize, usize, char)], gap: f32) -> World {
+    let mut w = room(blocks);
+    put(&mut w, EnemyKind::Stag, vec2(315.0, at(20, 15).y));
+    w.enemies[0].dir = vec2(1.0, 0.0);
+    w.enemies[0].state = EnemyState::Recover { left: 300 };
+    w.player.pos = foe(&w).pos - vec2(gap, 0.0);
+    wait_for(&mut w, |w| foe(w).stag_move() == Some(StagMove::Kick));
+    w
+}
+
+#[test]
+fn the_kick_pushes_away_and_stops_at_a_tree() {
+    let mut w = kicking(&[], 29.0);
+    let before = w.player.pos.x;
+    assert_eq!(hurts(&run(&mut w, NONE, 45)), 1);
+    assert!(w.player.pos.x < before - 4.0, "{} não se afastou de {before}", w.player.pos.x);
+
+    let mut w = kicking(&[(18, 15, 'T')], 29.0);
+    assert_eq!(hurts(&run(&mut w, NONE, 45)), 0, "a árvore protege do coice");
+}
+
+#[test]
+fn a_tree_shields_from_the_roots() {
+    for (blocks, sprout) in [(vec![], true), (column(17, 'T'), false)] {
+        let mut w = stag(&blocks, 90.0);
+        w.enemies[0].dir = vec2(1.0, 0.0);
+        let def = w.data.enemy(EnemyKind::Stag).clone();
+        w.enemies[0].show_trick(&def);
+        run(&mut w, NONE, ticks(0.95));
+        let under = w.blood.thorns.iter().any(|t| (t.pos - w.player.pos).length() < 1.0);
+        assert_eq!(under, sprout, "{blocks:?}");
+    }
+}

@@ -535,7 +535,7 @@ impl Enemy {
         left: u32,
     ) -> bool {
         if let Some(kick) = self.kick(def) {
-            return self.kicks(kick, target, margin);
+            return self.kicks(kick, target, margin, map);
         }
         if self.charges() {
             self.charge(def, map);
