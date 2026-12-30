@@ -8,6 +8,7 @@
 // O especial da Sanguessuga é beber: `range` é a distância até a poça, e ela só bebe ferida.
 // `shielded`: o escudo segura até os golpes pesados, e continua erguido durante o aviso.
 // `level`: o nível de quem luta de igual para igual com ele. Cinco níveis acima disso, ele começa a ensinar menos.
+// Nas áreas sorteadas vale o nível da área: `areas.ron` ajusta vida, dano e experiência a partir daqui.
 // `champion`: o que muda no campeão de um covil. Ele também é maior e tem o dobro da postura.
 // `small`: a vida e o dano da versão pequena, que anda em bandos.
 [

@@ -24,7 +24,7 @@ Você escolhe uma ao começar. Toda classe usa toda arma e pode aprender toda sk
 | Mago | 85 | Fogo | Usar uma skill diferente da última, em até 20 segundos, a deixa 30% mais forte. Já nasce com as duas da classe e dois espaços | Vela de Osso, Vento Raso, Quebra-Muro |
 | Monge | 105 | Fluxo | Variar os golpes (leve, pesado, combo, contra-ataque, skill) junta Ki. Com 5, a próxima skill sai sem gastar mana. Levar um golpe tira 2 | Mãos Vazias, Caminho Longo, Quebra-Muro |
 
-A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos dois baús da Floresta. O estado da regra aparece ao lado do nível, na tela do jogo.
+A arma da classe vem primeiro na lista do ferreiro, e as outras duas ficam nos baús da Mata Fechada e da Campina dos Uivos. O estado da regra aparece ao lado do nível, na tela do jogo.
 
 ## Os mundos
 
@@ -33,30 +33,47 @@ A praça ao norte da vila tem quatro portais, e cada mundo tem um portal de volt
 | Mundo | Nível | O que tem | Quando abre |
 |---|---|---|---|
 | Vila do ferreiro | – | Ferreiro, moradores e a praça dos portais | Sempre |
-| Floresta | 1 a 5 | A mata, os dois baús do ferreiro e a Campina dos Uivos | Sempre |
-| Ruínas | 5 a 10 | Ruínas, cemitério e a Fortaleza da Forja, de Bragar | Sempre |
+| Floresta | 1 a 5 | Cinco áreas sorteadas, da Beira da Mata ao mini chefe | Sempre |
+| Ruínas | 6 a 10 | Quatro áreas sorteadas e a Fortaleza da Forja, de Bragar | Depois de vencer o Capitão dos Ossos |
 | Jardim Carmesim | 11 a 20 | Jardim, Bosque Rubro e o Palácio Carmesim, de Akane | Ao vencer Bragar |
 | Pântano de Murasaki | 21 a 30 | Pântano e o Ninho de Escamas, de Murasaki | Ao vencer Akane |
 
-Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra qual chefe falta vencer.
+Perto de um portal aparecem o nome e o nível do mundo. O portal da Floresta leva à área 1; o das Ruínas, à área 6, depois da queda do Capitão dos Ossos. Um portal fechado mostra qual chefe falta vencer. As áreas têm nível fixo: ele define a vida, o dano e a experiência dos inimigos, sem acompanhar o seu nível.
 
-**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel. O baú pode dar qualquer tema; todas as peças ficam no nível do campeão. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Descansar traz o campeão e o baú de volta.
+| Nível | Área | Quem aparece | O que tem |
+|---:|---|---|---|
+| 1 | Beira da Mata | Slimes | Slime Ancião |
+| 2 | Mata Fechada | Slimes, lobos | 1º baú do ferreiro |
+| 3 | Campina dos Uivos (opcional) | Lobos | 2º baú e Alfa da Matilha |
+| 4 | Bosque do Santuário | Lobos, slimes | Santuário |
+| 5 | Coração da Floresta | Lobos, esqueletos | Capitão dos Ossos, mini chefe obrigatório |
+| 6 | Ruínas de Fora | Esqueletos | Espada na pedra e santuário |
+| 7 | Cemitério (opcional) | Esqueletos | Duelista e Duelista Sem Nome |
+| 8 | Estrada da Forja | Guardas, esqueletos | Porta da Fortaleza |
+| 9 | Fundição Velha (opcional) | Guardas | Sentinela Perdida e bandos fortes |
+| 10 | Fortaleza da Forja | Guardas | Vigia, Fole e Bragar |
+
+O caminho principal é vila → Beira da Mata → Mata Fechada → Bosque do Santuário → Coração da Floresta → Ruínas de Fora → Estrada da Forja → Fortaleza. Há desvios para a Campina, o Cemitério e a Fundição.
+
+Os mapas dessas áreas mudam ao passar pela vila ou fechar o jogo. Morrer, descansar ou viajar entre áreas mantém o mesmo mapa. Os lugares importantes ficam sempre presentes, embora mudem de posição. O que você já conquistou continua conquistado, mesmo quando o mapa muda.
+
+**Covis:** há covis nas áreas 1, 3, 5, 7 e 9. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel. O baú pode dar qualquer tema; todas as peças ficam no nível do campeão. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Depois de abrir o baú, o campeão e o prêmio não voltam, mesmo quando o mapa muda. Os covis do Jardim Carmesim e do Pântano continuam voltando ao descansar.
 
 | Mundo | Campeões |
 |---|---|
-| Floresta | Slime Ancião, Alfa da Matilha e Capitão dos Ossos |
-| Ruínas | Capitão dos Ossos, Duelista Sem Nome e Sentinela Perdida |
+| Áreas 1, 3, 5, 7 e 9 | Slime Ancião, Alfa da Matilha, Capitão dos Ossos, Duelista Sem Nome e Sentinela Perdida |
 | Jardim Carmesim | Sanguessuga Inchada, Acólito Exilado e Podadora Rubra |
 | Pântano | Víbora Anciã, Sapo Soberano e Escamado Renegado |
 
-**Hordas:** há quatro bandos em cada mundo, fora da trilha. Cada um tem de 8 a 15 inimigos menores, que caem em um ou dois golpes. Quando um vê você, todos vêm; até quatro atacam por vez. Depois de limpo, o bando volta em um minuto e meio, longe da sua tela, sem precisar descansar.
+**Hordas:** há três bandos em cada área, fora da trilha; a Fundição Velha tem quatro, mais fortes. Cada um tem de 8 a 15 inimigos menores, que caem em um ou dois golpes. Quando um vê você, todos vêm; até quatro atacam por vez. Depois de limpo, o bando volta em um minuto e meio, longe da sua tela, sem precisar descansar.
 
 Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça rara ou melhor; metade dos líderes também deixa uma essência de qualquer tema. As peças podem ser de qualquer tema e ficam no nível de quem as deixou. Os pequenos deixam menos peças, e o bando inteiro vale uns três inimigos comuns em experiência e frascos.
 
 | Mundo | Quem anda nos bandos |
 |---|---|
-| Floresta | Slimes, lobos e esqueletos |
-| Ruínas | Esqueletos, lobos e guardas da Forja |
+| Áreas 1 a 5 | Slimes, lobos e esqueletos |
+| Áreas 6 e 7 | Esqueletos |
+| Áreas 8 e 9 | Guardas da Forja e esqueletos |
 | Jardim Carmesim | Sanguessugas e acólitos |
 | Pântano | Sapos, víboras e guardas de escamas |
 
@@ -127,7 +144,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 - As armas dos reinos e as raridades têm a sua própria seção, logo abaixo.
 - Cada espada muda o jeito de esquivar: Vento Raso desliza, Quebra-Muro rola e racha o chão, Agulha dá dois saltos, Lua Partida some e reaparece, Espinho da Rainha gira entre rosas, Juramento avança de ombro, Última Gota afunda em uma poça e Presa rasteja em ondas. As nove armas novas dos reinos também têm a sua: a Lança do Portão salta com vara, a Mandíbula pula como um sapo. As cinco armas do viajante também: as adagas dão uma rasteira, o arco salta, o cajado some, o bastão pula com a vara e os punhos rolam. A distância e a proteção são iguais em todas.
 - Trocar de espada logo depois de um acerto solta um golpe extra.
-- **Caminhos:** a terra batida com pedras e lanternas leva a todos os lugares importantes. As placas nas encruzilhadas dizem para onde vai cada lado. Três desvios terminam em um santuário: a primeira prece em cada um dá 1 ponto.
+- **Caminhos:** a terra batida com pedras e lanternas liga as dez áreas. As placas dizem para onde segue cada trilha. Há santuários nas áreas 4 e 6 e no mundo carmesim; a primeira prece em cada um dá 1 ponto.
 - **Os três castelos vêm em ordem**, um em cada mundo, no fim de uma trilha cheia de curvas e desvios: Fortaleza da Forja (Bragar), Palácio Carmesim (Akane) e Ninho de Escamas (Murasaki). Vencer um chefe abre o portal do mundo seguinte.
 - **Dentro de um castelo** há capangas e dois guardas fortes. Cada guarda fecha uma grade: vencido, ela se abre e ele não volta. Entrar acende a fogueira da entrada.
 
@@ -137,10 +154,10 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 | Palácio Carmesim | Acólitos e sanguessugas | Ama das Sanguessugas, que bebe as poças, e Sumo Acólito, das lanças e dos espinhos | Akane |
 | Ninho de Escamas | Guardas de Escamas | Boticária, dos frascos, e Capitã Escamada, das estocadas longas | Murasaki |
 
-- **Fogueiras:** chegar perto de uma a acende, e é nela que você acorda se cair. Descansar (E) cura, salva e traz os monstros de volta. Depois de descansar, dá para **viajar** na hora para a vila ou para outra fogueira acesa do mesmo mundo, contando a da entrada do castelo dele. A fogueira da vila leva a qualquer uma que você já acendeu, em todos os mundos. De um mundo direto para outro, não dá. No mapa, a fogueira apagada aparece escura.
+- **Fogueiras:** chegar perto de uma a acende, e é nela que você acorda se cair. Descansar (E) cura, salva e traz os monstros comuns de volta. Depois de descansar, dá para **viajar** na hora para a vila ou para outra fogueira acesa do mesmo mundo, contando a da entrada do castelo dele. Cada área tem duas: a da entrada, para onde se viaja, e uma no meio do caminho. A fogueira da vila leva a todos os mundos. De um mundo direto para outro, não dá. No mapa, a fogueira apagada aparece escura.
 - **Checkpoint:** a porta de cada chefe guarda o seu lugar. Quem cai na luta acorda ali, de vida cheia, e escolhe: enfrentar de novo ou sair do castelo. Sair leva até a fogueira mais próxima do lado de fora, e os guardas continuam vencidos.
 - **Bônus:** cada chefe vencido oferece três presentes pequenos, e você fica com um. A escolha não muda depois. Os seus aparecem no menu de equipamento.
-- **Missões das espadas:** as espadas que não são de chefe têm guardião. Os dois baús do ferreiro e a espada na pedra chamam três ondas de monstros, e se afastar desfaz a provação. A pedra pede nível 5 e termina com a Jardineira de Espinhos. O duelista do cemitério guarda a Lua Partida. Falar com os moradores da vila marca tudo isso no mapa.
+- **Missões das espadas:** as espadas que não são de chefe têm guardião. Os dois baús do ferreiro e a espada na pedra chamam três ondas de monstros, e se afastar desfaz a provação. A pedra, na área 6, pede nível 5 e termina com a Jardineira de Espinhos. O duelista do Cemitério, na área 7, guarda a Lua Partida. Falar com os moradores da vila marca tudo isso no mapa.
 - **Jardim Carmesim:** a primeira fogueira fica no caminho, a leste do portal.
 - **Poças de sangue:** quem cai no Jardim deixa uma poça por 12 segundos. Ela não machuca, mas a sanguessuga e Akane a usam para se curar. Qualquer golpe de espada a desfaz.
 - **Akane, a Hemomante,** espera no trono do Palácio Carmesim. O nível recomendado é 20. A luta tem três fases: as lanças passam a abrir em leque e, com 30% da vida, ela chama a chuva carmesim, então não pare de andar. Da segunda fase em diante, ela abre a lua: três rodas de lanças, cada uma nos vãos da anterior. Gotas girando em volta dela seguram os golpes leves: espere a pausa. Se ela mergulhar, corte a poça que borbulha; se ela beber, desfaça as poças ou bata nela. Para lutar de novo, aperte E no círculo de sangue que fica no meio da sala.
@@ -162,7 +179,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 | Mergulho | O chão racha onde ela vai sair | Saia do círculo |
 
   Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma de qualquer tema ou a Presa, a exclusiva dela, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
-- **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira; descansar traz os inimigos comuns de volta, e os bandos voltam sozinhos depois de um minuto e meio.
+- **Áreas de caça:** a Campina dos Uivos, o Cemitério e a Fundição Velha são desvios opcionais. Cada área tem duas fogueiras; descansar traz os inimigos comuns de volta, e os bandos voltam sozinhos depois de um minuto e meio.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
 - No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. **Tab** percorre as cinco abas: **Inventário → Equipamento → Skills → Árvore → Status**.
 
@@ -214,8 +231,8 @@ Cada lugar tem a sua, e ela muda enquanto você anda. O tema do chefe entra quan
 | Música | Onde toca |
 |---|---|
 | Vila | Vila do ferreiro |
-| Floresta | Floresta e Campina dos Uivos |
-| Ruínas | Ruínas e cemitério |
+| Floresta | Beira da Mata, Mata Fechada, Campina dos Uivos, Bosque do Santuário e Coração da Floresta |
+| Ruínas | Ruínas de Fora, Cemitério, Estrada da Forja e Fundição Velha |
 | Forja | Fortaleza da Forja e arredores |
 | Carmesim | Jardim Carmesim, Bosque Rubro e Palácio |
 | Pântano | Pântano e Ninho de Escamas |
@@ -300,7 +317,7 @@ Míticas e celestiais trazem também um destes efeitos:
 - Armas, armaduras, anéis e amuletos ficam no chão. Chegue perto para ver a ficha, que compara a peça com a que você usa. **Um toque em E** pega. **Segurar E** por meio segundo recicla ali mesmo. Só as gotas de vida vêm sozinhas.
 - Uma arma ou um tipo de amuleto que você nunca teve não pode ser reciclado do chão.
 - Da épica para cima, a peça tem uma aura no chão e um som próprio, mais forte a cada grau.
-- O que você deixar fica naquele mundo até fechar o jogo. As peças dos guardas de castelo, do Duelista e da Jardineira de Espinhos ficam salvas no chão.
+- O que você deixar fica no mapa enquanto ele durar: nas áreas, até passar pela vila; nos outros mundos, até fechar o jogo. As peças dos guardas de castelo, do Duelista, da Jardineira de Espinhos e dos covis das áreas ficam salvas no chão. Se o mapa da área mudar, elas esperam perto da fogueira da entrada.
 
 ## Forja das Memórias e Fortuna
 
@@ -382,7 +399,7 @@ Você escolhe a primeira skill e o primeiro modificador ao criar o personagem. O
 | Peçonha | Envenena por 5 segundos, somando 45% do dano. O pesado da Presa faz tudo agir de uma vez | 30% menos dano direto | Todas |
 | Sangria | Faz sangrar por 3 segundos, somando 20% do dano | 5% da vida, sem nunca matar você | Todas |
 
-Você ganha mais um, à sua escolha, no primeiro baú de covil da Floresta, do Jardim Carmesim e do Pântano, e ao vencer Bragar e Akane.
+Você ganha mais um, à sua escolha, no primeiro baú de covil da Floresta, do Jardim Carmesim e do Pântano, e ao vencer Bragar e Akane. Na Floresta, os covis ficam nas áreas 1, 3 e 5.
 
 ## Equipamento
 
@@ -471,7 +488,7 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 ## Jogo salvo
 
-São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
+São três saves independentes, todos com os mesmos mundos e áreas. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado. Saves das versões 8 e 9 abrem; se o save já tinha visitado as Ruínas, o portal continua aberto.
 
 O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 9 e ainda abre a 8; as anteriores não abrem. Ao abrir uma versão 8, peças da Forja passam ao nível 10, de Sangue ao 20, de Veneno ao 30 e as demais ao 1, preservando a força e os status que já tinham. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
 
@@ -479,7 +496,8 @@ O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, v
 
 - **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `rematches.ron` (vida, dano e experiência dos chefes nas revanches), `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
-- **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
+- **Mapas:** `data/village.txt`, `pieces.txt` (lugares desenhados à mão para as áreas sorteadas), `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo dos arquivos.
+- **Áreas:** `data/areas.ron` guarda vida, dano e experiência dos inimigos por nível de área.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.
 - **Sons:** troque qualquer WAV de `assets/sounds/`, mantendo o nome.
 - **Músicas:** troque qualquer WAV de `assets/music/`, mantendo o nome. A faixa se repete, então o fim precisa emendar no começo. Se faltar uma, aquele lugar fica em silêncio. Estas não são recriadas pelo comando abaixo.
