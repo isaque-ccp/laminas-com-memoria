@@ -34,36 +34,43 @@ A praça ao norte da vila tem quatro portais, e cada mundo tem um portal de volt
 |---|---|---|---|
 | Vila do ferreiro | – | Ferreiro, moradores e a praça dos portais | Sempre |
 | Floresta | 1 a 5 | Cinco áreas sorteadas, da Beira da Mata ao mini chefe | Sempre |
-| Ruínas | 6 a 10 | Quatro áreas sorteadas e a Fortaleza da Forja, de Bragar | Depois de vencer o Capitão dos Ossos |
+| Ruínas | 6 a 10 | Quatro áreas sorteadas e a Fortaleza da Forja, de Bragar | Depois de vencer Galhada, o Cervo Antigo |
 | Jardim Carmesim | 11 a 20 | Jardim, Bosque Rubro e o Palácio Carmesim, de Akane | Ao vencer Bragar |
 | Pântano de Murasaki | 21 a 30 | Pântano e o Ninho de Escamas, de Murasaki | Ao vencer Akane |
 
-Perto de um portal aparecem o nome e o nível do mundo. O portal da Floresta leva à área 1; o das Ruínas, à área 6, depois da queda do Capitão dos Ossos. Um portal fechado mostra qual chefe falta vencer. As áreas têm nível fixo: ele define a vida, o dano e a experiência dos inimigos, sem acompanhar o seu nível.
+Perto de um portal aparecem o nome e o nível do mundo. O portal da Floresta leva à área 1; o das Ruínas, à área 6, depois da queda de Galhada, o Cervo Antigo. Um portal fechado mostra qual chefe falta vencer. As áreas têm nível fixo: ele define a vida, o dano e a experiência dos inimigos, sem acompanhar o seu nível.
 
 | Nível | Área | Quem aparece | O que tem |
 |---:|---|---|---|
-| 1 | Beira da Mata | Slimes | Slime Ancião |
-| 2 | Mata Fechada | Slimes, lobos | 1º baú do ferreiro |
+| 1 | Beira da Mata | Slimes e poucos javalis | Slime Ancião |
+| 2 | Mata Fechada | Slimes, lobos, javalis | 1º baú do ferreiro |
 | 3 | Campina dos Uivos (opcional) | Lobos | 2º baú e Alfa da Matilha |
-| 4 | Bosque do Santuário | Lobos, slimes | Santuário |
-| 5 | Coração da Floresta | Lobos, esqueletos | Capitão dos Ossos, mini chefe obrigatório |
-| 6 | Ruínas de Fora | Esqueletos | Espada na pedra e santuário |
-| 7 | Cemitério (opcional) | Esqueletos | Duelista e Duelista Sem Nome |
-| 8 | Estrada da Forja | Guardas, esqueletos | Porta da Fortaleza |
-| 9 | Fundição Velha (opcional) | Guardas | Sentinela Perdida e bandos fortes |
+| 4 | Bosque do Santuário | Lobos, slimes, javalis | Santuário |
+| 5 | Coração da Floresta | Lobos, esqueletos, javalis | Galhada, o Cervo Antigo, mini chefe obrigatório |
+| 6 | Ruínas de Fora | Esqueletos, arqueiros | Espada na pedra, santuário e Capitão dos Ossos |
+| 7 | Cemitério (opcional) | Esqueletos, arqueiros | Duelista e Duelista Sem Nome |
+| 8 | Estrada da Forja | Guardas, esqueletos, arqueiros, lanternas | Porta da Fortaleza |
+| 9 | Fundição Velha (opcional) | Guardas, lanternas | Sentinela Perdida e bandos fortes |
 | 10 | Fortaleza da Forja | Guardas | Vigia, Fole e Bragar |
 
 O caminho principal é vila → Beira da Mata → Mata Fechada → Bosque do Santuário → Coração da Floresta → Ruínas de Fora → Estrada da Forja → Fortaleza. Há desvios para a Campina, o Cemitério e a Fundição.
 
 Os mapas dessas áreas mudam ao passar pela vila ou fechar o jogo. Morrer, descansar ou viajar entre áreas mantém o mesmo mapa. Os lugares importantes ficam sempre presentes, embora mudem de posição. O que você já conquistou continua conquistado, mesmo quando o mapa muda.
 
-**Covis:** há covis nas áreas 1, 3, 5, 7 e 9. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel. O baú pode dar qualquer tema; todas as peças ficam no nível do campeão. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Depois de abrir o baú, o campeão e o prêmio não voltam, mesmo quando o mapa muda. Os covis do Jardim Carmesim e do Pântano continuam voltando ao descansar.
+**Covis:** há covis nas áreas 1, 3, 5, 6, 7 e 9. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel. O baú pode dar qualquer tema; todas as peças ficam no nível do campeão. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Depois de abrir o baú, o campeão e o prêmio não voltam, mesmo quando o mapa muda. Os covis do Jardim Carmesim e do Pântano continuam voltando ao descansar.
 
 | Mundo | Campeões |
 |---|---|
-| Áreas 1, 3, 5, 7 e 9 | Slime Ancião, Alfa da Matilha, Capitão dos Ossos, Duelista Sem Nome e Sentinela Perdida |
+| Áreas 1, 3, 5, 6, 7 e 9 | Slime Ancião, Alfa da Matilha, Galhada, Capitão dos Ossos, Duelista Sem Nome e Sentinela Perdida |
 | Jardim Carmesim | Sanguessuga Inchada, Acólito Exilado e Podadora Rubra |
 | Pântano | Víbora Anciã, Sapo Soberano e Escamado Renegado |
+
+**Inimigos das áreas:**
+
+- **Javali de Musgo:** marca uma faixa no chão e investe em linha reta. Saia do caminho; se ele bater em uma árvore ou em um muro, fica tonto.
+- **Arqueiro de Ossos:** mira com uma linha fina, que engrossa e fica vermelha quando trava. Salta para trás de quem chega perto.
+- **Lanterna Assombrada:** voa por cima da água e da lava. Marca um círculo onde você está, e o chão queima por alguns segundos.
+- **Galhada, o Cervo Antigo:** investe como o javali, dá um coice em quem fica nas costas e faz brotar raízes embaixo e em volta de você. Vencê-lo abre a passagem para as Ruínas.
 
 **Hordas:** há três bandos em cada área, fora da trilha; a Fundição Velha tem quatro, mais fortes. Cada um tem de 8 a 15 inimigos menores, que caem em um ou dois golpes. Quando um vê você, todos vêm; até quatro atacam por vez. Depois de limpo, o bando volta em um minuto e meio, longe da sua tela, sem precisar descansar.
 
@@ -71,7 +78,7 @@ Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça ra
 
 | Mundo | Quem anda nos bandos |
 |---|---|
-| Áreas 1 a 5 | Slimes, lobos e esqueletos |
+| Áreas 1 a 5 | Slimes, lobos, esqueletos e javalis |
 | Áreas 6 e 7 | Esqueletos |
 | Áreas 8 e 9 | Guardas da Forja e esqueletos |
 | Jardim Carmesim | Sanguessugas e acólitos |
@@ -104,7 +111,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 
 - **Mapa:** cada mundo tem o seu, e M mostra só o que já passou pela sua tela. Fogueiras, covis, santuários e chefes aparecem quando você os encontra. O próximo passo da trilha pisca sempre, e o nome dele fica embaixo do mapa.
 - Um "!" aparece antes de todo ataque inimigo. Esquive ou defenda na hora do golpe.
-- O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver, o acólito abre três lanças em leque, a víbora dispara em linha reta, o sapo incha e estoura em volta, e Bragar salta na segunda fase.
+- O aviso roxo, "!!", anuncia o ataque especial, um em cada três: o slime salta, o lobo dá dois botes, o esqueleto gira, o duelista lança um corte que dá para devolver, o acólito abre três lanças em leque, a víbora dispara em linha reta, o sapo incha e estoura em volta, Galhada chama as raízes, e Bragar salta na segunda fase.
 - **Esquiva perfeita:** escape no último instante. O tempo fica lento por quase 1 segundo, o fôlego volta e o próximo acerto causa 50% a mais.
 - **Golpe final:** quando a postura do inimigo quebrar, chegue perto e aperte o pesado. Cada arma tem o seu.
 - **Combos:** um toque no pesado depois de um ou de dois golpes leves muda o golpe. A tela de pausa mostra os da espada na mão. Segurar ainda carrega.
@@ -455,13 +462,13 @@ Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto
 
 | Amuleto | O que faz | Comum | Incomum | Raro | Épico | Lendário | Mítico | Celestial | Quem costuma deixar |
 |---|---|---|---|---|---|---|---|---|---|
-| Presa rubra | Mais dano | 5% | 7% | 10% | 14% | 18% | 22% | 26% | Acólitos e duelistas |
+| Presa rubra | Mais dano | 5% | 7% | 10% | 14% | 18% | 22% | 26% | Acólitos, duelistas e Arqueiros de Ossos |
 | Costela antiga | Menos dano recebido | 5% | 7% | 10% | 13% | 16% | 19% | 22% | Esqueletos, Vigia de Ferro e Bragar |
-| Coração de musgo | Mais vida | 12 | 18 | 26 | 35 | 45 | 56 | 68 | Slimes e Sapos de Esporos |
+| Coração de musgo | Mais vida | 12 | 18 | 26 | 35 | 45 | 56 | 68 | Slimes, Sapos de Esporos, Javalis de Musgo e Galhada |
 | Pena do vento | Mais fôlego | 10 | 15 | 20 | 27 | 35 | 44 | 54 | Lobos |
 | Frasco de sangue | Vida a cada inimigo derrotado | 2 | 3 | 5 | 7 | 9 | 11 | 14 | Sanguessugas |
 | Moeda da sorte | Mais chance de cair equipamento | 20% | 30% | 40% | 55% | 70% | 85% | 100% | Akane |
-| Brasa eterna | Mais dano na postura | 10% | 14% | 18% | 24% | 30% | 37% | 45% | Guardas da Forja e Fole |
+| Brasa eterna | Mais dano na postura | 10% | 14% | 18% | 24% | 30% | 37% | 45% | Guardas da Forja, Fole e Lanternas Assombradas |
 | Lágrima carmesim | Toda cura rende mais | 12% | 17% | 22% | 28% | 35% | 43% | 52% | Sumo Acólito |
 | Escama roxa | Esquiva gasta menos fôlego | 8% | 11% | 14% | 18% | 22% | 26% | 30% | Guardas de Escamas, Víboras e Boticária |
 

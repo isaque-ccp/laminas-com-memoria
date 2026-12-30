@@ -6,17 +6,17 @@ tudo
 equipa
 espada 2
 vai mata
-perto fogueira
-200
-especial javali -70 0
-12
+perto porta beira
+150
+especial javali 45 25
+14
 foto 01-javali-aviso
-40
+34
 foto 02-javali-corre
 vai cemiterio
 perto fogueira
 200
-especial arqueiro 80 -10
+especial arqueiro 60 30
 10
 foto 03-arqueiro-mira
 35
@@ -33,14 +33,21 @@ foto 06-lanterna-aviso
 foto 07-lanterna-marca
 50
 foto 08-lanterna-fogo
-vai coracao
-perto campeao
-200
-foto 09-galhada
-especial galhada 70 10
+vai campina
+perto fogueira
+120
+especial galhada 70 -10
 14
-foto 10-galhada-raizes-aviso
-50
-foto 11-galhada-marcas
-14
-foto 12-galhada-raizes
+foto 09-galhada-raizes-aviso
+44
+foto 10-galhada-marcas
+40
+foto 11-galhada-raizes
+90
+foto 12-galhada-depois
+30
+foto 13-galhada
+30
+foto 14-galhada
+30
+foto 15-galhada
