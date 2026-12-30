@@ -1,5 +1,6 @@
 //! Joga um roteiro gravado e salva fotos da tela, para conferir o jogo sem jogar.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 
 use laminas_core::boss::BossMove;
@@ -8,11 +9,71 @@ use laminas_core::flask::FlaskKind;
 use laminas_core::gear::{Family, Slot, Spot};
 use laminas_core::input::Input;
 use laminas_core::lands::Place;
+use laminas_core::map::{Map, Marker, TILE, tile_of};
+use laminas_core::math::{Vec2, vec2};
 use laminas_core::modifier::ModId;
 use laminas_core::orb::OrbKind;
 use laminas_core::skill::SkillId;
+use laminas_core::world::{Event, World};
 
 use crate::screens::MenuAction;
+
+/// O que os roteiros procuram em um mapa sorteado.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Landmark {
+    Den,
+    Champion,
+    Duelist,
+    Chest,
+    Shrine,
+    Stone,
+    /// A fogueira do meio da área.
+    Fire,
+    Horde,
+    Door(Place),
+}
+
+impl Landmark {
+    fn is(self, marker: Marker) -> bool {
+        match self {
+            Landmark::Den => matches!(marker, Marker::Den(_)),
+            Landmark::Champion => matches!(marker, Marker::Champion(_)),
+            Landmark::Duelist => marker == Marker::Spawn(EnemyKind::Duelist),
+            Landmark::Chest => matches!(marker, Marker::Chest(_)),
+            Landmark::Shrine => matches!(marker, Marker::Shrine(_)),
+            Landmark::Stone => marker == Marker::Stone,
+            Landmark::Fire => Place::AREAS
+                .into_iter()
+                .filter_map(Place::fires)
+                .any(|[_, middle]| marker == Marker::Campfire(middle)),
+            Landmark::Horde => matches!(marker, Marker::Horde(_)),
+            Landmark::Door(to) => marker == Marker::Exit(to),
+        }
+    }
+
+    /// Onde parar: ao lado do que se usa, e a alguns passos de inimigos e portas.
+    pub fn spot(self, map: &Map) -> Option<Vec2> {
+        let steps = match self {
+            Landmark::Champion | Landmark::Duelist | Landmark::Horde | Landmark::Door(_) => 5,
+            _ => 1,
+        };
+        let from = map.markers().iter().find(|(m, _)| self.is(*m))?.1;
+        let mut seen = vec![tile_of(from)];
+        let mut line = VecDeque::from([(tile_of(from), 0)]);
+        while let Some(((x, y), gone)) = line.pop_front() {
+            if gone >= steps {
+                return Some(vec2(x as f32 + 0.5, y as f32 + 0.5) * TILE);
+            }
+            for next in [(x, y + 1), (x - 1, y), (x + 1, y), (x, y - 1)] {
+                if !map.solid(next.0, next.1) && !seen.contains(&next) {
+                    seen.push(next);
+                    line.push_back((next, gone + 1));
+                }
+            }
+        }
+        None
+    }
+}
 
 /// Uma linha do roteiro.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +84,10 @@ pub enum Cue {
     Menu(MenuAction),
     /// Leva o jogador a um bloco do mapa.
     Place(i32, i32),
+    /// Leva o jogador para perto de algo do mapa, que muda de lugar a cada sorteio.
+    Near(Landmark),
+    /// Fixa a semente da partida, para os mapas sorteados saírem iguais.
+    Seed(u64),
     /// Passa pela porta que leva a este lugar.
     Travel(Place),
     /// Dá todas as espadas dominadas e alguns níveis, para fotografar o fim do jogo.
@@ -196,6 +261,40 @@ fn orb_of(name: &str) -> Result<OrbKind, String> {
         "sangue" => OrbKind::Essence(Family::Blood),
         "veneno" => OrbKind::Essence(Family::Venom),
         other => return Err(format!("não conheço o orbe \"{other}\"")),
+    })
+}
+
+/// Leva o roteiro a um lugar pela porta principal dele, mesmo que daqui não haja caminho.
+pub fn go(world: &mut World, to: Place) -> Vec<Event> {
+    if let Some(&door) = to.doors().first()
+        && !to.doors().contains(&world.place)
+    {
+        world.travel(door, &mut Vec::new());
+    }
+    let mut events = Vec::new();
+    world.travel(to, &mut events);
+    events
+}
+
+/// O lugar com este nome curto.
+fn place(name: &str) -> Result<Place, String> {
+    Ok(match name {
+        "vila" => Place::Village,
+        "floresta" | "beira" => Place::Edge,
+        "mata" => Place::Thicket,
+        "campina" => Place::Howling,
+        "bosque" => Place::Grove,
+        "coracao" => Place::Heart,
+        "ruinas" | "fora" => Place::Outskirts,
+        "cemiterio" => Place::Graveyard,
+        "estrada" => Place::Road,
+        "fundicao" => Place::Foundry,
+        "carmesim" => Place::Crimson,
+        "pantano" => Place::Swamp,
+        "ninho" => Place::Nest,
+        "fortaleza" => Place::Forge,
+        "palacio" => Place::Palace,
+        other => return Err(format!("não conheço o lugar \"{other}\"")),
     })
 }
 
@@ -429,17 +528,28 @@ pub fn parse(text: &str) -> Result<Vec<Cue>, String> {
                 number(word("a coluna")?)?,
                 number(word("a linha")?)?,
             )),
-            "vai" => Some(Cue::Travel(match word("o lugar")? {
-                "vila" => Place::Village,
-                "floresta" => Place::Edge,
-                "ruinas" => Place::Outskirts,
-                "carmesim" => Place::Crimson,
-                "pantano" => Place::Swamp,
-                "ninho" => Place::Nest,
-                "fortaleza" => Place::Forge,
-                "palacio" => Place::Palace,
-                other => return Err(fail(&format!("não conheço o lugar \"{other}\""))),
+            "semente" => Some(Cue::Seed(
+                number(word("a semente")?)?.max(1) as u64
+            )),
+            "perto" => Some(Cue::Near(match word("o que procurar")? {
+                "covil" => Landmark::Den,
+                "campeao" => Landmark::Champion,
+                "duelista" => Landmark::Duelist,
+                "bau" => Landmark::Chest,
+                "santuario" => Landmark::Shrine,
+                "pedra" => Landmark::Stone,
+                "fogueira" => Landmark::Fire,
+                "bando" => Landmark::Horde,
+                "porta" => Landmark::Door(place(word("o lugar da porta")?).map_err(|e| fail(&e))?),
+                other => return Err(fail(&format!("não sei procurar \"{other}\""))),
             })),
+            "vai" => {
+                let to = place(word("o lugar")?).map_err(|e| fail(&e))?;
+                if let Some(seed) = words.next() {
+                    cues.push(Cue::Seed(number(seed)?.max(1) as u64));
+                }
+                Some(Cue::Travel(to))
+            }
             "medir" => Some(Cue::Measure(number(word("a duração")?)?.unsigned_abs())),
             "menu" => Some(Cue::Menu(match word("o comando")? {
                 "cima" => MenuAction::Up,
@@ -710,5 +820,112 @@ mod class_cues {
             parse("arvore\nascendencia\npontos 15").unwrap(),
             vec![Cue::Tree, Cue::Ascent, Cue::Points(15)]
         );
+    }
+
+    #[test]
+    fn every_area_has_a_short_name_and_fixed_seed_in_scripts() {
+        let script = "semente 7\nvai beira\nvai mata\nvai campina\nvai bosque\nvai coracao\n\
+                      vai fora\nvai cemiterio\nvai estrada\nvai fundicao\nvai floresta 3\nvai ruinas";
+        let cues = parse(script).unwrap();
+        assert_eq!(
+            cues,
+            vec![
+                Cue::Seed(7),
+                Cue::Travel(Place::Edge),
+                Cue::Travel(Place::Thicket),
+                Cue::Travel(Place::Howling),
+                Cue::Travel(Place::Grove),
+                Cue::Travel(Place::Heart),
+                Cue::Travel(Place::Outskirts),
+                Cue::Travel(Place::Graveyard),
+                Cue::Travel(Place::Road),
+                Cue::Travel(Place::Foundry),
+                Cue::Seed(3),
+                Cue::Travel(Place::Edge),
+                Cue::Travel(Place::Outskirts),
+            ]
+        );
+        // Todos os roteiros da pasta `roteiros/` são válidos e usam blocos caminháveis nas áreas.
+        let root = crate::root();
+        let data = crate::load_data(&root).unwrap();
+        let lands = crate::load_lands(&root).unwrap();
+        let mut count = 0;
+        for entry in std::fs::read_dir(root.join("roteiros")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|e| e.to_str()) != Some("txt") {
+                continue;
+            }
+            count += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            let cues = parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let mut seed = 1u64;
+            let mut world = laminas_core::world::World::new_game(
+                data.clone(),
+                lands.clone(),
+                ClassId::Ronin,
+                seed,
+            );
+            for cue in &cues {
+                match *cue {
+                    Cue::Seed(s) => {
+                        seed = s;
+                        let prev = world.place;
+                        world = laminas_core::world::World::new_game(
+                            data.clone(),
+                            lands.clone(),
+                            ClassId::Ronin,
+                            seed,
+                        );
+                        if prev != Place::Village {
+                            world.travel(prev, &mut Vec::new());
+                        }
+                    }
+                    Cue::Class(c) => {
+                        world = laminas_core::world::World::new_game(
+                            data.clone(),
+                            lands.clone(),
+                            c,
+                            seed,
+                        );
+                    }
+                    Cue::Travel(to) => drop(go(&mut world, to)),
+                    Cue::Steps(n, input) if world.place == Place::Village => {
+                        for _ in 0..n {
+                            world.step(&input);
+                        }
+                    }
+                    Cue::Near(what) => {
+                        world.player.pos = what.spot(&world.map).unwrap_or_else(|| {
+                            panic!("{}: não há {what:?} em {:?}", path.display(), world.place)
+                        });
+                    }
+                    Cue::Place(x, y) if world.place.area_level().is_some() => {
+                        assert!(
+                            !world.map.solid(x, y),
+                            "{}: lugar ({x}, {y}) é sólido em {:?}",
+                            path.display(),
+                            world.place
+                        );
+                        world.player.pos =
+                            laminas_core::math::vec2(x as f32 + 0.5, y as f32 + 0.5)
+                                * laminas_core::map::TILE;
+                    }
+                    Cue::Place(x, y) => {
+                        world.player.pos =
+                            laminas_core::math::vec2(x as f32 + 0.5, y as f32 + 0.5)
+                                * laminas_core::map::TILE;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(count >= 30, "roteiros conferidos: {count}");
+        let areas_script = std::fs::read_to_string(root.join("roteiros/areas.txt")).unwrap();
+        let photos = parse(&areas_script)
+            .unwrap()
+            .into_iter()
+            .filter(|c| matches!(c, Cue::Photo(_)))
+            .count();
+        assert_eq!(photos, 19);
     }
 }

@@ -39,9 +39,13 @@ impl Theme {
     fn area(region: Region) -> Self {
         match region {
             Region::Village => Self::Vila,
-            Region::Forest => Self::Floresta,
+            Region::Edge
+            | Region::Thicket
+            | Region::Meadow
+            | Region::Grove
+            | Region::Heart => Self::Floresta,
             Region::Cemetery | Region::Ruins => Self::Ruinas,
-            Region::Arena | Region::Forge => Self::Forja,
+            Region::Arena | Region::Foundry | Region::Forge => Self::Forja,
             Region::Garden | Region::Palace => Self::Carmesim,
             Region::Swamp | Region::Nest => Self::Pantano,
         }
@@ -202,8 +206,11 @@ mod tests {
     fn areas_and_borders() {
         use Region::*;
         for (a, b) in [
+            (Edge, Thicket),
+            (Grove, Heart),
             (Cemetery, Ruins),
             (Arena, Forge),
+            (Foundry, Forge),
             (Garden, Palace),
             (Swamp, Nest),
         ] {

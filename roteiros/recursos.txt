@@ -50,8 +50,8 @@ mana 0
 foto 08-sem-mana
 90
 # As peças etéreas no chão. Com o espaço vazio, pegar não veste: o aviso diz onde a peça ficou.
-vai floresta
-lugar 164 59
+vai floresta 1
+perto fogueira
 120
 eterea 1
 eterea 2
@@ -87,8 +87,8 @@ menu volta
 # Com as peças comuns vestidas, a ficha da etérea diz o que sai e o que entra.
 equipa
 10
-vai floresta
-lugar 164 59
+vai floresta 1
+perto fogueira
 120
 eterea 4
 150

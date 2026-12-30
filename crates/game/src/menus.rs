@@ -24,7 +24,7 @@ use crate::hud::{
 use crate::moves;
 use crate::naming::{self, piece_name};
 use crate::scenery::scatter;
-use crate::session::{fire_name, place_name};
+use crate::session::{fire_area, fire_trip_name, place_name};
 use crate::screens::{
     CONFIRM_ITEMS, CONTINUE, DOOR_ITEMS, FULLSCREEN, PAUSE_ITEMS, RACK, SHAKE, Screen, VOLUME, shelf_of,
     title_items,
@@ -689,8 +689,11 @@ fn door(app: &App, font: &Font, sprites: &Sprites, boss: EnemyKind) {
 }
 
 /// As linhas da fogueira: ficar e os destinos.
-fn fire_items(trips: &[u8]) -> Vec<&'static str> {
-    [STAY].into_iter().chain(trips.iter().map(|&n| fire_name(n))).collect()
+fn fire_items(trips: &[u8]) -> Vec<String> {
+    [STAY.to_string()]
+        .into_iter()
+        .chain(trips.iter().map(|&n| fire_trip_name(n)))
+        .collect()
 }
 
 /// O que ainda falta acender neste mundo.
@@ -714,29 +717,35 @@ fn fire(app: &App, font: &Font, sprites: &Sprites, trips: &[u8]) {
     let Some(session) = &app.session else { return };
     let world = &session.world;
     let items = fire_items(trips);
-    let rows = items.len().min(FIRE_ROWS);
+    let refs: Vec<&str> = items.iter().map(String::as_str).collect();
+    let rows = refs.len().min(FIRE_ROWS);
     let tall = 62.0 + rows as f32 * 13.0;
     let top = ((180.0 - tall) / 2.0).round();
     veil();
-    panel(sprites, 50.0, top, 220.0, tall);
+    panel(sprites, 44.0, top, 232.0, tall);
     font.centered("Fogueira", MIDDLE, top + 7.0, FADED);
-    font.centered(fire_name(world.last_campfire), MIDDLE, top + 20.0, GOLD);
-    let first = first_row(app.cursor, items.len());
+    font.centered(&fire_trip_name(world.last_campfire), MIDDLE, top + 20.0, GOLD);
+    let first = first_row(app.cursor, refs.len());
     let y = top + 38.0;
-    options(font, &items[first..first + rows], app.cursor - first, y);
+    options(font, &refs[first..first + rows], app.cursor - first, y);
     // Há mais linhas para cima ou para baixo.
     if first > 0 {
-        font.draw("↑", 256.0, y, GOLD);
+        font.draw("↑", 262.0, y, GOLD);
     }
-    if first + rows < items.len() {
-        font.draw("↓", 256.0, y + (rows - 1) as f32 * 13.0, GOLD);
+    if first + rows < refs.len() {
+        font.draw("↓", 262.0, y + (rows - 1) as f32 * 13.0, GOLD);
     }
     let home = world.place == Place::Village;
     let note = match app.cursor.checked_sub(1).and_then(|i| trips.get(i)) {
         None if home => "Aqui aparecem as que você já acendeu".into(),
         None => dark_note(world.dark_fires()),
         Some(0) => "De lá dá para ir a qualquer fogueira acesa".into(),
-        Some(&n) if home => world.fire_world(n).map_or("", place_name).to_string(),
+        Some(&n) if fire_area(n).is_some_and(Place::optional) => "Área opcional".into(),
+        Some(&n)
+            if home && matches!(world.fire_world(n), Some(Place::Crimson | Place::Swamp)) =>
+        {
+            world.fire_world(n).map_or("", place_name).to_string()
+        }
         Some(_) => "Viajar até lá".into(),
     };
     font.centered(&note, MIDDLE, top + tall - 17.0, FADED);
@@ -1139,20 +1148,87 @@ mod tests {
             }));
         }
         assert_eq!(fires.len(), usize::from(laminas_core::campfire::FIRES));
-        let names: Vec<_> = fires.iter().map(|&n| fire_name(n)).collect();
+        let names: Vec<_> = fires.iter().map(|&n| crate::session::fire_name(n)).collect();
         for (i, name) in names.iter().enumerate() {
             assert!(font.width(name) <= 160, "{name}");
             assert!(*name != "Fogueira" && !names[..i].contains(name), "{name}");
         }
-        for text in [dark_note(0), dark_note(1), dark_note(2)] {
-            assert!(font.width(&text) <= 210, "{text}");
+        for &n in &fires {
+            let trip = fire_trip_name(n);
+            // Cabe entre a seta da esquerda e os indicadores de rolagem em x = 262.
+            assert!(font.width(&trip) <= 176, "{trip}: {}", font.width(&trip));
         }
-        assert!(font.width("De lá dá para ir a qualquer fogueira acesa") <= 210);
+        for text in [dark_note(0), dark_note(1), dark_note(2)] {
+            assert!(font.width(&text) <= 220, "{text}");
+        }
+        assert!(font.width("De lá dá para ir a qualquer fogueira acesa") <= 220);
     }
 
     #[test]
     fn the_fire_list_always_shows_the_chosen_line() {
-        for len in 1..=12 {
+        use laminas_core::world::World;
+        let root = crate::root();
+        let mut world = World::new_game(
+            crate::load_data(&root).unwrap(),
+            crate::load_lands(&root).unwrap(),
+            ClassId::Ronin,
+            1,
+        );
+        // Acende todas as fogueiras (9 áreas + castelos + Carmesim + Pântano + vila).
+        for place in Place::AREAS
+            .into_iter()
+            .chain([Place::Forge, Place::Crimson, Place::Palace, Place::Swamp, Place::Nest])
+        {
+            world.travel(place, &mut Vec::new());
+            let fires: Vec<u8> = world
+                .map
+                .markers()
+                .iter()
+                .filter_map(|(m, _)| match m {
+                    laminas_core::map::Marker::Campfire(n) => Some(*n),
+                    _ => None,
+                })
+                .collect();
+            for n in fires {
+                let fire = world.map.first(laminas_core::map::Marker::Campfire(n)).unwrap();
+                let open = [
+                    laminas_core::math::vec2(0.0, laminas_core::map::TILE),
+                    laminas_core::math::vec2(0.0, -laminas_core::map::TILE),
+                    laminas_core::math::vec2(laminas_core::map::TILE, 0.0),
+                    laminas_core::math::vec2(-laminas_core::map::TILE, 0.0),
+                ]
+                .into_iter()
+                .map(|d| fire + d)
+                .find(|p| !world.map.solid_at(*p))
+                .unwrap();
+                world.player.pos = open;
+                world.step(&laminas_core::input::Input {
+                    interact: true,
+                    ..Default::default()
+                });
+            }
+        }
+        world.travel(Place::Village, &mut Vec::new());
+        let fire0 = world.map.first(laminas_core::map::Marker::Campfire(0)).unwrap();
+        world.player.pos = fire0 + laminas_core::math::vec2(0.0, laminas_core::map::TILE);
+        world.step(&Default::default());
+        let trips = world.fire_trips();
+        // 9 áreas + 3 castelos + 2 Carmesim + 2 Pântano = 16 destinos, áreas em ordem de nível.
+        assert_eq!(trips.len(), 16, "{trips:?}");
+        let area_levels: Vec<u32> = trips
+            .iter()
+            .filter_map(|&n| fire_area(n)?.area_level())
+            .collect();
+        assert_eq!(area_levels, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        let items = fire_items(&trips);
+        assert_eq!(items[1], "Beira da Mata – nível 1");
+        assert_eq!(items[9], "Fundição Velha – nível 9");
+        let rows = items.len().min(FIRE_ROWS);
+        let tall = 62.0 + rows as f32 * 13.0;
+        let top = ((180.0 - tall) / 2.0).round();
+        assert!(top >= 0.0 && top + tall <= 180.0, "{top} + {tall}");
+
+        for len in 1..=items.len() {
             for cursor in 0..len {
                 let first = first_row(cursor, len);
                 assert!((first..first + FIRE_ROWS).contains(&cursor));

@@ -151,7 +151,7 @@ pub fn source(world: &World, data: &GameData, skill: SkillId) -> String {
 pub fn next_mod(world: &World) -> String {
     let flags = &world.flags;
     let moments = [
-        (flags.embers[0], "abra um baú de covil na Floresta"),
+        (flags.embers[0], "abra um baú de covil na Beira da Mata"),
         (flags.bragar, "vença Bragar"),
         (flags.embers[1], "abra um baú de covil no Jardim"),
         (flags.akane, "vença Akane"),

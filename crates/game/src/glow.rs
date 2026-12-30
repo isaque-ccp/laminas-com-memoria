@@ -153,12 +153,18 @@ impl Glow {
                 let n = scatter(i, 77);
                 let x = i as f32 * GAP + (n % 50) as f32;
                 let place = scenery.region(x + 60.0, view.center().y);
-                if place != Region::Forest || n >> 8 & 3 == 0 {
+                if !matches!(place, Region::Edge | Region::Meadow | Region::Grove)
+                    || n >> 8 & 3 == 0
+                {
                     continue;
                 }
                 let pulse = (clock as f32 / 150.0 + i as f32 * 1.7).sin() * 0.5 + 0.5;
                 let wide = 12.0 + (n >> 12) as f32 % 18.0;
-                let color = Color::new(1.0, 0.95, 0.70, 0.035 + 0.045 * pulse);
+                let color = if place == Region::Grove {
+                    Color::new(1.0, 0.86, 0.58, 0.04 + 0.05 * pulse)
+                } else {
+                    Color::new(1.0, 0.95, 0.70, 0.035 + 0.045 * pulse)
+                };
                 // O raio fica preso ao mundo na horizontal e atravessa a tela inteira.
                 let lean = view.h * 0.55;
                 let (top, low) = (view.y, view.bottom());
@@ -213,6 +219,7 @@ pub fn fog(sprites: &Sprites, scenery: &Scenery, view: Rect, clock: u32) {
         let y = view.y + view.h * (i / 5) as f32 / 2.0;
         match scenery.region(x, y) {
             Region::Cemetery => 1.0,
+            Region::Heart => 0.55,
             Region::Ruins => 0.35,
             Region::Garden => {
                 rose += 0.8 / 15.0;
@@ -222,7 +229,7 @@ pub fn fog(sprites: &Sprites, scenery: &Scenery, view: Rect, clock: u32) {
                 rose += 0.5 / 15.0;
                 0.5
             }
-            Region::Forge => {
+            Region::Forge | Region::Foundry => {
                 rose += 0.3 / 15.0;
                 0.3
             }
@@ -284,9 +291,27 @@ pub fn air(sprites: &Sprites, scenery: &Scenery, glow: &Glow, view: Rect, clock:
         match scenery.region(x, y) {
             Region::Village if i % 3 < 2 => leaf(11 + i as u32 % 3, WHITE),
             Region::Village => {}
-            Region::Forest if i % 6 == 0 => leaf(11 + i as u32 % 3, WHITE),
-            Region::Forest if i % 6 < 3 => leaf(14 + i as u32 % 2, WHITE),
-            Region::Forest => {}
+            Region::Edge if i % 3 == 0 => leaf(11 + i as u32 % 3, WHITE),
+            Region::Edge if i % 6 == 1 => leaf(15, WHITE),
+            Region::Edge => {}
+            Region::Thicket if i % 4 == 0 => leaf(15, Color::new(0.75, 0.90, 0.80, 1.0)),
+            Region::Thicket if i % 9 == 1 => {
+                lights.push((x, y, 5.0, Color::new(0.75, 1.0, 0.65, 0.5), phase));
+            }
+            Region::Thicket => {}
+            Region::Meadow if i % 5 == 0 => leaf(15, WHITE),
+            Region::Meadow => {}
+            Region::Grove if i % 2 == 0 => leaf(14, WHITE),
+            Region::Grove => {}
+            Region::Heart if i % 5 == 0 => {
+                let (x, y) = (
+                    wrap(bx + (t / 80.0 + phase).sin() * 20.0, view.x, w),
+                    wrap(by + (t / 65.0 + phase).cos() * 10.0 - t * 0.04, view.y, h),
+                );
+                lights.push((x, y, 9.0, Color::new(0.55, 0.95, 0.80, 0.5), phase));
+            }
+            Region::Heart if i % 7 == 1 => leaf(15, Color::new(0.65, 0.72, 0.86, 1.0)),
+            Region::Heart => {}
             Region::Cemetery if i % 3 == 0 => {
                 // Fogos-fátuos vagam devagar em vez de cair.
                 let (x, y) = (
@@ -323,7 +348,7 @@ pub fn air(sprites: &Sprites, scenery: &Scenery, glow: &Glow, view: Rect, clock:
                 lights.push((x, y, 8.0, color, phase));
             }
             Region::Swamp | Region::Nest => {}
-            Region::Arena | Region::Forge => {
+            Region::Arena | Region::Foundry | Region::Forge => {
                 let y = wrap(by - t * (0.35 + fall), view.y, h);
                 lights.push((x, y, 5.0, Color::new(1.0, 0.50, 0.20, 0.7), phase));
             }

@@ -195,6 +195,28 @@ pub fn place_name(place: Place) -> &'static str {
     }
 }
 
+pub fn place_banner(place: Place) -> String {
+    match place.area_level() {
+        Some(level) => format!("{} – nível {level}", place_name(place)),
+        None => place_name(place).into(),
+    }
+}
+
+/// A área a que pertence uma fogueira, se for uma das nove áreas sorteadas.
+pub fn fire_area(n: u8) -> Option<Place> {
+    Place::AREAS
+        .into_iter()
+        .find(|p| p.fires().unwrap().contains(&n))
+}
+
+/// O nome da fogueira na lista de viagem, com o nível quando for área.
+pub fn fire_trip_name(n: u8) -> String {
+    match fire_area(n).and_then(|p| Some((p, p.area_level()?))) {
+        Some((_, level)) => format!("{} – nível {level}", fire_name(n)),
+        None => fire_name(n).into(),
+    }
+}
+
 /// O nome de cada fogueira, pelo lugar onde ela fica.
 pub fn fire_name(n: u8) -> &'static str {
     match n {
@@ -862,7 +884,7 @@ impl Session {
                 self.fx.clear();
                 self.flash.clear();
                 self.veil = VEIL;
-                self.toast(fire_name(n));
+                self.toast(fire_trip_name(n));
                 self.save_due = true;
             }
             Event::Respawned => {
@@ -893,7 +915,7 @@ impl Session {
                 self.fx.clear();
                 self.flash.clear();
                 self.veil = VEIL;
-                self.toast(place_name(place));
+                self.toast(place_banner(place));
                 self.save_due = true;
             }
             Event::Checkpoint => {
@@ -956,11 +978,13 @@ impl Session {
                 self.toast(format!("Caminho aberto para {}", place_name(to)));
                 self.save_due = true;
             }
+            Event::PortalSealed(Place::Outskirts) => {
+                let boss = &self.world.data.champion(EnemyKind::Skeleton).name;
+                let text = format!("Falta vencer o {boss}, no {}.", place_name(Place::Heart));
+                self.moment = Some(Moment::Say(text));
+            }
             Event::PortalSealed(to) => {
-                let boss = to.warden().map(|boss| match to {
-                    Place::Outskirts => self.world.data.champion(boss),
-                    _ => self.world.data.enemy(boss),
-                });
+                let boss = to.warden().map(|boss| self.world.data.enemy(boss));
                 let text = texts.portal_sealed.replace("MUNDO", place_name(to));
                 let text = text.replace("CHEFE", boss.map_or("", |b| &b.name));
                 let from = to.levels().map_or(1, |(from, _)| from);

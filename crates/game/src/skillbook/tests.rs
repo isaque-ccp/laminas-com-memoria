@@ -314,7 +314,7 @@ fn missing_ones_say_where_to_find_them() {
         tide.contains("Última Gota") && tide.contains("Haste Carmesim"),
         "{tide}"
     );
-    assert!(next_mod(w).contains("Floresta"));
+    assert!(next_mod(w).contains("Beira da Mata"));
     w.flags.embers[0] = true;
     assert!(next_mod(w).contains("Bragar"));
     w.flags.bragar = true;

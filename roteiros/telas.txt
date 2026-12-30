@@ -32,28 +32,29 @@ foto 09-moradora
 1 usa
 foto 10-dica
 menu confirma
-vai floresta
-lugar 20 38
+vai mata 1
+perto bau
 5
 foto 11-bau
 1 usa
 40
 foto 12-espada-encontrada
-lugar 74 30
+perto fogueira
 5
 foto 13-ponte
-lugar 76 25
+perto fogueira
 5
 1 usa
 menu volta
 30
 foto 14-fogueira
 vai vila
-vai ruinas
-lugar 26 58
+vai cemiterio 1
+perto duelista
 60
 foto 15-cemiterio
-lugar 35 15
+vai fora 1
+perto pedra
 5
 foto 16-pedra
 tudo
@@ -67,7 +68,7 @@ foto 18-atributos
 menu volta
 5
 foto 19-tudo
-lugar 84 37
+perto fogueira
 5
 foto 20-ruinas
 guardas

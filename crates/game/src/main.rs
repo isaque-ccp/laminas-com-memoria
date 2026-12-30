@@ -176,8 +176,9 @@ async fn run() -> Result<(), String> {
     drop(images);
 
     if let Some(capture) = capture {
-        // As fotos usam uma pasta própria e nunca tocam no jogo salvo de verdade.
+        // As fotos usam uma pasta própria, semente fixa e nunca tocam no jogo salvo de verdade.
         let mut app = App::new(data, lands, texts, capture.dir.join("save"));
+        app.seed = Some(1);
         if let Some(boss) = training {
             app.train(boss)?;
         }
@@ -627,11 +628,28 @@ async fn play_script(
                     w.fit(slot, id);
                 }
             }
+            Cue::Seed(seed) => {
+                app.seed = Some(seed);
+                if let Some(session) = &mut app.session {
+                    let prev_place = session.world.place;
+                    let mut fresh = laminas_core::world::World::new_game(
+                        app.data.clone(),
+                        app.lands.clone(),
+                        session.world.player.class,
+                        seed,
+                    );
+                    fresh.player = session.world.player.clone();
+                    fresh.flags = session.world.flags;
+                    fresh.tallies = session.world.tallies;
+                    if prev_place != Place::Village {
+                        fresh.travel(prev_place, &mut Vec::new());
+                    }
+                    session.world = fresh;
+                }
+            }
             Cue::Travel(to) => {
                 if let Some(session) = &mut app.session {
-                    let mut events = Vec::new();
-                    session.world.travel(to, &mut events);
-                    for event in events {
+                    for event in capture::go(&mut session.world, to) {
                         session.react(event, &app.texts);
                     }
                 }
@@ -640,6 +658,13 @@ async fn play_script(
                 if let Some(session) = &mut app.session {
                     session.world.player.pos =
                         laminas_core::math::vec2(x as f32 + 0.5, y as f32 + 0.5) * TILE;
+                }
+            }
+            Cue::Near(what) => {
+                if let Some(session) = &mut app.session
+                    && let Some(spot) = what.spot(&session.world.map)
+                {
+                    session.world.player.pos = spot;
                 }
             }
             Cue::Everything => {

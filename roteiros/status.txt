@@ -61,8 +61,8 @@ cai
 100
 foto ficha-04-amuleto
 # As auras, da comum à celestial.
-vai floresta
-lugar 164 59
+vai floresta 1
+perto fogueira
 300
 peca 1
 peca 2
@@ -73,7 +73,7 @@ peca 6
 peca 7
 200
 foto auras-01-sete-graus
-lugar 169 56
+lugar 108 38
 30
 foto auras-02-de-longe
 # O baú do chefe, com sete peças.
