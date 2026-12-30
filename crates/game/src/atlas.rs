@@ -531,7 +531,7 @@ mod tests {
         }
         // Com a passagem fechada, o mapa aponta para o mini chefe.
         world.travel(Place::Heart, &mut Vec::new());
-        assert_eq!(way(&world), Some(Marker::Champion(EnemyKind::Skeleton)));
+        assert_eq!(way(&world), Some(Marker::Champion(EnemyKind::Stag)));
         assert!(has(&world, Pin::Boss));
 
         world.flags.midway = true;

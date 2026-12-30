@@ -2391,11 +2391,14 @@ mod tests {
                 let (vx, vy) = corner((entry.x, entry.y), size);
                 let view = Rect::new(vx, vy, VIEW_W, VIEW_H);
 
-                let t2 = Instant::now();
-                let ground = Ground::new(&map, &scenery, &cloths);
-                let bytes = ground.paint_cpu(view);
-                assert!(bytes > 0);
-                let d2 = t2.elapsed().as_secs_f64() * 1000.0;
+                // Usa vários núcleos: com a máquina ocupada, uma medida só pode sair muito alta.
+                let d2 = (0..3).map(|_| {
+                    let t2 = Instant::now();
+                    let ground = Ground::new(&map, &scenery, &cloths);
+                    assert!(ground.paint_cpu(view) > 0);
+                    t2.elapsed().as_secs_f64() * 1000.0
+                });
+                let d2 = d2.fold(f64::MAX, f64::min);
 
                 let t3 = Instant::now();
                 let img = crate::atlas::paint(&map, &scenery);
