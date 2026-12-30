@@ -115,7 +115,7 @@ impl Marker {
     }
 
     /// Quantas placas e quantos santuários o mapa pode ter.
-    pub const SIGNS: usize = 12;
+    pub const SIGNS: usize = 14;
     pub const SHRINES: usize = 3;
     /// Quantos covis cada mundo pode ter.
     pub const DENS: usize = 3;
@@ -285,6 +285,8 @@ pub struct Map {
     /// Quais grades já caíram.
     pub(crate) broken: [bool; SEALS],
     pub(crate) place: Place,
+    /// De que sorteio saiu este mapa. Zero nos que são sempre iguais.
+    pub(crate) seed: u64,
 }
 
 /// Os blocos por onde passa a linha entre dois pontos.
@@ -351,7 +353,7 @@ impl Map {
         Ok(Map::build(w, h, tiles, markers))
     }
 
-    fn build(w: usize, h: usize, tiles: Vec<Tile>, markers: Vec<(Marker, Vec2)>) -> Self {
+    pub(crate) fn build(w: usize, h: usize, tiles: Vec<Tile>, markers: Vec<(Marker, Vec2)>) -> Self {
         let mut solid: Vec<bool> = tiles.iter().map(|t| t.solid()).collect();
         for (marker, at) in &markers {
             if marker.solid() {
@@ -370,6 +372,7 @@ impl Map {
             unveiled: [false; Place::WORLDS.len()],
             broken: [false; SEALS],
             place: Place::Village,
+            seed: 0,
         };
         map.locked = true;
         for (marker, kind) in Marker::ARENAS {
@@ -463,6 +466,11 @@ impl Map {
 
     pub fn place(&self) -> Place {
         self.place
+    }
+
+    /// De que sorteio saiu este mapa: muda sempre que uma área é sorteada de novo.
+    pub fn seed(&self) -> u64 {
+        self.seed
     }
 
     /// Por onde se entra: o começo da partida ou a primeira porta.

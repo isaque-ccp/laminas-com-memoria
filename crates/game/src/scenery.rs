@@ -737,6 +737,10 @@ fn regions(map: &Map) -> Vec<Region> {
         Place::Nest => Region::Nest,
         Place::Forge => Region::Forge,
         Place::Palace => Region::Palace,
+        Place::Edge | Place::Thicket | Place::Howling | Place::Grove | Place::Heart => Region::Forest,
+        Place::Outskirts | Place::Road => Region::Ruins,
+        Place::Graveyard => Region::Cemetery,
+        Place::Foundry => Region::Forge,
     };
     let cells = || (0..w * h).map(|i| (i % w, i / w));
     if whole != Region::Ruins {

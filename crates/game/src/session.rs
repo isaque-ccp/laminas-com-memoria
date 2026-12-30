@@ -185,6 +185,15 @@ pub fn place_name(place: Place) -> &'static str {
         Place::Nest => "Ninho de Escamas",
         Place::Forge => "Fortaleza da Forja",
         Place::Palace => "Palácio Carmesim",
+        Place::Edge => "Beira da Mata",
+        Place::Thicket => "Mata Fechada",
+        Place::Howling => "Campina dos Uivos",
+        Place::Grove => "Bosque do Santuário",
+        Place::Heart => "Coração da Floresta",
+        Place::Outskirts => "Ruínas de Fora",
+        Place::Graveyard => "Cemitério",
+        Place::Road => "Estrada da Forja",
+        Place::Foundry => "Fundição Velha",
     }
 }
 

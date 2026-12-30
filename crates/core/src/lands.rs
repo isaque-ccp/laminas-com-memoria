@@ -27,6 +27,24 @@ pub enum Place {
     Palace,
     /// O Ninho de Escamas, o castelo de Murasaki.
     Nest,
+    /// As áreas de mapa sorteado, do nível 1 ao 9: Beira da Mata.
+    Edge,
+    /// Mata Fechada.
+    Thicket,
+    /// Campina dos Uivos, opcional.
+    Howling,
+    /// Bosque do Santuário.
+    Grove,
+    /// Coração da Floresta, com o mini chefe.
+    Heart,
+    /// Ruínas de Fora.
+    Outskirts,
+    /// Cemitério, opcional.
+    Graveyard,
+    /// Estrada da Forja.
+    Road,
+    /// Fundição Velha, opcional.
+    Foundry,
 }
 
 /// Os três reinos.
@@ -71,6 +89,7 @@ impl Place {
             Place::Forge => "forge.txt",
             Place::Palace => "palace.txt",
             Place::Nest => "nest.txt",
+            _ => "pieces.txt",
         }
     }
 
@@ -128,6 +147,8 @@ impl Place {
     pub fn realm(self) -> Option<Realm> {
         match self {
             Place::Village | Place::Forest => None,
+            Place::Edge | Place::Thicket | Place::Howling | Place::Grove | Place::Heart => None,
+            Place::Outskirts | Place::Graveyard | Place::Road | Place::Foundry => Some(Realm::Forge),
             Place::Ruins | Place::Forge => Some(Realm::Forge),
             Place::Crimson | Place::Palace => Some(Realm::Blood),
             Place::Swamp | Place::Nest => Some(Realm::Venom),
