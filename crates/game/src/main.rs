@@ -793,7 +793,6 @@ async fn play_script(
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
                     let gap = laminas_core::math::vec2(x as f32, y as f32);
-                    let def = world.data.enemy(kind).clone();
                     if let Some(boss) = world.boss.as_mut().filter(|_| kind == EnemyKind::Bragar) {
                         let body = world.enemies.iter_mut().find(|e| e.kind == kind);
                         if let Some(body) = body {
@@ -802,7 +801,8 @@ async fn play_script(
                         }
                     } else {
                         world.spawn(kind, world.player.pos + gap);
-                        if let Some(foe) = world.enemies.last_mut() {
+                        let def = world.enemies.last().map(|foe| world.data.foe(foe).clone());
+                        if let (Some(foe), Some(def)) = (world.enemies.last_mut(), def) {
                             foe.show_trick(&def);
                         }
                     }
@@ -832,10 +832,15 @@ async fn play_script(
             Cue::Wound(percent) => {
                 if let Some(session) = &mut app.session {
                     let world = &mut session.world;
-                    if let Some(boss) = &world.boss {
-                        let hp = world.data.enemy(boss.kind).hp * percent as f32 / 100.0;
-                        let body = world.enemies.iter_mut().find(|e| e.kind == boss.kind);
-                        if let Some(body) = body {
+                    if let Some(kind) = world.boss.as_ref().map(|boss| boss.kind) {
+                        let hp = world
+                            .enemies
+                            .iter()
+                            .find(|e| e.kind == kind)
+                            .map(|body| world.data.foe(body).hp * percent as f32 / 100.0);
+                        if let (Some(body), Some(hp)) =
+                            (world.enemies.iter_mut().find(|e| e.kind == kind), hp)
+                        {
                             body.hp = hp;
                         }
                     }

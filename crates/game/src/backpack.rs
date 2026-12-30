@@ -158,7 +158,7 @@ impl List {
                 Item::Wear(slot,family)=>p.owned.len()+slot as usize*4+family as usize,
                 Item::Amulet(kind)=>p.owned.len()+20+kind as usize,
             };
-            found.push((Reverse(g.rarity),!special,at,g.id));
+            found.push((Reverse(g.rarity),Reverse(g.level),!special,at,g.id));
         }
         found.sort_unstable();
         let len=found.len();

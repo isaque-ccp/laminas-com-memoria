@@ -26,7 +26,7 @@ const ESSENCES: [(Family, [AffixKind; 2]); 4] = [
 ];
 
 fn piece(w: &mut World, item: Item, rarity: Rarity, stats: &[AffixKind]) -> Gear {
-    let mut g = w.roll_gear(item, rarity);
+    let mut g = w.roll_at(item, rarity, None, 30);
     g.affixes = stats
         .iter()
         .map(|&k| g.draw(k, 1, &w.data.loot, &mut Rng::new(3)))
@@ -564,7 +564,7 @@ fn luck_only_increases_common_drops_and_guards_always_leave_a_simple_orb() {
 }
 
 #[test]
-fn each_den_has_two_simple_orbs_and_its_essence_once() {
+fn each_den_has_two_simple_orbs_and_one_essence_once() {
     for place in Place::WORLDS {
         let mut w = inside(place, ClassId::Ronin, 8);
         w.enemies.iter_mut().find(|e| e.den == Some(0)).unwrap().hp = 0.;
@@ -574,7 +574,7 @@ fn each_den_has_two_simple_orbs_and_its_essence_once() {
         let orbs = floor(&w);
         assert_eq!(orbs.len(), 3);
         assert_eq!(orbs.iter().filter(|&&o| simple(o)).count(), 2);
-        assert!(orbs.contains(&Essence(Family::of(place.realm()))));
+        assert!(orbs.iter().any(|o| matches!(o, Essence(_))));
         use_marker(&mut w, Marker::Den(0));
         run(&mut w, NONE, 60);
         let mut expected = Pouch::default();
@@ -591,7 +591,7 @@ fn each_victory_credits_the_chest_once_and_closing_sweeps_the_floor() {
     let data = data();
     for i in 0..4000 {
         let mut w = World::arena(data.clone(), ClassId::Ronin, SWORD, i);
-        let (boss, family) = [
+        let (boss, _) = [
             (EnemyKind::Bragar, Family::Forge),
             (EnemyKind::Akane, Family::Blood),
             (EnemyKind::Murasaki, Family::Venom),
@@ -613,7 +613,7 @@ fn each_victory_credits_the_chest_once_and_closing_sweeps_the_floor() {
         let treasure = chest(&mut w);
         assert_eq!(treasure.orbs, chest(&mut lucky).orbs);
         assert_eq!(treasure.orbs.iter().filter(|&&o| strong(o)).count(), 2);
-        assert!(treasure.orbs.contains(&Essence(family)));
+        assert!(treasure.orbs.iter().any(|o| matches!(o, Essence(_))));
         let mut expected = Pouch::default();
         for &orb in &treasure.orbs {
             expected.add(orb, 1);
@@ -723,4 +723,73 @@ fn the_sheet_promises_what_wearing_a_piece_with_a_dormant_ward_gives() {
         assert!((after.0 - before.0 - life).abs() < 0.05, "vida: {before:?} {after:?} {life} {old_ethereal}");
         assert!((after.1 - before.1 - ward).abs() < 0.05, "escudo: {before:?} {after:?} {ward} {old_ethereal}");
     }
+}
+
+#[test]
+fn orbs_follow_the_piece_level_and_show_the_same_limit() {
+    for (level, cap) in [(1, 1), (5, 2), (10, 3), (18, 4), (26, 5)] {
+        for orb in OrbKind::ALL {
+            let mut w = arena(SWORD);
+            let item = if orb == Ether { GLOVE } else { Item::Weapon(SWORD) };
+            let mut g = piece(&mut w, item, Rarity::Celestial, &[Edge, Fire, Haste, Burn]);
+            g.level = level;
+            g.affixes[0] = g.draw(Edge, cap, &w.data.loot, &mut Rng::new(8));
+            let id = give(&mut w, g);
+            let choice = match orb {
+                Seal => Some(Edge),
+                Essence(_) => Some(w.orb_choices(orb, id)[0]),
+                _ => None,
+            };
+            if orb == Temper && cap == 1 {
+                refused(&mut w, orb, id, None, OrbRefusal::TopTier);
+                continue;
+            }
+            let odds = w.outcomes_for(orb, id, choice);
+            let limit = cap + u8::from(orb == Curse);
+            assert!(!odds.is_empty() && odds.iter().all(|o| o.tier <= limit));
+            if orb == Curse {
+                assert!(odds.iter().any(|o| o.kind == Edge && o.tier == limit));
+            }
+            let after = apply(&mut w, orb, id, choice);
+            assert_eq!(after.level, level);
+            for a in &after.affixes {
+                assert!(odds.iter().any(|o| o.kind == a.kind && o.tier >= a.tier));
+            }
+            if matches!(orb, Essence(_) | Chance) {
+                assert!(after.affixes.iter().any(|a| a.tier == cap));
+            }
+        }
+    }
+}
+
+#[test]
+fn old_tiers_survive_measure_temper_upgrades_and_curse_promotions() {
+    let mut w = arena(SWORD);
+    let mut g = piece(&mut w, Item::Weapon(SWORD), Rarity::Mythic, &[Edge, Haste]);
+    g.level = 5;
+    g.affixes[0] = g.draw(Edge, 4, &w.data.loot, &mut Rng::new(3));
+    let id = give(&mut w, g);
+    for orb in [Measure, Temper] {
+        assert!(w.outcomes(orb, id).iter().any(|o| o.kind == Edge && o.tier == 4));
+        assert_eq!(apply(&mut w, orb, id, None).affixes[0].tier, 4);
+    }
+    w.player.workshop.fragments = 10_000;
+    assert!(w.upgrade(id));
+    assert_eq!(w.player.gear_by(id).unwrap().affixes[0].tier, 4);
+    let mut raised = [false; 2];
+    for _ in 0..120 {
+        let mut g = piece(&mut w, Item::Weapon(SWORD), Rarity::Mythic, &[Edge]);
+        g.level = 5;
+        let old = if raised[0] { 4 } else { 1 };
+        g.affixes[0].tier = old;
+        let id = give(&mut w, g);
+        let tier = old.max(2) + 1;
+        assert!(w.outcomes(Curse, id).iter().any(|o| o.kind == Edge && o.tier == tier));
+        let after = apply(&mut w, Curse, id, None);
+        if after.affixes[0].tier > 2 && after.affixes[0].tier != old {
+            assert_eq!(after.affixes[0].tier, tier);
+            raised[usize::from(old == 4)] = true;
+        }
+    }
+    assert_eq!(raised, [true, true]);
 }

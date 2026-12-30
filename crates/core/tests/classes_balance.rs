@@ -4,6 +4,7 @@ mod common;
 
 use common::*;
 use laminas_core::data::{ClassId::{self, *}, GameData, SwordId::{self, *}};
+use laminas_core::gear::{Family, Slot};
 use laminas_core::input::Input;
 use laminas_core::lands::Realm;
 use laminas_core::loot::Rarity;
@@ -15,11 +16,10 @@ use laminas_core::world::{Event, World};
 const NEW: [ClassId; 4] = [Assassin, Archer, Mage, Monk];
 const WEAPONS: [SwordId; 5] = [DuasIrmas, CaminhoLongo, MaosVazias, FimDeTarde, VelaDeOsso];
 
-fn piece(w: &mut World, sword: SwordId, origin: Option<Realm>, rarity: Rarity) {
-    let mut gear = w.roll_gear(Item::Weapon(sword), rarity);
+fn piece(w: &mut World, sword: SwordId, origin: Option<Realm>, rarity: Rarity, level: u32) {
+    let mut gear = w.roll_at(Item::Weapon(sword), rarity, origin, level);
     // A mesma peça, sem sorte no sorteio dos atributos.
     gear.affixes.clear();
-    gear.origin = origin;
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, id));
@@ -76,10 +76,23 @@ fn repeat(w: &World, lights: u8) -> Input {
 }
 
 fn weapon_dps(data: &GameData, sword: SwordId, origin: Option<Realm>, level: u32, lights: bool) -> f32 {
-    let mut w = World::arena(data.clone(), Knight, sword, 1);
+    measure_weapon(data, sword, origin, level, lights, None).0
+}
+
+fn measure_weapon(data: &GameData, sword: SwordId, origin: Option<Realm>, level: u32,
+                  lights: bool, roll: Option<u64>) -> (f32, [i32; 3]) {
+    let mut w = World::arena(data.clone(), Knight, sword, roll.unwrap_or(1));
     w.player.facing = Dir8::Right;
     let rarity = if level == 1 { Rarity::Common } else { Rarity::Rare };
-    piece(&mut w, sword, origin, rarity);
+    if roll.is_some() {
+        let gear = w.roll_at(Item::Weapon(sword), rarity, origin, level);
+        let id = gear.id;
+        w.collect_gear(gear, &mut Vec::new());
+        assert!(w.player.equip_gear(0, id));
+    } else {
+        piece(&mut w, sword, origin, rarity, level);
+    }
+    let mut pulses = [0; 3];
     w.player.level = level;
     attack_points(&mut w, level / 2);
     if level > 1 {
@@ -105,13 +118,66 @@ fn weapon_dps(data: &GameData, sword: SwordId, origin: Option<Realm>, level: u32
             play(&w, sword)
         };
         for event in w.step(&input) {
+            if let Event::Echo { id: 0, amount, echo, .. } = event {
+                use laminas_core::world::Echo::*;
+                match echo {
+                    Ember => pulses[0] += amount,
+                    Blood => pulses[1] += amount,
+                    Venom => pulses[2] += amount,
+                    _ => {}
+                }
+            }
             if let Event::Hit { id: 0, amount, .. } | Event::Echo { id: 0, amount, .. } = event {
                 dealt += amount;
             }
         }
         w.enemies.truncate(1);
     }
-    dealt as f32 / 30.0
+    (dealt as f32 / 30.0, pulses)
+}
+
+#[test]
+fn themes_deal_similar_damage_including_pulses() {
+    let data = data();
+    for level in [10, 20, 30] {
+        for traveler in [true, false] {
+            let means = Realm::ALL.map(|realm| {
+                let mut effects = [0; 3];
+                let swords = if traveler { WEAPONS.to_vec() } else {
+                    SwordId::of(realm).filter(|s| !s.exclusive()).collect()
+                };
+                let mut total = 0.;
+                for &s in &swords {
+                    for seed in 1..=SEEDS {
+                        let (dps, pulses) = measure_weapon(&data, s, traveler.then_some(realm),
+                            level, false, Some(seed.into()));
+                        total += dps;
+                        for i in 0..3 { effects[i] += pulses[i]; }
+                    }
+                }
+                // O Sangue cura por natureza. O sangramento vem dos atributos sorteados.
+                let index = match realm { Realm::Forge => 0, Realm::Blood => 1, Realm::Venom => 2 };
+                assert!(effects[index] > 0, "{realm:?} N{level} sem pulsos");
+                total / (swords.len() as u32 * SEEDS) as f32
+            });
+            println!("N{level} viajante {traveler}, fogo, sangue e veneno: {means:.2?}");
+            // No combate, cada tema fica a até 10% da média dos três.
+            let average = means.iter().sum::<f32>() / means.len() as f32;
+            assert!(means.iter().all(|&dps| (dps - average).abs() <= 0.10 * average),
+                "N{level} viajante {traveler}: {means:?}");
+        }
+    }
+}
+
+#[test]
+fn first_theme_drop_beats_the_smith_in_combat() {
+    let data = data();
+    for sword in WEAPONS {
+        let smith = weapon_dps(&data, sword, None, 1, false);
+        let themed = Realm::ALL.map(|r| weapon_dps(&data, sword, Some(r), 1, false));
+        println!("{sword:?}: ferreiro {smith:.2}, temas {themed:.2?}");
+        assert!(themed.iter().all(|&dps| dps > smith));
+    }
 }
 
 fn tiers(ranged: bool) {
@@ -171,6 +237,7 @@ const BOSSES: [EnemyKind; 3] = [Bragar, Akane, Murasaki];
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
     Own,
+    Equipped(u32),
     Equal,
     Weapon,
     Retreat,
@@ -192,11 +259,41 @@ fn ready(class: ClassId, kind: EnemyKind, sword: SwordId, mode: Mode, seed: u64)
         w.enemies.retain(|e| e.kind == Murasaki);
         w.player.boons = vec![Boon::IronSkin, Boon::ThickBlood];
     }
-    prepare(&mut w, level, sword);
-    piece(&mut w, sword, place.realm().filter(|_| sword.traveler()), Rarity::Rare);
+    let origin = place.realm().filter(|_| sword.traveler());
+    if let Mode::Equipped(target) = mode {
+        if target > level {
+            w.flags.bragar = true;
+            w.flags.akane = true;
+            w.flags.murasaki = target == 30;
+            w.enemies.clear();
+            assert!(use_marker(&mut w, marker).contains(&Event::Rematch));
+            w.player.pos = w.map.first(marker).unwrap() + vec2(0.0, offset);
+        }
+        prepare(&mut w, target, sword);
+        // Mesma arma e mesma família nas duas lutas. Só o nível e os sorteios mudam.
+        let weapon = Item::Weapon(sword);
+        let items = [Slot::Helm, Slot::Glove, Slot::Belt, Slot::Boot, Slot::Ring]
+            .map(|slot| Item::Wear(slot, Family::Wanderer));
+        for item in std::iter::once(weapon).chain(items) {
+            let gear = w.roll_at(item, Rarity::Rare, if item == weapon { origin } else { None }, target);
+            assert!(gear.affixes.iter().all(|a| a.tier <= gear.top_tier()));
+            let id = gear.id;
+            w.collect_gear(gear, &mut Vec::new());
+            if item == weapon {
+                assert!(w.player.equip_gear(0, id));
+            } else {
+                assert!(w.wear(id));
+            }
+        }
+        w.player.hp = w.player.max_hp;
+        w.player.ward = w.player.max_ward;
+    } else {
+        prepare(&mut w, level, sword);
+        piece(&mut w, sword, origin, Rarity::Rare, level);
+    }
     w.player.loadout = Default::default();
     let skills = match mode {
-        Mode::Own => SkillId::of_class(class),
+        Mode::Own | Mode::Equipped(_) => SkillId::of_class(class),
         Mode::Equal => [Crescente, MilPontos],
         _ => return w,
     };
@@ -362,6 +459,25 @@ fn melee(kind: EnemyKind, class: ClassId) -> SwordId {
         Berserker => match kind { Bragar => Aticador, Akane => Podadeira, _ => Mandibula },
         _ => match kind { Bragar => FioDaForja, Akane => FerraoRubro, _ => LinguaBifida },
     }
+}
+
+#[test]
+fn every_class_wins_with_levelled_drops_and_rematches_last_about_as_long() {
+    let mut wrong = Vec::new();
+    for class in ClassId::ALL {
+        for kind in BOSSES {
+            let sword = if NEW.contains(&class) { class.starters()[0] } else { melee(kind, class) };
+            let mut first = None;
+            for level in (data().enemy(kind).level..=30).step_by(10) {
+                let score = record(class, kind, sword, Mode::Equipped(level));
+                let ratio = score.seconds / *first.get_or_insert(score.seconds);
+                if score.wins == 0 || !(0.75..=1.5).contains(&ratio) {
+                    wrong.push(format!("{class:?} {kind:?} N{level}: {} vitórias, {ratio:.2} da primeira", score.wins));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 fn own() -> &'static [[Score; 7]; 3] {
@@ -678,7 +794,7 @@ impl Candidate {
         w.player.level = 1034;
         w.flags.bragar = true;
         if self.sword.traveler() {
-            piece(&mut w, self.sword, Some(Realm::Venom), Rarity::Common);
+            piece(&mut w, self.sword, Some(Realm::Venom), Rarity::Common, 30);
         }
         let casts = std::iter::once(self.main).chain(self.other);
         for (slot, (skill, fit)) in casts.enumerate() {

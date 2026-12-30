@@ -95,6 +95,7 @@ fn don(
 fn arm_with(w: &mut World, sword: SwordId, realm: Option<Realm>, stats: &[(AffixKind, u32)]) -> GearId {
     let mut gear = w.roll_gear(Item::Weapon(sword), Rarity::Common);
     gear.origin = realm;
+    gear.level = gear.realm().map_or(1, |r| r.level());
     gear.ethereal = false;
     gear.effect = None;
     gear.extra = None;

@@ -909,7 +909,7 @@ fn a_realm_piece_swapped_after_the_shot_left_does_not_change_it() {
 /// O dano de dez segundos de golpes leves com uma Vento Raso destes status, e a peça.
 fn ten_seconds(stats: &[(AffixKind, u32)]) -> (i32, Gear) {
     let mut w = World::arena(data(), ClassId::Ronin, SwordId::VentoRaso, 1);
-    let mut gear = w.roll_gear(Item::Weapon(SwordId::VentoRaso), Rarity::Rare);
+    let mut gear = w.roll_at(Item::Weapon(SwordId::VentoRaso), Rarity::Rare, None, 10);
     (gear.effect, gear.extra) = (None, None);
     gear.affixes = stats.iter().map(|&(kind, value)| Affix { kind, tier: 3, value }).collect();
     w.collect_gear(gear.clone(), &mut Vec::new());
@@ -940,7 +940,8 @@ fn the_damage_per_second_shown_agrees_with_the_fight() {
 fn a_perfect_dodge_gives_back_only_what_it_cost() {
     for light in [0, 400] {
         let mut w = World::arena(data(), ClassId::Ronin, SwordId::VentoRaso, 1);
-        let mut gear = w.roll_gear(Item::Wear(Slot::Boot, Family::Venom), Rarity::Rare);
+        let mut gear = w.roll_at(Item::Wear(Slot::Boot, Family::Venom), Rarity::Mythic, None, 30);
+        gear.effect = None;
         gear.affixes = vec![Affix { kind: AffixKind::Light, tier: 5, value: light }];
         let id = gear.id;
         w.collect_gear(gear, &mut Vec::new());

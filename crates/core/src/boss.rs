@@ -204,7 +204,7 @@ impl Boss {
         if self.kind == EnemyKind::Murasaki {
             return self.slither(body, data, (target, margin), stage);
         }
-        let def = data.enemy(self.kind);
+        let def = data.foe(body);
         let mut out = BossStep::default();
         self.t += 1;
         body.settle(def, stage.map);

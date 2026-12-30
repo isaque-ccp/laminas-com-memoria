@@ -213,10 +213,20 @@ pub fn prize(events: &[Event]) -> Vec<Blade> {
     weapons.collect()
 }
 
+/// Nível em que cada arma tem o dano da tabela original.
+pub fn reference_level(id: SwordId) -> u32 {
+    match id {
+        SwordId::LuaPartida => 8,
+        SwordId::EspinhoDaRainha => 18,
+        _ => id.realm().map_or(1, |r| r.level()),
+    }
+}
+
 /// Guarda uma peça e a deixa em uso no primeiro espaço.
 pub fn wield(w: &mut World, id: SwordId, rarity: Rarity) {
     let mut events = Vec::new();
-    w.collect_blade(Blade { id, rarity }, &mut events);
+    let piece = w.roll_at(Item::Weapon(id), rarity, None, reference_level(id));
+    w.collect_gear(piece, &mut events);
     let gear = events.iter().find_map(|e| match e {
         Event::Taken { gear, .. } => Some(*gear),
         _ => None,

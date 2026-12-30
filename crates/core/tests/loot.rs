@@ -65,12 +65,12 @@ fn enemies_drop_charms_and_orbs_at_the_written_chance() {
     assert!((0.16..0.28).contains(&rare), "raros {rare}");
     let best = |c: &&Charm| c.rarity == Rarity::Legendary;
     assert!((1..=45).contains(&found.iter().filter(best).count()));
-    // Metade é do tipo preferido, e o resto, só do reino dele.
+    // Metade é do tipo preferido, e o resto, qualquer um dos nove.
     let likes = found.iter().filter(|c| c.kind == CharmKind::Fang).count();
-    assert!((0.58..0.76).contains(&part(likes, found.len())));
+    assert!((0.47..0.65).contains(&part(likes, found.len())));
     for kind in CharmKind::ALL {
         let seen = found.iter().any(|c| c.kind == kind);
-        assert_eq!(seen, kind.realm() == Realm::Blood, "{kind:?}");
+        assert!(seen, "{kind:?}");
     }
     let lucky = charms(&harvest(EnemyKind::Acolyte, N, true)).len();
     assert!(lucky as f32 > found.len() as f32 * 1.4, "{lucky}");

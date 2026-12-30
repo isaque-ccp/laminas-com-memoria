@@ -3,7 +3,7 @@ use std::{fs, io};
 
 use laminas_core::data::GameData;
 use laminas_core::lands::Lands;
-use laminas_core::save::{SAVE_VERSION, SaveError, from_text, version_of};
+use laminas_core::save::{SaveError, from_text, readable, version_of};
 use laminas_core::world::World;
 use serde::{Deserialize, Serialize};
 
@@ -63,9 +63,9 @@ pub fn store(dir: &Path, slot: usize, text: &str) -> io::Result<()> {
     replace(dir, &file(slot), text)
 }
 
-/// A versão deste save, se ele é de outra versão do jogo.
+/// A versão deste save, se este jogo não a abre.
 fn other_version(text: &str) -> Option<u32> {
-    version_of(text).filter(|&version| version != SAVE_VERSION)
+    version_of(text).filter(|&version| !readable(version))
 }
 
 fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
@@ -256,8 +256,8 @@ mod tests {
         let dir = Folder::new("outras-versoes");
         let (data, lands, text) = game();
         let older = include_str!("../../core/tests/saves/v5_pinned.ron").to_string();
-        let six = text.replacen("version: 8", "version: 6", 1);
-        let seven = text.replacen("version: 8", "version: 7", 1);
+        let six = text.replacen("version: 9", "version: 6", 1);
+        let seven = text.replacen("version: 9", "version: 7", 1);
         let odd = [0, 1, 4, 99].map(|v| format!("(version: {v})\n\n"));
         fs::create_dir_all(&dir.0).unwrap();
         for old in [older, six, seven].iter().chain(&odd) {
@@ -268,13 +268,29 @@ mod tests {
             };
             assert_eq!(
                 why,
-                format!("é da versão {version}, e este jogo lê a versão 8")
+                format!("é da versão {version}, e este jogo lê a versão 9")
             );
             assert!(store(&dir.0, 0, &text).is_err(), "{version}");
             assert_eq!(fs::read(dir.0.join("save.ron")).unwrap(), old.as_bytes());
             // Nem cópia: não há nada a proteger de uma gravação que não acontece.
             assert_eq!(names(&dir.0), ["save.ron"]);
         }
+    }
+
+    #[test]
+    fn a_save_of_version_eight_opens_and_can_be_saved_again() {
+        let dir = Folder::new("versao-oito");
+        let (data, lands, _) = game();
+        let old = include_str!("../../core/tests/data/save-v8.ron");
+        fs::create_dir_all(&dir.0).unwrap();
+        fs::write(dir.0.join("save.ron"), old).unwrap();
+        let LoadOutcome::Loaded(world) = load(&dir.0, 0, &data, &lands) else {
+            panic!("a versão 8 deveria abrir")
+        };
+        store(&dir.0, 0, &laminas_core::save::to_text(&world)).unwrap();
+        let text = fs::read_to_string(dir.0.join("save.ron")).unwrap();
+        assert_eq!(version_of(&text), Some(9));
+        assert_eq!(names(&dir.0), ["save.ron"]);
     }
 
     #[test]

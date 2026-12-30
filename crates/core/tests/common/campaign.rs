@@ -83,15 +83,14 @@ fn threat(w: &World, shunned: Option<EntityId>) -> Option<&Enemy> {
         .min_by(|a, b| (a.pos - from).length().total_cmp(&(b.pos - from).length()))
 }
 
-/// Vai até a peça que interessa e a pega: arma nova ou de grau maior, e amuleto melhor que o seu.
+/// Vai até a peça que interessa e a pega: arma nova ou mais forte e peça melhor que a vestida.
 /// Devolve também qual, para o robô poder desistir dela como desiste de um inimigo.
-fn plunder(w: &World, given_up: &[u32], build: Option<Build>) -> Option<(u32, Input)> {
+fn plunder(w: &World, given_up: &[u32]) -> Option<(u32, Input)> {
     let wanted = |drop: &&Drop| match &drop.prize {
         Prize::Orb | Prize::Craft(_) => false,
         Prize::Gear(gear) => match gear.item {
-            Item::Weapon(id) if build.is_some() => !w.player.owned.contains(&id)
+            Item::Weapon(id) => !w.player.owned.contains(&id)
                 || gear.strength() > w.player.edge(id),
-            Item::Weapon(id) => !w.player.owned.contains(&id) || gear.rarity > w.player.rarity(id),
             _ => gear
                 .item
                 .slot()
@@ -395,7 +394,7 @@ fn toward(w: &World, place: Place, marker: Marker) -> Option<Vec2> {
 fn wear_if_better(w: &mut World, id: GearId) {
     let gear = w.player.gear_by(id).unwrap();
     if let Some(slot) = gear.item.slot()
-        && w.player.worn(slot).is_none_or(|old| gear.rarity > old.rarity)
+        && w.player.worn(slot).is_none_or(|old| (gear.rarity, gear.level) > (old.rarity, old.level))
     {
         assert!(w.wear(id));
     }
@@ -580,7 +579,7 @@ pub fn play(
             }
             input
         } else if let Some((piece, input)) =
-            plunder(&w, &given_up, build).filter(|_| !w.arena_locked)
+            plunder(&w, &given_up).filter(|_| !w.arena_locked)
         {
             chased = Some(piece);
             input
@@ -767,7 +766,7 @@ pub fn play(
                     ..
                 } => {
                     // A peça nova não troca a da mão sozinha.
-                    if rarity > w.player.rarity(id) {
+                    if w.player.gear_by(gear).unwrap().strength() > w.player.edge(id) {
                         assert!(w.player.equip_gear(0, gear));
                     }
                     if let Some(b) = build { pursue(&mut w, b) } else { arm(&mut w) }

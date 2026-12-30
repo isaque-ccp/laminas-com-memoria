@@ -40,6 +40,29 @@ fn the_strongest_piece_of_a_traveler_weapon_comes_first() {
     assert_eq!(first, [Entry::Piece(strong), Entry::Piece(weak)]);
     let bag = crate::backpack::Backpack::of_weapon(SwordId::FimDeTarde).list(&w.player);
     assert_eq!((bag.get(0), bag.get(1)), (Some(strong), Some(weak)));
+
+    // Vestíveis e amuletos de mesmo grau: o de maior nível vem primeiro, mesmo com o menor em uso.
+    let leveled = |w: &mut World, item, level| {
+        let mut gear = w.roll_at(item, Rarity::Rare, None, level);
+        gear.ethereal = false;
+        let id = gear.id;
+        w.collect_gear(gear, &mut Vec::new());
+        id
+    };
+    let low_helm = leveled(&mut w, Item::Wear(Slot::Helm, Family::Forge), 10);
+    let high_helm = leveled(&mut w, Item::Wear(Slot::Helm, Family::Wanderer), 24);
+    assert!(w.player.wears(low_helm));
+    assert_eq!(
+        entries(&w.player, Spot::Wear(Slot::Helm)),
+        [Entry::Piece(high_helm), Entry::Piece(low_helm)]
+    );
+    let low_charm = leveled(&mut w, Item::Amulet(CharmKind::Fang), 6);
+    let high_charm = leveled(&mut w, Item::Amulet(CharmKind::Heart), 19);
+    let found: Vec<_> = entries(&w.player, Spot::Wear(Slot::Amulet))
+        .into_iter()
+        .filter(|e| matches!(e, Entry::Piece(_)))
+        .collect();
+    assert_eq!(found, [Entry::Piece(high_charm), Entry::Piece(low_charm)]);
 }
 
 fn helm(family: Family) -> Item {
@@ -300,29 +323,49 @@ fn every_label_fits() {
     let mut pieces: Vec<Gear> = Vec::new();
     for slot in Slot::ALL {
         for family in Family::ALL.into_iter().filter(|_| slot != Slot::Amulet) {
-            pieces.push(world.roll_gear(Item::Wear(slot, family), Rarity::Celestial));
+            for rarity in Rarity::ALL {
+                let mut g = world.roll_at(Item::Wear(slot, family), rarity, None, 28);
+                if slot != Slot::Ring && rarity == Rarity::Celestial {
+                    g.ethereal = true;
+                }
+                pieces.push(g);
+            }
         }
     }
     for kind in CharmKind::ALL {
-        pieces.push(world.roll_gear(Item::Amulet(kind), Rarity::Celestial));
+        for rarity in Rarity::ALL {
+            pieces.push(world.roll_at(Item::Amulet(kind), rarity, None, 28));
+        }
     }
     for id in SwordId::ALL {
-        for &effect in Effect::of(Item::Weapon(id)) {
-            let mut gear = Gear::plain(1, Item::Weapon(id), Rarity::Celestial);
-            gear.affixes = wide(Side::Force)
-                .map(|kind| Affix {
-                    kind,
-                    tier: 5,
-                    value: MAX_AFFIX_VALUE,
-                })
-                .collect();
-            gear.effect = Some(effect);
-            pieces.push(gear);
+        for rarity in Rarity::ALL {
+            let effects: Vec<Option<Effect>> = if rarity >= Rarity::Mythic {
+                Effect::of(Item::Weapon(id)).iter().copied().map(Some).collect()
+            } else {
+                vec![None]
+            };
+            for effect in effects {
+                let mut gear = Gear::plain(1, Item::Weapon(id), rarity);
+                gear.level = 28;
+                if id.traveler() {
+                    gear.origin = Some(laminas_core::lands::Realm::Venom);
+                }
+                gear.affixes = wide(Side::Force)
+                    .map(|kind| Affix {
+                        kind,
+                        tier: 5,
+                        value: MAX_AFFIX_VALUE,
+                    })
+                    .collect();
+                gear.effect = effect;
+                pieces.push(gear);
+            }
         }
     }
     for gear in &pieces {
-        // Contra outra da mesma família, com os status que a nova não tem.
+        // Contra outra da mesma família e nível diferente, com os status que a nova não tem.
         let mut old = gear.clone();
+        old.level = 12;
         old.effect = None;
         for a in &mut old.affixes {
             a.value = 1;
@@ -359,4 +402,32 @@ fn every_label_fits() {
             );
         }
     }
+}
+
+/// A força só compara cópias da mesma arma: entre armas diferentes valem o grau e o nível.
+#[test]
+fn different_weapons_are_listed_by_rarity_and_level() {
+    use laminas_core::lands::Realm;
+    let mut w = world();
+    let mut born = |id, rarity, origin, level| {
+        let gear = w.roll_at(Item::Weapon(id), rarity, origin, level);
+        let id = gear.id;
+        w.collect_gear(gear, &mut Vec::new());
+        id
+    };
+    let plain = born(SwordId::FimDeTarde, Rarity::Common, None, 1);
+    let young = born(SwordId::VentoRaso, Rarity::Celestial, Some(Realm::Venom), 12);
+    let best = born(SwordId::Presa, Rarity::Celestial, Some(Realm::Venom), 30);
+    let want = [best, young, plain];
+    let hand: Vec<_> = entries(&w.player, Spot::Hand(0))
+        .into_iter()
+        .filter_map(|e| match e {
+            Entry::Piece(id) if want.contains(&id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(hand, want);
+    let bag = crate::backpack::Backpack { filter: 1, ..Default::default() }.list(&w.player);
+    let bag: Vec<_> = (0..bag.len).filter_map(|i| bag.get(i)).filter(|id| want.contains(id)).collect();
+    assert_eq!(bag, want);
 }

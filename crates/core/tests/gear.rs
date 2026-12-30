@@ -21,7 +21,7 @@ const ODDS: [[usize; 5]; 7] = [
 ];
 
 fn item() -> Item {
-    Item::Weapon(SwordId::VentoRaso)
+    Item::Weapon(SwordId::Mandibula)
 }
 
 fn rolled(rarity: Rarity, seed: u64) -> Vec<Gear> {
@@ -221,7 +221,7 @@ fn comparison_covers_weapons_of_different_speeds() {
 #[test]
 fn pace_combines_strength_speed_grade_and_edge() {
     let data = data();
-    let def = data.sword(SwordId::VentoRaso);
+    let def = data.sword(SwordId::Mandibula);
     let mut gear = Gear::plain(1, item(), Rarity::Common);
     let base = def.base / def.light_s;
     assert!((gear.pace(&data, 0.0) - base).abs() < 1e-4);

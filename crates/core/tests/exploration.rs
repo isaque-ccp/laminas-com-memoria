@@ -3,7 +3,7 @@ mod common;
 use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::enemy::{Enemy, EnemyState};
-use laminas_core::lands::{Place, Realm};
+use laminas_core::lands::Place;
 use laminas_core::map::Marker;
 use laminas_core::math::vec2;
 use laminas_core::save::{from_text, to_text};
@@ -84,7 +84,7 @@ fn the_duelist_gives_a_sword_and_never_returns() {
 }
 
 #[test]
-fn the_quest_swords_and_one_of_each_realm_fit_in_one_game() {
+fn quests_and_all_three_boss_prizes_fit_in_one_game() {
     let mut w = World::new_game(data(), all_lands(), ClassId::Ronin, 1);
     w.choose_starter(SwordId::VentoRaso);
     for n in 0..2 {
@@ -102,16 +102,15 @@ fn the_quest_swords_and_one_of_each_realm_fit_in_one_game() {
     defeat(&mut w, EnemyKind::Akane);
     cross(&mut w, Place::Nest);
     defeat(&mut w, EnemyKind::Murasaki);
-    let from = |realm: Option<Realm>| {
-        let mine = w.player.owned.iter().filter(|id| id.realm() == realm);
-        mine.count()
-    };
-    assert_eq!(from(None), 5);
-    assert!(
-        Realm::ALL
-            .into_iter()
-            .all(|realm| (1..=4).contains(&from(Some(realm))))
-    );
+    for (id, level) in [
+        (SwordId::VentoRaso, 1), (SwordId::QuebraMuro, 6), (SwordId::Agulha, 6),
+        (SwordId::LuaPartida, 8), (SwordId::EspinhoDaRainha, 7),
+    ] {
+        assert_eq!(w.player.gear_of(id).unwrap().level, level);
+    }
+    for level in [10, 20, 30] {
+        assert!(w.player.gear().iter().any(|g| g.level == level && g.sword().is_some()));
+    }
 }
 
 #[test]

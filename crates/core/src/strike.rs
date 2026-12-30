@@ -25,8 +25,9 @@ use crate::world::{BURN_POWER, DOSE_PACE, DOSE_POWER, Echo, Event};
 pub(crate) struct Outfit {
     /// A soma já com os status da arma.
     pub bonus: Bonus,
-    /// Quanto o reino e o grau da peça multiplicam a arma.
+    /// Ajuste da base pelo nível e pelo tema da peça.
     birth: f32,
+    /// O mesmo ajuste já com o grau da peça.
     strength: f32,
     deed_power: f32,
     saved_class: Option<f32>,

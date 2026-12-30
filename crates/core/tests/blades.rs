@@ -43,8 +43,8 @@ fn harvest(w: &mut World, kind: EnemyKind, count: usize) -> Vec<Blade> {
 }
 
 #[test]
-fn each_realm_drops_its_own_weapons_and_never_the_one_of_the_boss() {
-    for (place, kind, realm) in [
+fn each_realm_drops_all_themes_but_no_exclusives() {
+    for (place, kind, _) in [
         (Place::Forge, EnemyKind::Guard, Realm::Forge),
         (Place::Palace, EnemyKind::Acolyte, Realm::Blood),
         (Place::Swamp, EnemyKind::Toad, Realm::Venom),
@@ -56,7 +56,7 @@ fn each_realm_drops_its_own_weapons_and_never_the_one_of_the_boss() {
         for id in SwordId::ALL {
             let fell = found.iter().any(|b| b.id == id);
             // As do viajante caem em todos os mundos.
-            let should = (id.realm() == Some(realm) && !id.exclusive()) || id.traveler();
+            let should = (id.realm().is_some() && !id.exclusive()) || id.traveler() || w.player.owned.contains(&id);
             assert_eq!(fell, should, "{id:?} em {place:?}");
         }
         let common = found.iter().filter(|b| b.rarity <= Rarity::Uncommon);
@@ -68,12 +68,13 @@ fn each_realm_drops_its_own_weapons_and_never_the_one_of_the_boss() {
 }
 
 #[test]
-fn outside_the_realms_only_copies_of_what_was_already_earned_fall() {
+fn only_earned_smith_and_quest_weapons_fall() {
     let mut w = game(ClassId::Ronin, 3);
     w.player.pos = w.map.first(Marker::Smith).unwrap();
     let found = harvest(&mut w, EnemyKind::Wolf, 2000);
     assert!(!found.is_empty());
-    let mine = |b: &Blade| b.id == SwordId::VentoRaso || b.id.traveler();
+    let mine = |b: &Blade| b.id == SwordId::VentoRaso || b.id.traveler()
+        || (b.id.realm().is_some() && !b.id.exclusive());
     assert!(found.iter().all(mine));
     assert!(found.iter().any(|b| b.id == SwordId::VentoRaso));
 }
@@ -91,7 +92,7 @@ fn a_boss_always_leaves_a_good_weapon_and_the_fifth_win_brings_the_exclusive_one
             w.enemies[0].hp = 0.0;
             let blades = prize(&w.step(&NONE));
             assert_eq!(blades.len(), 1);
-            assert_eq!(blades[0].id.realm(), Some(Realm::Blood));
+            assert!(!blades[0].id.exclusive() || blades[0].id == hers);
             assert!(blades[0].rarity >= Rarity::Rare);
             assert_eq!(w.tallies[1].wins, win);
             if blades[0].id == hers {

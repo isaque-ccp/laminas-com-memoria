@@ -128,14 +128,15 @@ fn fits(gear: &Gear, spot: Spot) -> bool {
     }
 }
 
-/// O que cabe no lugar, do melhor grau ao pior; no mesmo grau, a peça em uso primeiro. Nos
-/// amuletos, os tipos que faltam vêm no fim.
+/// O que cabe no lugar, do melhor grau e nível ao pior; entre iguais, a peça em uso primeiro. As
+/// cópias da mesma arma trocam de lugar entre si, da mais forte à mais fraca. Nos amuletos, os
+/// tipos que faltam vêm no fim.
 pub fn entries(p: &Player, spot: Spot) -> Vec<Entry> {
     let used = worn(p, spot).map(|g| g.id);
     let mut mine: Vec<&Gear> = p.gear().iter().filter(|g| fits(g, spot)).collect();
     mine.sort_by_key(|g| {
         (
-            Reverse(g.rarity),
+            Reverse((g.rarity, g.level)),
             Some(g.id) != used,
             g.sword().map(|s| s as usize),
             g.id,
@@ -316,7 +317,7 @@ fn spot_name(spot: Spot) -> &'static str {
 
 /// Para que o lugar serve e de onde vêm as peças dele.
 fn about(spot: Spot) -> (&'static str, &'static str) {
-    const ARMOR: &str = "Cai de inimigos, guardas, covis e baús de chefes. Cada reino tem a sua; na Floresta, a do Andarilho.";
+    const ARMOR: &str = "Cai em qualquer lugar, de inimigos, guardas, covis e baús de chefes, no nível de quem a deixou.";
     match spot {
         Spot::Hand(_) => (
             "A espada que você empunha nesta mão. Q troca de mão na luta.",

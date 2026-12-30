@@ -53,7 +53,7 @@ pub enum SwordId {
     Juramento,
     UltimaGota,
     Presa,
-    /// As outras armas da Forja, do Sangue e do Veneno, que caem dos inimigos de cada reino.
+    /// As outras armas da Forja, do Sangue e do Veneno, que podem cair em todo lugar.
     FioDaForja,
     Aticador,
     LancaDoPortao,
@@ -63,7 +63,7 @@ pub enum SwordId {
     LinguaBifida,
     Mandibula,
     CaudaLonga,
-    /// As armas do viajante. Cada peça delas guarda o reino em que nasceu.
+    /// As armas do viajante. Cada peça guarda o tema sorteado.
     DuasIrmas,
     FimDeTarde,
     VelaDeOsso,
@@ -100,7 +100,7 @@ impl SwordId {
         SwordId::MaosVazias,
     ];
 
-    /// Se é uma das armas do viajante, que caem em todos os mundos e valem o reino onde nasceram.
+    /// Se é uma das armas do viajante, que podem ter qualquer tema.
     pub fn traveler(self) -> bool {
         use SwordId::*;
         matches!(
@@ -109,7 +109,7 @@ impl SwordId {
         )
     }
 
-    /// O reino de onde ela cai. As do ferreiro, as das missões e as do viajante não são de nenhum.
+    /// O reino fixo da arma. As do viajante guardam o tema na peça.
     pub fn realm(self) -> Option<Realm> {
         use SwordId::*;
         match self {
@@ -560,6 +560,7 @@ pub struct GameData {
     champions: Vec<EnemyDef>,
     smalls: Vec<EnemyDef>,
     leaders: Vec<EnemyDef>,
+    rematches: Vec<EnemyDef>,
     pub boss: BossDef,
     pub akane: AkaneDef,
     pub murasaki: MurasakiDef,
@@ -622,7 +623,14 @@ impl GameData {
         })?;
         let tree = crate::tree::parse(include_str!("../../../data/tree.ron"), &loot)?;
         let ascents = crate::ascent::parse(include_str!("../../../data/ascents.ron"))?;
+        let fights: Vec<(EnemyKind, u32, f32, f32, u32)> =
+            ron::from_str(include_str!("../../../data/rematches.ron"))
+                .map_err(|e| format!("rematches.ron: {e}"))?;
+        let rematches = fights.into_iter().map(|(kind, level, hp, damage, xp)| EnemyDef {
+            level, hp, damage, xp, ..enemies[kind as usize].clone()
+        }).collect();
         Ok(GameData {
+            rematches,
             champions: enemies.iter().map(EnemyDef::crowned).collect(),
             smalls: enemies.iter().map(EnemyDef::shrunk).collect(),
             leaders: enemies.iter().map(EnemyDef::leading).collect(),
@@ -682,6 +690,11 @@ impl GameData {
 
     /// Os números deste inimigo, que são outros se ele for um campeão ou andar em um bando.
     pub fn foe(&self, enemy: &Enemy) -> &EnemyDef {
+        if let Some(level) = enemy.rematch
+            && let Some(def) = self.rematches.iter().find(|d| d.kind == enemy.kind && d.level == level)
+        {
+            return def;
+        }
         match (enemy.den, enemy.horde) {
             (Some(_), _) => self.champion(enemy.kind),
             (None, Some(member)) if member.leader => self.leader(enemy.kind),

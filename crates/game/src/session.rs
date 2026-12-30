@@ -208,7 +208,7 @@ pub fn fire_name(n: u8) -> &'static str {
 }
 
 pub struct Reveal {
-    pub item:Item, pub rarity:Rarity, pub age:u32,
+    pub item:Item, pub rarity:Rarity, pub level:u32, pub age:u32,
     /// O reino em que a peça nasceu, para o nome e a cor dela.
     pub origin:Option<Realm>,
     /// Muda o nome da peça.
@@ -545,16 +545,20 @@ impl Session {
     fn picked(&mut self,piece:GearId,item:Item,rarity:Rarity,new:bool) {
         self.save_due=true;
         let gear = self.world.player.gear_by(piece);
+        let level = gear.map_or_else(|| item.realm().map_or(1, Realm::level), |g| g.level);
         let origin = gear.and_then(|g| g.origin);
         let ethereal = gear.is_some_and(|g| g.ethereal);
         let trades = gear.is_some_and(Gear::trades_life);
-        let same = |r: &&mut Reveal| r.item == item && r.rarity == rarity && r.ethereal == ethereal;
+        let same = |r: &&mut Reveal| {
+            (r.item, r.rarity, r.level, r.origin, r.ethereal)
+                == (item, rarity, level, origin, ethereal)
+        };
         if let Some(r)=self.reveals.iter_mut().rev().find(|r| same(r) && !r.collected) {
             r.collected=true;
             r.new=new;
             r.age=r.age.min(45);
         } else {
-            self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:true,new});
+            self.reveals.push(Reveal{item,rarity,level,age:0,origin,ethereal,trades,collected:true,new});
         }
         self.tell_waiting(piece);
     }
@@ -873,7 +877,8 @@ impl Session {
             }
             Event::Checkpoint => {
                 let boss = self.world.boss_ahead();
-                self.toast(match boss.map(|boss| self.world.data.enemy(boss).level) {
+                let level = boss.map(|kind| self.world.fight_level(kind));
+                self.toast(match level {
                     Some(level) => format!("Porta do chefe: nível recomendado {level}"),
                     None => "Checkpoint: a porta do chefe".into(),
                 });
@@ -984,10 +989,11 @@ impl Session {
                     Prize::Gear(g) if d.pos == pos && (g.item, g.rarity) == (item, rarity) => Some(g),
                     _ => None,
                 });
+                let level = gear.map_or_else(|| item.realm().map_or(1, Realm::level), |g| g.level);
                 let origin = gear.and_then(|g| g.origin);
                 let ethereal = gear.is_some_and(|g| g.ethereal);
                 let trades = gear.is_some_and(Gear::trades_life);
-                self.reveals.push(Reveal{item,rarity,age:0,origin,ethereal,trades,collected:false,new:false});
+                self.reveals.push(Reveal{item,rarity,level,age:0,origin,ethereal,trades,collected:false,new:false});
             }
             Event::OrbGained { orb, .. } => {
                 self.save_due = true;

@@ -78,6 +78,7 @@ fn names(found: &[Gear]) -> HashSet<SwordId> {
 fn give(w: &mut World, id: SwordId, rarity: Rarity, origin: Option<Realm>) -> GearId {
     let mut gear = w.roll_gear(Item::Weapon(id), rarity);
     (gear.affixes, gear.effect, gear.origin) = (Vec::new(), None, origin);
+    gear.level = gear.realm().map_or(1, Realm::level);
     let piece = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     piece
@@ -184,26 +185,31 @@ fn fitting(skill: SkillId) -> ModId {
 }
 
 #[test]
-fn traveler_weapons_are_born_from_the_realm_they_fall_in() {
+fn travelers_of_all_themes_fall_in_every_world() {
     for id in SwordId::ALL {
         assert_eq!(id.traveler(), NEW.contains(&id), "{id:?}");
         if id.traveler() {
             assert_eq!((id.realm(), id.exclusive()), (None, false));
         }
     }
-    for (place, kind, realm) in [
-        (Place::Forest, EnemyKind::Wolf, None),
-        (Place::Ruins, EnemyKind::Skeleton, Some(Realm::Forge)),
-        (Place::Crimson, EnemyKind::Acolyte, Some(Realm::Blood)),
-        (Place::Swamp, EnemyKind::Toad, Some(Realm::Venom)),
+    for (place, kind) in [
+        (Place::Forest, EnemyKind::Wolf),
+        (Place::Ruins, EnemyKind::Skeleton),
+        (Place::Crimson, EnemyKind::Acolyte),
+        (Place::Swamp, EnemyKind::Toad),
     ] {
         let mut w = standing_in(place, ClassId::Archer, 3);
-        let found = blades(&mut w, kind, 1500);
+        let found = blades(&mut w, kind, 12_000);
         for gear in &found {
-            let id = gear.sword().unwrap();
-            assert_eq!(gear.origin, realm.filter(|_| id.traveler()), "{id:?} em {place:?}");
+            assert_eq!(gear.level, w.data.enemy(kind).level);
+            assert!(gear.origin.is_none() || gear.sword().unwrap().traveler());
         }
-        assert!(found.iter().any(|g| g.origin == realm && g.sword().unwrap().traveler()));
+        for realm in Realm::ALL.map(Some).into_iter().chain([None]) {
+            let n = found.iter().filter(|g| g.realm() == realm).count();
+            let rate = n as f32 / found.len() as f32;
+            assert!((rate - 0.25).abs() < 0.04, "{place:?} {realm:?} {rate}");
+            assert!(found.iter().any(|g| g.origin == realm && g.sword().unwrap().traveler()));
+        }
     }
 }
 
@@ -214,7 +220,8 @@ fn a_piece_of_a_realm_is_as_strong_as_the_weapons_there() {
     let smith = pace(SwordId::VentoRaso);
     for id in NEW {
         let part = if ranged(id) { 0.7 } else { 1.0 };
-        let piece = |origin| Gear {
+        let piece = |origin: Option<Realm>| Gear {
+            level: origin.map_or(1, Realm::level),
             origin,
             ..Gear::plain(0, Item::Weapon(id), Rarity::Common)
         };
@@ -305,9 +312,9 @@ fn they_come_from_dens_and_the_extras_of_boss_chests() {
             found.extend(swept(&mut w));
         }
         assert!(all.is_subset(&names(&found)), "{place:?}: {:?}", names(&found));
-        let realm = place.realm();
-        for gear in found.iter().filter(|g| g.sword().unwrap().traveler()) {
-            assert_eq!(gear.origin, realm, "{place:?}");
+        assert!(found.iter().all(|g| g.level == w.data.champion(kind).level));
+        for realm in Realm::ALL {
+            assert!(found.iter().any(|g| g.origin == Some(realm)));
         }
     }
     let mut extras = HashSet::new();
@@ -318,15 +325,14 @@ fn they_come_from_dens_and_the_extras_of_boss_chests() {
         w.enemies.last_mut().unwrap().hp = 0.0;
         for event in w.step(&NONE) {
             let Event::Treasure(t) = event else { continue };
-            // A garantida do chefe continua sendo uma das antigas do reino dele.
             let Item::Weapon(prize) = t.rewards[0].item else {
                 panic!("o baú começa pela arma")
             };
-            assert!(!prize.traveler() && prize.realm() == Some(Realm::Forge), "{prize:?}");
+            assert!(!prize.exclusive() || prize == SwordId::Juramento, "{prize:?}");
             for reward in &t.rewards[1..] {
                 let gear = w.player.gear_by(reward.piece).unwrap();
                 if let Some(id) = gear.sword().filter(|id| id.traveler()) {
-                    assert_eq!(gear.origin, Some(Realm::Forge));
+                    assert_eq!(gear.level, 10);
                     extras.insert(id);
                 }
             }
@@ -337,9 +343,7 @@ fn they_come_from_dens_and_the_extras_of_boss_chests() {
 
 #[test]
 fn half_of_the_weapons_fit_the_class() {
-    // Nas Ruínas podem cair três antigas e as cinco novas. A metade que vem para a classe sai das
-    // famílias dela; a outra, de qualquer uma das oito.
-    for (class, of_eight) in [(ClassId::Archer, 3.0), (ClassId::Monk, 2.0), (ClassId::Ronin, 2.0)] {
+    for class in [ClassId::Archer, ClassId::Monk, ClassId::Ronin] {
         let mut w = standing_in(Place::Ruins, class, 11);
         let found = blades(&mut w, EnemyKind::Skeleton, 12_000);
         let kinds = class.kinds();
@@ -348,32 +352,33 @@ fn half_of_the_weapons_fit_the_class() {
             kinds.contains(&kind)
         });
         let part = fits.count() as f32 / found.len() as f32;
-        let expected = 0.5 + 0.5 * of_eight / 8.0;
+        let random: f32 = Realm::ALL.map(Some).into_iter().chain([None]).map(|realm| {
+            let pool: Vec<_> = SwordId::ALL.into_iter().filter(|id| id.traveler()
+                || (id.realm() == realm && !id.exclusive() && (realm.is_some() || w.player.owned.contains(id))))
+                .collect();
+            let fit = pool.iter().filter(|&&id| kinds.contains(&w.data.sword(id).kind)).count();
+            fit as f32 / pool.len() as f32
+        }).sum();
+        let expected = 0.5 + 0.5 * random / 4.0;
         assert!((part - expected).abs() < 0.035, "{class:?}: {part} e {expected}");
     }
 }
 
 #[test]
-fn missing_starters_fall_in_the_forest_after_both_chests() {
-    use SwordId::*;
-    for (class, missing) in [
-        (ClassId::Monk, vec![VentoRaso, Agulha]),
-        (ClassId::Assassin, vec![QuebraMuro]),
-        (ClassId::Mage, vec![Agulha]),
-        (ClassId::Ronin, vec![]),
-    ] {
+fn missing_starters_fall_anywhere_after_both_chests() {
+    for class in [ClassId::Monk, ClassId::Assassin, ClassId::Mage, ClassId::Ronin] {
         let mut w = standing_in(Place::Forest, class, 13);
         let old = |found: Vec<Gear>| -> HashSet<SwordId> {
-            names(&found).into_iter().filter(|id| !id.traveler()).collect()
+            names(&found).into_iter().filter(|id| SwordId::STARTERS.contains(id)).collect()
         };
         let owned: HashSet<SwordId> = w.player.owned.iter().copied().filter(|id| !id.traveler()).collect();
         assert_eq!(old(blades(&mut w, EnemyKind::Wolf, 800)), owned, "{class:?}: sem baús");
         w.flags.chests = [true, false];
         assert_eq!(old(blades(&mut w, EnemyKind::Wolf, 800)), owned, "{class:?}: um baú");
         w.flags.chests = [true, true];
-        let mut expected = owned.clone();
-        expected.extend(missing.iter().copied());
-        assert_eq!(old(blades(&mut w, EnemyKind::Wolf, 1500)), expected, "{class:?}");
+        cross(&mut w, Place::Swamp);
+        let expected = SwordId::STARTERS.into_iter().collect();
+        assert_eq!(old(blades(&mut w, EnemyKind::Toad, 5000)), expected, "{class:?}");
     }
 }
 
@@ -527,6 +532,7 @@ fn the_realm_of_a_piece_survives_the_save() {
     let used = give(&mut w, SwordId::CaminhoLongo, Rarity::Rare, Some(Realm::Blood));
     let mut ground = w.roll_gear(Item::Weapon(SwordId::DuasIrmas), Rarity::Common);
     ground.origin = Some(Realm::Forge);
+    ground.level = ground.realm().map_or(1, |r| r.level());
     w.let_fall(Prize::Gear(ground.clone()), w.player.pos + vec2(20.0, 0.0));
     w.drops.last_mut().unwrap().kept = true;
     let text = to_text(&w);
@@ -538,6 +544,7 @@ fn the_realm_of_a_piece_survives_the_save() {
     let piece = w.player.gear()[0].id;
     let mut gear = w.player.gear_by(piece).unwrap().clone();
     gear.origin = Some(Realm::Blood);
+    gear.level = gear.realm().map_or(1, |r| r.level());
     gear.id = w.roll_gear(Item::Weapon(SwordId::VentoRaso), Rarity::Common).id;
     w.collect_gear(gear, &mut Vec::new());
     let loaded = from_text(&to_text(&w), data(), all_lands());

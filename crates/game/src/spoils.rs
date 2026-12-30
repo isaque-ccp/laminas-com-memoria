@@ -185,8 +185,41 @@ fn show(sprites:&Sprites,(item,origin,ether):(Item,Option<Realm>,bool),grade:Rar
     sprites.draw(sheet,id,corner,look);
 }
 
-fn label(session:&Session,item:Item,origin:Option<Realm>,ethereal:bool,rarity:Rarity)->(String,&'static str){
-    (full_name(item,origin,ethereal,&session.world.data),hud::full_grade(item,rarity,ethereal))
+fn label(data:&GameData,item:Item,origin:Option<Realm>,ethereal:bool,rarity:Rarity)->(String,&'static str){
+    (full_name(item,origin,ethereal,data),hud::full_grade(item,rarity,ethereal))
+}
+
+/// O texto em cima da peça mais próxima no chão.
+pub(crate) fn ground_label(
+    data: &GameData,
+    item: Item,
+    origin: Option<Realm>,
+    ethereal: bool,
+    rarity: Rarity,
+    level: u32,
+) -> String {
+    let (name, grade) = label(data, item, origin, ethereal, rarity);
+    format!("{name}  /  {grade}  Nv {level}")
+}
+
+/// O que o cartão de anúncio escreve nas duas linhas, e a largura que ele toma.
+pub(crate) fn reveal_card(
+    data: &GameData,
+    r: & crate::session::Reveal,
+    font: &Font,
+) -> (String, String, &'static str, f32) {
+    let (name, grade) = label(data, r.item, r.origin, r.ethereal, r.rarity);
+    let grade = format!("{grade}  Nv {}", r.level);
+    let state = if r.new {
+        "Nova!"
+    } else if r.collected {
+        "Guardado"
+    } else {
+        "No chão"
+    };
+    let wide = font.width(&name).max(font.width(&grade) + 8 + font.width(state));
+    let w = 137.0_f32.max(wide as f32 + 39.0);
+    (name, grade, state, w)
 }
 
 pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
@@ -209,10 +242,11 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
     }
     // A peça em foco já tem a ficha.
     if let Some((d,item,r))=nearest.filter(|(d,..)|in_focus(&s.world)!=Some(d.id)) {
-        let origin=match &d.prize {Prize::Gear(g)=>g.origin,Prize::Orb|Prize::Craft(_)=>None};
-        let ethereal=matches!(&d.prize,Prize::Gear(g) if g.ethereal);
-        let (name,grade)=label(s,item,origin,ethereal,r);
-        let text=format!("{name}  /  {grade}");
+        let (origin,ethereal,level)=match &d.prize {
+            Prize::Gear(g)=>(g.origin,g.ethereal,g.level),
+            Prize::Orb|Prize::Craft(_)=>(None,false,1),
+        };
+        let text=ground_label(&s.world.data,item,origin,ethereal,r,level);
         let w=font.width(&text) as f32+9.0;
         let x=(d.pos.x-w/2.0).clamp(view.x+1.0,view.x+view.w-w-1.0);
         let y=(d.pos.y-42.0).max(view.y+1.0);
@@ -236,12 +270,10 @@ pub fn ground(s:&Session,sprites:&Sprites,font:&Font,view:Rect) {
 
 pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
     for (i,r) in s.reveals.iter().rev().take(2).enumerate(){
-        let (name,grade)=label(s,r.item,r.origin,r.ethereal,r.rarity);
+        let (name,grade,state,w)=reveal_card(&s.world.data,r,font);
         let c=hud::rarity_color(r.rarity);
         let slide=(1.0-(r.age as f32/9.0).min(1.0)).powi(2);
         let edge=r.age.saturating_sub(125) as f32/17.0;
-        // O cartão cresce para a esquerda quando o nome com o reino pede.
-        let w=137.0_f32.max(font.width(&name) as f32+39.0);
         let x=316.0-w+slide*20.0+edge.powi(2)*145.0;
         let y=4.0+i as f32*33.0;
         draw_rectangle(x+1.0,y+1.5,w,31.0,alpha(BLACK,0.45));
@@ -258,8 +290,7 @@ pub fn cards(s:&Session,sprites:&Sprites,font:&Font){
             Item::Amulet(k)=>hud::charm_icon(sprites,k,(x+16.0,y+15.0),1.42,WHITE),
         }
         naming::draw(font,&s.world.data,&name,x+35.0,y+2.0,PAPER);
-        font.draw(grade,x+35.0,y+15.0,c);
-        let state=if r.new {"Nova!"}else if r.collected {"Guardado"}else{"No chão"};
+        font.draw(&grade,x+35.0,y+15.0,c);
         font.draw(state,x+w-4.0-font.width(state) as f32,y+15.0,if r.new {GOLD}else{FADED});
     }
 }
@@ -518,7 +549,7 @@ pub fn lines(
     let grade = hud::full_grade(gear.item, gear.rarity, gear.ethereal);
     let mut all = vec![
         line(Tone::Name, gear_name(gear, data)),
-        line(Tone::Grade, grade),
+        line(Tone::Grade, format!("{grade}  Nv {}", gear.level)),
     ];
     for (has, state) in [(gear.ethereal, "Etérea"), (gear.cursed, "Amaldiçoada")] {
         if has {
@@ -561,14 +592,19 @@ fn weapon_lines(
     let change = compare(gear, against, data, worn);
     if let Some(old) = against {
         let grade = hud::blade_rarity(old.rarity);
-        let whose = if old.item != gear.item {
+        let base = if old.item != gear.item {
             format!("contra {}", piece_name(old.item, old.origin, data))
         } else if old.origin != gear.origin {
-            // A mesma arma do viajante, nascida em outro lugar, é outra força.
+            // A mesma arma do viajante, nascida em outro lugar, tem outro tema.
             let from = old.origin.map_or(" do ferreiro", naming::suffix);
             format!("contra a{from}, {grade}")
         } else {
             format!("contra a sua, {grade}")
+        };
+        let whose = if old.level != gear.level {
+            format!("{base}  Nv {}", old.level)
+        } else {
+            base
         };
         all.push(line(Tone::Rival, whose));
         all.push(Line {
@@ -591,10 +627,15 @@ fn wear_lines(
         all.push(line(Tone::Set, format!("{} {count}/4", realm_name(realm))));
     }
     if let Some(old) = against {
-        let whose = if same_kind(gear.item, old.item) {
+        let base = if same_kind(gear.item, old.item) {
             format!("contra a sua, {}", hud::blade_rarity(old.rarity))
         } else {
             format!("contra {}", gear_name(old, data))
+        };
+        let whose = if old.level != gear.level {
+            format!("{base}  Nv {}", old.level)
+        } else {
+            base
         };
         all.push(line(Tone::Rival, whose));
     }
@@ -928,6 +969,11 @@ pub fn sheet(card: &Card, data: &GameData, font: &Font, area: Rect) -> f32 {
     height
 }
 
+/// Se o aviso de peça nova cabe na linha do nome. Na do grau, ele cabe sempre.
+fn badge_fits(font: &Font, row: &Line, max: u32) -> bool {
+    row.tone == Tone::Grade || row_width(font, row) + 4 + font.width("Nova!") <= max
+}
+
 /// Desenha as linhas de uma página. `lit` acende as que um orbe acabou de mudar.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint(rows: &[Line], step: f32, height: f32, lit: bool, card: &Card, data: &GameData, font: &Font, area: Rect) {
@@ -991,8 +1037,8 @@ pub(crate) fn paint(rows: &[Line], step: f32, height: f32, lit: bool, card: &Car
             _ => FADED,
         };
         right(&mark(row), y, change);
-        // Sem a linha do grau, o aviso vai para a do nome.
-        if row.tone == badge && card.new && !badged {
+        // Sem a linha do grau, o aviso vai para a do nome, se couber: a primeira página já o mostra.
+        if row.tone == badge && card.new && !badged && badge_fits(font, row, max) {
             right(new_label, y, GOLD);
             badged = true;
         }
@@ -1459,6 +1505,13 @@ pub(crate) mod tests {
                     for rarity in [Rarity::Uncommon, Rarity::Celestial] {
                         let mut new = weapon(2, sword, rarity, &mine);
                         let mut old = weapon(1, rival, rarity, &theirs);
+                        (new.level, old.level) = (28, 12);
+                        if sword.traveler() {
+                            new.origin = Some(Realm::Venom);
+                        }
+                        if rival.traveler() {
+                            old.origin = Some(Realm::Blood);
+                        }
                         old.effect = Some(effect);
                         let effects = Effect::of(new.item).iter().copied();
                         for own in effects.map(Some).chain([None]) {
@@ -1489,9 +1542,11 @@ pub(crate) mod tests {
                     for &old_eff in &old_effects {
                         for &own_eff in &own_effects {
                             let mut new = Gear::plain(2, item, rarity);
+                            new.level = 28;
                             new.affixes = own_aff.clone();
                             new.effect = own_eff;
                             let mut old = Gear::plain(1, Item::Wear(slot, Family::Forge), Rarity::Common);
+                            old.level = 12;
                             old.affixes = old_aff.clone();
                             old.effect = old_eff;
                             all.push((new.clone(), Some(old.clone())));
@@ -1522,9 +1577,11 @@ pub(crate) mod tests {
                     for &old_eff in effects {
                         for own_eff in effects.iter().copied().map(Some).chain([None]) {
                             let mut new = Gear::plain(2, item, rarity);
+                            new.level = 28;
                             new.affixes = own_aff.clone();
                             new.effect = own_eff;
                             let mut old = Gear::plain(1, Item::Amulet(other), Rarity::Celestial);
+                            old.level = 12;
                             old.affixes = old_aff.clone();
                             old.effect = Some(old_eff);
                             all.push((new.clone(), Some(old)));
@@ -1535,6 +1592,47 @@ pub(crate) mod tests {
                     }
                 }
             }
+        }
+        // Nomes mais longos em todos os graus, com nível de dois dígitos e comparação entre níveis diferentes.
+        for rarity in Rarity::ALL {
+            for (sword, origin) in [
+                (SwordId::EspinhoDaRainha, None),
+                (SwordId::FimDeTarde, Some(Realm::Venom)),
+            ] {
+                let mut new = weapon(2, sword, rarity, &mine);
+                new.origin = origin;
+                new.level = 28;
+                new.effect = (rarity >= Rarity::Mythic).then_some(Effect::LastThread);
+                let mut old = weapon(1, SwordId::FimDeTarde, rarity, &theirs);
+                old.origin = Some(Realm::Blood);
+                old.level = 12;
+                all.push((new.clone(), Some(old)));
+                all.push((new, None));
+            }
+            for ethereal in [false, true] {
+                let item = Item::Wear(Slot::Helm, Family::Wanderer);
+                let (own_aff, old_aff) = widest(data, Spot::Slot(Slot::Helm));
+                let mut new = Gear::plain(2, item, rarity);
+                new.level = 28;
+                new.ethereal = ethereal;
+                new.affixes = own_aff;
+                let mut old = Gear::plain(1, item, rarity);
+                old.level = 12;
+                old.ethereal = ethereal;
+                old.affixes = old_aff;
+                all.push((new.clone(), Some(old)));
+                all.push((new, None));
+            }
+            let (own_aff, old_aff) = widest(data, Spot::Slot(Slot::Amulet));
+            let mut new = Gear::plain(2, Item::Amulet(CharmKind::Scale), rarity);
+            new.level = 28;
+            new.affixes = own_aff;
+            new.effect = (rarity >= Rarity::Mythic).then_some(Effect::SecondChance);
+            let mut old = Gear::plain(1, Item::Amulet(CharmKind::Ember), rarity);
+            old.level = 12;
+            old.affixes = old_aff;
+            all.push((new.clone(), Some(old)));
+            all.push((new, None));
         }
         all
     }
@@ -1560,7 +1658,7 @@ pub(crate) mod tests {
             let badge = if graded { Tone::Grade } else { Tone::Name };
             for row in &rows {
                 let mut used = row_width(font, row);
-                if row.tone == badge && card.new {
+                if row.tone == badge && card.new && badge_fits(font, row, max as u32) {
                     used += 4 + font.width("Nova!");
                 }
                 assert!(used as f32 <= max, "{used} > {max}: {row:?} em {:?}", card.gear);
@@ -1743,7 +1841,101 @@ pub(crate) mod tests {
         let (rows, _) = layout(&card, &data, &font, area);
         assert!(rows.iter().all(|r| r.tone != Tone::More));
         let names: Vec<&str> = rows.iter().map(|r| r.text.as_str()).collect();
-        assert_eq!(names, ["Agulha", "comum", "FORÇA", "Dano"]);
+        assert_eq!(names, ["Agulha", "comum  Nv 1", "FORÇA", "Dano"]);
+    }
+
+    #[test]
+    fn level_appears_on_card_ground_reveal_and_differs_in_comparison() {
+        use crate::session::Reveal;
+        let (data, font) = (data(), for_tests());
+        let mut w = world();
+
+        // Ficha no chão e na mochila mostram o nível, e a comparação mostra os dois quando diferem.
+        let mut new = w.roll_at(Item::Weapon(SwordId::FimDeTarde), Rarity::Epic, Some(Realm::Venom), 24);
+        let mut old = w.roll_at(Item::Weapon(SwordId::FimDeTarde), Rarity::Rare, Some(Realm::Venom), 24);
+        let same = lines(&new, Some(&old), None, &data, 0.0);
+        assert_eq!(same[1].text, "épica  Nv 24");
+        let rival_line = same.iter().find(|l| l.tone == Tone::Rival).unwrap();
+        assert_eq!(rival_line.text, "contra a sua, rara");
+
+        old.level = 12;
+        let diff = lines(&new, Some(&old), None, &data, 0.0);
+        assert_eq!(diff[1].text, "épica  Nv 24");
+        let rival_line = diff.iter().find(|l| l.tone == Tone::Rival).unwrap();
+        assert_eq!(rival_line.text, "contra a sua, rara  Nv 12");
+
+        // Arma diferente e armadura/amuleto também mostram os dois níveis quando diferem.
+        let other = w.roll_at(Item::Weapon(SwordId::EspinhoDaRainha), Rarity::Rare, None, 15);
+        let diff_other = lines(&new, Some(&other), None, &data, 0.0);
+        assert!(texts_of(&diff_other).contains("contra Espinho da Rainha  Nv 15"));
+        new.origin = Some(Realm::Forge);
+        let diff_origin = lines(&new, Some(&old), None, &data, 0.0);
+        assert!(texts_of(&diff_origin).contains("contra a do Pântano, rara  Nv 12"));
+
+        let wear_new = w.roll_at(Item::Wear(Slot::Glove, Family::Blood), Rarity::Legendary, None, 26);
+        let wear_old = w.roll_at(Item::Wear(Slot::Glove, Family::Forge), Rarity::Rare, None, 11);
+        let wear_diff = lines(&wear_new, Some(&wear_old), Some(2), &data, 0.0);
+        assert_eq!(wear_diff[1].text, "lendárias  Nv 26");
+        assert!(texts_of(&wear_diff).contains("contra a sua, rara  Nv 11"));
+
+        let charm_new = w.roll_at(Item::Amulet(CharmKind::Scale), Rarity::Mythic, None, 30);
+        let charm_old = w.roll_at(Item::Amulet(CharmKind::Fang), Rarity::Epic, None, 18);
+        let charm_diff = lines(&charm_new, Some(&charm_old), Some(1), &data, 0.0);
+        assert_eq!(charm_diff[1].text, "mítica  Nv 30");
+        assert!(texts_of(&charm_diff).contains("contra Presa rubra  Nv 18"));
+
+        // Rótulo no chão e cartão Reveal cabem sem cortar nem sobrepor em todos os itens e graus.
+        let mut items: Vec<(Item, Option<Realm>, bool)> = Vec::new();
+        for id in SwordId::ALL {
+            items.push((Item::Weapon(id), None, false));
+            if id.traveler() {
+                for realm in Realm::ALL {
+                    items.push((Item::Weapon(id), Some(realm), false));
+                }
+            }
+        }
+        for slot in [Slot::Helm, Slot::Glove, Slot::Belt, Slot::Boot, Slot::Ring] {
+            for family in Family::ALL {
+                items.push((Item::Wear(slot, family), None, false));
+                if slot != Slot::Ring {
+                    items.push((Item::Wear(slot, family), None, true));
+                }
+            }
+        }
+        for kind in CharmKind::ALL {
+            items.push((Item::Amulet(kind), None, false));
+        }
+        for (item, origin, ethereal) in items {
+            for rarity in Rarity::ALL {
+                for level in [12, 28, 99] {
+                    let floor = ground_label(&data, item, origin, ethereal, rarity, level);
+                    assert!(floor.contains(&format!("Nv {level}")), "{floor}");
+                    assert!(font.width(&floor) as f32 + 9.0 <= VIEW_W - 2.0, "{floor}");
+                    for c in floor.chars() {
+                        assert!(font.has(c), "falta '{c}' em {floor}");
+                    }
+                    for (collected, is_new) in [(false, false), (true, false), (true, true)] {
+                        let r = Reveal {
+                            item,
+                            rarity,
+                            level,
+                            age: 0,
+                            origin,
+                            ethereal,
+                            trades: ethereal,
+                            collected,
+                            new: is_new,
+                        };
+                        let (name, grade, state, width) = reveal_card(&data, &r, &font);
+                        assert!(grade.contains(&format!("Nv {level}")), "{grade}");
+                        assert!(35.0 + font.width(&name) as f32 + 4.0 <= width, "{name}");
+                        let bottom = 35.0 + (font.width(&grade) + 8 + font.width(state)) as f32 + 4.0;
+                        assert!(bottom <= width, "{grade} + {state} > {width}");
+                        assert!(316.0 - width >= 0.0, "{name}: {width}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

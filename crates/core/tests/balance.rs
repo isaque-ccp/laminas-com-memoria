@@ -226,7 +226,7 @@ fn top(w: &World, kind: AffixKind, item: Item) -> Option<Affix> {
 
 /// Guarda e veste uma celestial só com o que dá dano.
 fn don_best(w: &mut World, item: Item, effect: Option<Effect>, maximum: Maximum) {
-    let mut gear = w.roll_gear(item, Rarity::Celestial);
+    let mut gear = w.roll_at(item, Rarity::Celestial, None, 30);
     let kinds = [AffixKind::Edge, AffixKind::Keen].into_iter();
     gear.affixes = kinds.filter_map(|kind| maximum(w, kind, item)).collect();
     gear.effect = effect;
@@ -269,7 +269,14 @@ fn the_best_gear_stays_under_the_ceiling() {
     };
     // O teto da etapa 1: a espada celestial, os bônus de dano e a Precisão.
     let before = 1.25 * 1.48 * 1.09;
-    let bare = mean_blow(&mut start(), |_| {});
+    // O teto mede só os bônus. A arma de referência também precisa estar no nível 30.
+    let mut base = start();
+    let mut plain = base.roll_at(Item::Weapon(sword), Rarity::Common, None, 30);
+    plain.affixes.clear();
+    let id = plain.id;
+    base.collect_gear(plain, &mut Vec::new());
+    assert!(base.player.equip_gear(0, id));
+    let bare = mean_blow(&mut base, |_| {});
 
     let best = |kind, effect, maximum| {
         let mut w = start();

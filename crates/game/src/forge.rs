@@ -1,7 +1,6 @@
 //! O que a Forja percorre: cada espada e depois as peças de vestir.
 
 use std::cmp::Reverse;
-use std::collections::HashMap;
 
 use laminas_core::data::{ClassId, SwordId};
 use laminas_core::gear::{Gear, Slot};
@@ -108,30 +107,45 @@ pub fn pieces(p: &Player) -> Vec<Piece> {
             .iter()
             .filter(|g| g.item.slot() == Some(slot))
             .collect();
-        mine.sort_by_key(|g| (Reverse(g.rarity), g.id));
+        mine.sort_by_key(|g| (Reverse(g.rarity), Reverse(g.level), g.id));
         all.extend(mine.into_iter().map(|g| g.id));
     }
     all
 }
 
-/// Põe as peças da mesma arma do viajante da mais forte à mais fraca, contando o reino em que
-/// nasceram, sem tirar as outras do lugar.
+/// Põe as peças de cada arma da mais forte à mais fraca, sem tirar as outras do lugar.
 pub fn strongest_first(p: &Player, list: &mut [Piece]) {
-    let mine: HashMap<Piece, (SwordId, f32)> = p
+    let mut by_id: Vec<(Piece, SwordId, f32)> = p
         .gear()
         .iter()
-        .filter_map(|g| Some((g.id, (g.sword().filter(|id| id.traveler())?, g.strength()))))
+        .filter_map(|g| Some((g.id, g.sword()?, g.strength())))
         .collect();
-    let mut spots: HashMap<SwordId, Vec<usize>> = HashMap::new();
-    for (i, piece) in list.iter().enumerate() {
-        if let Some((sword, _)) = mine.get(piece) {
-            spots.entry(*sword).or_default().push(i);
+    if by_id.len() < 2 {
+        return;
+    }
+    by_id.sort_unstable_by_key(|x| x.0);
+    let find = |piece: Piece| {
+        by_id
+            .binary_search_by_key(&piece, |x| x.0)
+            .ok()
+            .map(|at| (by_id[at].1, by_id[at].2))
+    };
+    let mut spots: [Vec<usize>; SwordId::ALL.len()] = std::array::from_fn(|_| Vec::new());
+    for (i, &piece) in list.iter().enumerate() {
+        if let Some((sword, _)) = find(piece) {
+            spots[sword as usize].push(i);
         }
     }
-    for spots in spots.into_values() {
-        let mut same: Vec<Piece> = spots.iter().map(|&i| list[i]).collect();
-        same.sort_by(|a, b| mine[b].1.total_cmp(&mine[a].1));
-        for (i, piece) in spots.into_iter().zip(same) {
+    for spots in spots {
+        if spots.len() < 2 {
+            continue;
+        }
+        let mut same: Vec<(Piece, f32)> = spots
+            .iter()
+            .map(|&i| (list[i], find(list[i]).map_or(0.0, |(_, s)| s)))
+            .collect();
+        same.sort_by(|a, b| b.1.total_cmp(&a.1));
+        for (i, (piece, _)) in spots.into_iter().zip(same) {
             list[i] = piece;
         }
     }
@@ -251,6 +265,16 @@ mod tests {
         );
         let worn_helm = world.player.gear_by(helm_c).unwrap();
         assert!(footer(&world.player, worn_helm, 0, 10).ends_with("Vestido"));
+
+        // Entre peças de mesmo grau (vestíveis e amuletos), a de maior nível vem primeiro.
+        let low_ring = world.roll_at(Item::Wear(Slot::Ring, Family::Wanderer), Rarity::Rare, None, 8);
+        let high_ring = world.roll_at(Item::Wear(Slot::Ring, Family::Forge), Rarity::Rare, None, 25);
+        let (low_id, high_id) = (low_ring.id, high_ring.id);
+        world.collect_gear(low_ring, &mut Vec::new());
+        world.collect_gear(high_ring, &mut Vec::new());
+        let order = pieces(&world.player);
+        let pos = |id| order.iter().position(|&x| x == id).unwrap();
+        assert!(pos(high_id) < pos(ring_r) && pos(ring_r) < pos(low_id), "{order:?}");
     }
 
     #[test]
@@ -274,28 +298,53 @@ mod tests {
         for gear in world.player.gear() {
             let foot = footer(&world.player, gear, 1999, 2000);
             assert!(font.width(&foot) <= max, "{foot}");
-            for &effect in Effect::of(gear.item) {
-                let mut gear: Gear = gear.clone();
-                gear.effect = Some(effect);
-                let lines = [foot.as_str()];
-                let card = Card {
-                    gear: &gear,
-                    against: None,
-                    set: None,
-                    trade: None,
-                    worn: Default::default(),
-                    new: false,
-                    footer: &lines,
-                    progress: None,
-                    page: 0,
-                };
-                let (pages, height) = crate::spoils::every_page(&card, &data, &font, SHEET);
-                let rows = pages.concat();
-                assert!(height <= SHEET.h, "{effect:?}: {height}");
-                // Na Forja o texto do efeito aparece, na primeira página ou na seguinte.
-                assert!(rows.iter().any(|r| r.tone == Tone::Detail), "{effect:?}");
-                for row in &rows {
-                    assert!(row_width(&font, row) <= max, "{}", row.text);
+            for rarity in Rarity::ALL {
+                let origins: &[Option<laminas_core::lands::Realm>] =
+                    if gear.sword().is_some_and(SwordId::traveler) {
+                        &[
+                            None,
+                            Some(laminas_core::lands::Realm::Forge),
+                            Some(laminas_core::lands::Realm::Blood),
+                            Some(laminas_core::lands::Realm::Venom),
+                        ]
+                    } else {
+                        &[None]
+                    };
+                for &origin in origins {
+                    let effects: Vec<Option<Effect>> = if rarity >= Rarity::Mythic {
+                        Effect::of(gear.item).iter().copied().map(Some).collect()
+                    } else {
+                        vec![None]
+                    };
+                    for effect in effects {
+                        let mut gear: Gear = gear.clone();
+                        gear.rarity = rarity;
+                        gear.level = 28;
+                        gear.origin = origin;
+                        gear.effect = effect;
+                        let lines = [foot.as_str()];
+                        let card = Card {
+                            gear: &gear,
+                            against: None,
+                            set: None,
+                            trade: None,
+                            worn: Default::default(),
+                            new: false,
+                            footer: &lines,
+                            progress: None,
+                            page: 0,
+                        };
+                        let (pages, height) = crate::spoils::every_page(&card, &data, &font, SHEET);
+                        let rows = pages.concat();
+                        assert!(height <= SHEET.h, "{rarity:?} {effect:?}: {height}");
+                        assert!(rows.iter().any(|r| r.text.contains("Nv 28")), "{rows:?}");
+                        if effect.is_some() {
+                            assert!(rows.iter().any(|r| r.tone == Tone::Detail), "{effect:?}");
+                        }
+                        for row in &rows {
+                            assert!(row_width(&font, row) <= max, "{}", row.text);
+                        }
+                    }
                 }
             }
         }

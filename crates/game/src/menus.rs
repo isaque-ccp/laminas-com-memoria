@@ -1,4 +1,3 @@
-use laminas_core::blades::EDGE;
 use laminas_core::boon::Boon;
 use laminas_core::data::{ClassId, EnemyKind, GameData, SwordId, SwordKind};
 use laminas_core::lands::Realm;
@@ -468,11 +467,10 @@ fn details(app: &App, font: &Font, sprites: &Sprites, id: SwordId) {
     let memory = player.memory(id);
     let rarity = player.rarity(id);
     counts(font, &player.stock(Item::Weapon(id)), 12.0, 151.0, 15.0);
-    let grade = format!(
-        "{} +{}%",
-        blade_rarity(rarity),
-        ((EDGE[rarity as usize] - 1.0) * 100.0).round()
-    );
+    let grade = match player.gear_of(id) {
+        Some(gear) => format!("{}  Nv {}", blade_rarity(rarity), gear.level),
+        None => blade_rarity(rarity).to_string(),
+    };
     font.draw(&grade, 40.0, 1.0, rarity_color(rarity));
     let in_first = player.equipped[0] == Some(id);
     let keys = weapon_hint(in_first, app.status_view);
@@ -589,13 +587,13 @@ fn copies_note(copies: u32) -> String {
 fn unknown(app: &App, id: SwordId) -> String {
     let boss = |realm| app.data.enemy(BOSSES[realm as usize]).name.clone();
     if id.traveler() {
-        return "Uma arma de viajante. Cai em qualquer lugar, de qualquer inimigo, e nasce com a força do reino onde caiu.".into();
+        return "Uma arma de viajante. Cai em qualquer lugar, em qualquer tema, no nível de quem a deixou.".into();
     }
     // Quem começa com outra arma não recebe do ferreiro todas as três.
     let class = app.session.as_ref().map(|s| s.world.player.class);
     let not_offered = class.is_some_and(|c| !c.starters().contains(&id));
     if SwordId::STARTERS.contains(&id) && not_offered {
-        return "O ferreiro não ofereceu esta à sua classe. Depois de abrir os dois baús dele, ela pode cair na Floresta.".into();
+        return "O ferreiro não ofereceu esta à sua classe. Depois de abrir os dois baús dele, ela passa a cair dos inimigos.".into();
     }
     match id.realm() {
         Some(realm) if id.exclusive() => format!(
@@ -603,7 +601,7 @@ fn unknown(app: &App, id: SwordId) -> String {
             boss(realm)
         ),
         Some(realm) => format!(
-            "Uma arma do reino de {}. Qualquer inimigo de lá pode deixá-la cair, e os guardas do castelo mais ainda.",
+            "Uma arma com o tema de {}. Cai em qualquer lugar, de qualquer inimigo, no nível de quem a deixou.",
             boss(realm)
         ),
         None => {
@@ -676,7 +674,8 @@ fn door(app: &App, font: &Font, sprites: &Sprites, boss: EnemyKind) {
     font.centered("A porta do trono", MIDDLE, 51.0, FADED);
     font.centered(&app.data.enemy(boss).name, MIDDLE, 65.0, GOLD);
     if let Some(session) = &app.session {
-        let (need, mine) = (app.data.enemy(boss).level, session.world.player.level);
+        let need = session.world.fight_level(boss);
+        let mine = session.world.player.level;
         let color = if mine >= need { BREATH } else { ORANGE };
         let text = format!("Nível recomendado {need}. Você está no {mine}");
         font.centered(&text, MIDDLE, 78.0, color);
@@ -1212,34 +1211,69 @@ mod tests {
             let text = weapon_hint(second, status);
             assert!(font.width(&text) <= 316, "{text}");
         }
+        for rarity in Rarity::ALL {
+            let top = format!("{}  Nv 99", blade_rarity(rarity));
+            assert!(40 + font.width(&top) + 6 <= 312 - 182, "{top}");
+        }
         let note = copies_note(9999);
         let max = (STATUS.w - 8.0) as u32;
         assert!(font.width(&note) <= max, "{note}");
         for id in SwordId::ALL {
-            for &effect in Effect::of(Item::Weapon(id)) {
-                let mut gear = Gear::plain(1, Item::Weapon(id), Rarity::Celestial);
-                gear.affixes = crate::spoils::tests::widest(&data, Spot::Weapon).0;
-                gear.effect = Some(effect);
-                let lines = [note.as_str()];
-                let card = Card {
-                    gear: &gear,
-                    against: None,
-                    set: None,
-                    trade: None,
-                    worn: Default::default(),
-                    new: false,
-                    footer: &lines,
-                    progress: None,
-                    page: 0,
-                };
-                let (rows, height) = layout(&card, &data, &font, STATUS);
-                assert!(height <= STATUS.h, "{effect:?}: {height}");
-                // Os status e o efeito aparecem inteiros.
-                assert!(rows.iter().any(|r| r.tone == Tone::Detail), "{effect:?}");
-                for row in &rows {
-                    assert!(row_width(&font, row) <= max, "{}", row.text);
+            let origins: &[Option<Realm>] = if id.traveler() {
+                &[None, Some(Realm::Forge), Some(Realm::Blood), Some(Realm::Venom)]
+            } else {
+                &[None]
+            };
+            for &origin in origins {
+                for rarity in Rarity::ALL {
+                    let effects: Vec<Option<Effect>> = if rarity >= Rarity::Mythic {
+                        Effect::of(Item::Weapon(id)).iter().copied().map(Some).collect()
+                    } else {
+                        vec![None]
+                    };
+                    for effect in effects {
+                        let mut gear = Gear::plain(1, Item::Weapon(id), rarity);
+                        gear.level = 28;
+                        gear.origin = origin;
+                        gear.affixes = crate::spoils::tests::widest(&data, Spot::Weapon).0;
+                        gear.effect = effect;
+                        let lines = [note.as_str()];
+                        let card = Card {
+                            gear: &gear,
+                            against: None,
+                            set: None,
+                            trade: None,
+                            worn: Default::default(),
+                            new: false,
+                            footer: &lines,
+                            progress: None,
+                            page: 0,
+                        };
+                        let (rows, height) = layout(&card, &data, &font, STATUS);
+                        assert!(height <= STATUS.h, "{id:?} {rarity:?} {effect:?}: {height}");
+                        assert!(rows.iter().any(|r| r.text.contains("Nv 28")), "{rows:?}");
+                        if effect.is_some() {
+                            // Os status e o efeito aparecem inteiros.
+                            assert!(rows.iter().any(|r| r.tone == Tone::Detail), "{effect:?}");
+                        }
+                        for row in &rows {
+                            assert!(row_width(&font, row) <= max, "{}", row.text);
+                        }
+                    }
                 }
             }
+        }
+        let app = {
+            let root = crate::root();
+            let (data, lands) = (crate::load_data(&root).unwrap(), crate::load_lands(&root).unwrap());
+            let dir = std::env::temp_dir().join(format!("laminas-dicas-{}", std::process::id()));
+            App::new(data, lands, crate::load_texts(&root).unwrap(), dir)
+        };
+        for id in SwordId::ALL {
+            let hint = unknown(&app, id);
+            assert!(font.wrap(&hint, MEMORY_W).len() <= 8, "{id:?}: {hint}");
+            assert!(!hint.contains("força do reino"), "{hint}");
+            assert!(!hint.contains("inimigo de lá"), "{hint}");
         }
     }
 

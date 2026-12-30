@@ -450,6 +450,7 @@ pub struct World {
     /// A provação em andamento.
     pub trial: Option<Trial>,
     /// Os covis deste mundo.
+    pub(crate) den_levels: [u32; Marker::DENS],
     pub(crate) dens: [Den; Marker::DENS],
     rng: Rng,
     /// Sorteios do que cai, separados dos golpes dos chefes.
@@ -526,6 +527,7 @@ impl World {
             arena_locked: false,
             boss: None,
             trial: None,
+            den_levels: [1; Marker::DENS],
             dens: Default::default(),
             rng: Rng::new(seed),
             luck: Rng::new(!seed),
@@ -758,6 +760,21 @@ impl World {
         self.returning().is_some()
     }
 
+    /// O nível em que este chefe luta agora: o dele e, se já foi vencido, o do mais alto já vencido.
+    pub fn fight_level(&self, boss: EnemyKind) -> u32 {
+        let beaten = [
+            (EnemyKind::Bragar, self.flags.bragar),
+            (EnemyKind::Akane, self.flags.akane),
+            (EnemyKind::Murasaki, self.flags.murasaki),
+        ];
+        let own = self.data.enemy(boss).level;
+        if !beaten.contains(&(boss, true)) {
+            return own;
+        }
+        let won = beaten.into_iter().filter(|(_, down)| *down);
+        won.map(|(kind, _)| self.data.enemy(kind).level).fold(own, u32::max)
+    }
+
     fn returning(&self) -> Option<(EnemyKind, Vec2)> {
         let beaten = [
             (Marker::Arena, EnemyKind::Bragar, self.flags.bragar),
@@ -805,7 +822,11 @@ impl World {
             }
             Some(Marker::Arena | Marker::Clearing | Marker::Throne) => {
                 if let Some((boss, center)) = self.returning() {
+                    let level = self.fight_level(boss);
                     self.spawn(boss, center + vec2(0.0, -REMATCH_GAP));
+                    let foe = self.enemies.last_mut().expect("chefe recém-chamado");
+                    foe.rematch = Some(level);
+                    foe.hp = self.data.foe(foe).hp;
                     events.push(Event::Rematch);
                 }
             }
@@ -843,9 +864,9 @@ impl World {
     }
 
     /// Uma espada ganha do jeito difícil, que já vem rara.
-    pub(crate) fn find_sword(&mut self, id: SwordId, events: &mut Vec<Event>) {
-        let rarity = Rarity::Rare;
-        self.receive_blade(Blade { id, rarity });
+    pub(crate) fn find_sword(&mut self, id: SwordId, level: u32, events: &mut Vec<Event>) {
+        let gear = self.roll_at(crate::workshop::Item::Weapon(id), Rarity::Rare, None, level);
+        self.player.receive_gear(gear, true);
         events.push(Event::SwordFound(id));
     }
 
@@ -1251,7 +1272,7 @@ impl World {
             match enemy.kind {
                 EnemyKind::Duelist if !self.flags.duelist && enemy.den.is_none() => {
                     self.flags.duelist = true;
-                    found.push(SwordId::LuaPartida);
+                    found.push((SwordId::LuaPartida, self.data.foe(enemy).level));
                 }
                 EnemyKind::Bragar => self.flags.bragar = true,
                 EnemyKind::Akane => self.flags.akane = true,
@@ -1304,19 +1325,20 @@ impl World {
         let fallen = self.enemies.iter().filter(|e| e.hp <= 0.0 && !e.brood);
         let fallen: Vec<_> = fallen.cloned().collect();
         for enemy in fallen {
+            let level = self.data.foe(&enemy).level;
             // O prêmio de um campeão está no baú dele.
             if enemy.den.is_some() {
                 self.unlock_den(&enemy, events);
             } else if enemy.leads() {
-                self.leader_prizes(enemy.pos, events);
+                self.leader_prizes(enemy.pos, enemy.kind, level, events);
             } else {
                 let share = if enemy.small() { crate::horde::SMALL_LOOT } else { 1.0 };
-                self.leave_loot(enemy.kind, enemy.pos, share, events);
+                self.leave_loot(enemy.kind, level, enemy.pos, share, events);
             }
             self.player.heal_on_kill(&enemy, events);
         }
-        for id in found {
-            self.find_sword(id, events);
+        for (id, level) in found {
+            self.find_sword(id, level, events);
         }
         if !bosses.is_empty() {
             self.settle_ascent();

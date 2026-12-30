@@ -49,7 +49,7 @@ impl Boss {
     ) -> BossMove {
         let akane = &data.akane;
         let near = blood.near(body.pos, akane.drink_reach).len();
-        let hurt = body.hp <= data.enemy(self.kind).hp * akane.drink_below;
+        let hurt = body.hp <= data.foe(body).hp * akane.drink_below;
         match next {
             BossMove::Drink if near == 0 || !hurt || self.drinks >= akane.drinks => {
                 BossMove::Lances
@@ -152,7 +152,7 @@ impl Boss {
         if self.kind != EnemyKind::Akane {
             return;
         }
-        let (def, akane, pos) = (data.enemy(self.kind), &data.akane, body.pos);
+        let (def, akane, pos) = (data.foe(body), &data.akane, body.pos);
         match self.move_ {
             BossMove::Lances => {
                 let power = def.damage * akane.lance_power;

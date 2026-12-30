@@ -40,7 +40,7 @@ A praça ao norte da vila tem quatro portais, e cada mundo tem um portal de volt
 
 Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra qual chefe falta vencer.
 
-**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel daquele mundo. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Na Floresta, a arma é cópia de uma que você já conquistou. Descansar traz o campeão e o baú de volta.
+**Covis:** cada mundo esconde três, fora da trilha. Um campeão, versão maior e mais forte de um inimigo dali, guarda um baú com uma arma, um amuleto e uma peça de armadura ou anel. O baú pode dar qualquer tema; todas as peças ficam no nível do campeão. Cada peça tem 40% de chance de ser rara ou épica e 5% de ser lendária ou melhor. Descansar traz o campeão e o baú de volta.
 
 | Mundo | Campeões |
 |---|---|
@@ -51,14 +51,14 @@ Perto de um portal aparecem o nome e o nível do mundo. Um portal fechado mostra
 
 **Hordas:** há quatro bandos em cada mundo, fora da trilha. Cada um tem de 8 a 15 inimigos menores, que caem em um ou dois golpes. Quando um vê você, todos vêm; até quatro atacam por vez. Depois de limpo, o bando volta em um minuto e meio, longe da sua tela, sem precisar descansar.
 
-Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça rara ou melhor; metade dos líderes também deixa a essência do mundo. Os pequenos deixam menos peças, e o bando inteiro vale uns três inimigos comuns em experiência e frascos.
+Um em cada quatro bandos traz um líder, que sempre deixa um orbe e uma peça rara ou melhor; metade dos líderes também deixa uma essência de qualquer tema. As peças podem ser de qualquer tema e ficam no nível de quem as deixou. Os pequenos deixam menos peças, e o bando inteiro vale uns três inimigos comuns em experiência e frascos.
 
-| Mundo | Quem anda nos bandos | Essência do líder |
-|---|---|---|
-| Floresta | Slimes, lobos e esqueletos | Andarilho |
-| Ruínas | Esqueletos, lobos e guardas da Forja | Forja |
-| Jardim Carmesim | Sanguessugas e acólitos | Sangue |
-| Pântano | Sapos, víboras e guardas de escamas | Veneno |
+| Mundo | Quem anda nos bandos |
+|---|---|
+| Floresta | Slimes, lobos e esqueletos |
+| Ruínas | Esqueletos, lobos e guardas da Forja |
+| Jardim Carmesim | Sanguessugas e acólitos |
+| Pântano | Sapos, víboras e guardas de escamas |
 
 ## Controles
 
@@ -161,7 +161,7 @@ O jogo abre em tela cheia. Para jogar em janela, aperte Esc e mude **Tela cheia*
 | Cerco | Ela corre em volta de você | Saia antes de fechar, ou bata no trecho que brilha |
 | Mergulho | O chão racha onde ela vai sair | Saia do círculo |
 
-  Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma do Veneno, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
+  Com 60% da vida ela troca de pele: a antiga vira uma parede na sala, e ela fica mais rápida. Com 30%, o verde sobe das bordas e o cerco vem logo depois do bote. Vencida, ela deixa uma arma de qualquer tema ou a Presa, a exclusiva dela, um amuleto no mínimo lendário e a escolha de um bônus. Para lutar de novo, aperte E no círculo do trono.
 - **Áreas de caça:** a Campina dos Uivos fica no leste da Floresta, depois do santuário, com slimes, lobos e esqueletos. O Bosque Rubro fica ao sul do Jardim, passando a ponte, com sanguessugas e acólitos. As duas têm fogueira; descansar traz os inimigos comuns de volta, e os bandos voltam sozinhos depois de um minuto e meio.
 - **Níveis:** o máximo é 40. Cada chefe tem um nível recomendado, que aparece na porta dele: Bragar 10, Akane 20 e Murasaki 30. Dá para entrar antes, mas fica bem mais difícil. Um inimigo muito abaixo do seu nível ensina menos, então cace no reino do próximo chefe.
 - No inventário, as setas andam pelas armas. Enter põe a arma em uma mão e, de novo, na outra. X (Y no controle) abre a mochila só com as cópias dela, F (X no controle) mostra os status da peça em uso. A ficha diz qual skill a arma ensina e quanto falta para dominá-la. **Tab** percorre as cinco abas: **Inventário → Equipamento → Skills → Árvore → Status**.
@@ -223,22 +223,24 @@ Cada lugar tem a sua, e ela muda enquanto você anda. O tema do chefe entra quan
 
 ## Armas e raridades
 
-Cada reino tem quatro armas, e elas ficam mais fortes de um reino para o outro. As do ferreiro e as das missões são mais fracas que as dos reinos.
+Cada tema diz o efeito da peça, os status que ela puxa e o conjunto a que pertence. As armas de tema têm força parecida no mesmo nível. As do ferreiro e as das missões são mais fracas que as de tema do mesmo nível.
 
-| Reino | O que as armas fazem | Katana | Montante | Rapieira | Lança |
+| Tema | O que as armas fazem | Katana | Montante | Rapieira | Lança |
 |---|---|---|---|---|---|
 | Forja | Queimam e quebram a postura | Fio da Forja | **Juramento** | Atiçador | Lança do Portão |
 | Sangue | Devolvem um pouco de vida, no máximo a cada 4 segundos | **Última Gota** | Podadeira | Ferrão Rubro | Haste Carmesim |
 | Veneno | Envenenam aos poucos | Língua Bífida | Mandíbula | **Presa** | Cauda Longa |
 
-As três em negrito são exclusivas: só o chefe daquele reino as deixa. O golpe da **lança** alcança longe e atravessa a fila, e o terceiro varre em volta.
+As três em negrito são exclusivas: só o chefe correspondente as deixa. O golpe da **lança** alcança longe e atravessa a fila, e o terceiro varre em volta.
 
 ### Armas do viajante
 
-Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em todos os mundos, para qualquer classe. Na Floresta, têm a força das armas do ferreiro. Em um reino, nascem **daquele reino**: com a força, a cor e o efeito das armas de lá, e o nome diz de onde vieram, como "Fim de Tarde da Forja". Assim elas servem até o fim do jogo.
+Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em qualquer lugar, para qualquer classe. Podem nascer em qualquer um dos quatro temas, com a cor e o efeito dele, e o nome diz qual, como "Fim de Tarde da Forja". As do Andarilho têm a força das armas do ferreiro. Assim elas servem até o fim do jogo.
 
 - Metade das armas que caem é das famílias que o ferreiro oferece à sua classe.
-- Melhorar uma peça muda o grau, e não o reino. Criar cópia dá uma comum do mesmo reino.
+- Armas, armaduras, anéis e essências de qualquer tema podem cair em qualquer lugar, com a mesma chance. Cada peça fica no nível de quem a deixou; esse nível aparece na peça, determina a força da arma e limita o tier.
+- No nível 10, uma arma de tema tem a força que a Forja tinha antes; no 20, a que Sangue tinha; no 30, a que Veneno tinha. Entre esses níveis, a força sobe aos poucos. Melhorar peça e usar orbes não mudam seu nível.
+- Melhorar uma peça muda o grau, e não o tema. Criar cópia na Forja mantém o tema e o nível da peça copiada.
 - Arco e cajado batem mais fraco, cerca de 70% de uma arma de perto igual. Flechas e orbes não atravessam paredes nem escudos erguidos.
 
 ### Raridades
@@ -251,17 +253,31 @@ Duas Irmãs, Fim de Tarde, Vela de Osso, Caminho Longo e Mãos Vazias caem em to
 | Épica | Roxo | +10% | 4 | III | 30 |
 | Lendária | Laranja | +15% | 5 | IV | 100 |
 | Mítica | Vermelho | +20% | 6 e um efeito | V | 350 |
-| Celestial | Dourado | +25% | 6 e um efeito, com pelo menos um V | V | 1.000 |
+| Celestial | Dourado | +25% | 6 e um efeito, com pelo menos um tier no limite do nível | V | 1.000 |
 
-- Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Fora dos reinos, só caem cópias de armas da vila e das missões já conquistadas.
+### Nível dos itens
+
+Toda peça tem o nível de quem a deixou. No baú de covil, vale o nível do campeão; no baú de chefe, o do chefe. O tier máximo de cada status é o menor entre o limite do nível e o da raridade:
+
+| Nível da peça | Tier máximo pelo nível |
+|---|---|
+| 1 a 4 | I |
+| 5 a 9 | II |
+| 10 a 17 | III |
+| 18 a 25 | IV |
+| 26 em diante | V |
+
+Esse limite também vale para orbes e para a Forja. Uma peça celestial garante um status no limite do nível dela. A maldição pode levar um status um tier além desse limite, até VI a partir do nível 26.
+
+- Inimigos comuns têm de 10% a 15% de chance de deixar uma arma. O Duelista tem 40% e a Jardineira de Espinhos, 45%. Do ferreiro e das missões, só caem cópias de armas que você já conquistou.
 - Cada um dos seis guardas de castelo deixa no chão uma arma pelo menos rara. Depois que o chefe cai, os guardas voltam a cada descanso.
-- Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel do reino pelo menos raro e até um equipamento extra. A arma garantida tem 25% de chance de ser a exclusiva. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono.
-- O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças do reino, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
+- Cada chefe concede uma arma pelo menos rara, um amuleto, uma armadura ou anel pelo menos raro e até um equipamento extra. As peças podem ser de qualquer tema e ficam no nível do chefe. A arma garantida tem 25% de chance de ser a exclusiva daquele chefe. Se passar quatro vitórias sem ela, a quinta garante a entrega. As revanches também contam. Aperte E no círculo do trono para a revanche: o chefe volta no nível do chefe mais alto que você já venceu, com vida, dano e prêmio desse nível. A experiência também sobe, até perto da que dá o chefe daquele nível.
+- O baú abre depois da queda do chefe e mostra todos os prêmios: a arma, o amuleto, a armadura ou anel, mais 1 a 3 peças de qualquer tema, o extra e 12 a 25 fragmentos: no máximo sete peças. ← e → escolhem, X (Y no controle) marca para reciclar, E conclui e Esc guarda tudo. A vitória já guarda tudo antes da animação. A primeira cópia de uma arma ou amuleto não pode ser recusada. As peças guardadas preenchem os espaços vazios quando você conclui.
 - O domínio e a skill são da arma, e não da cópia: reciclar uma cópia não os apaga.
 
 ### Os 30 status e a aba Status
 
-Cada peça sorteia status divididos entre **Força** (quanto ela dá) e **Jeito** (como você joga), sem repetir na mesma peça. Em armas, os valores de status valem o dobro e só contam com a arma na mão (exceto com *Duas Memórias*, do Andarilho). Da rara para cima, metade das peças nasce com um espaço vazio para um orbe preencher, e cada reino puxa três vezes mais os seus próprios status.
+Cada peça sorteia status divididos entre **Força** (quanto ela dá) e **Jeito** (como você joga), sem repetir na mesma peça. Em armas, os valores de status valem o dobro e só contam com a arma na mão (exceto com *Duas Memórias*, do Andarilho). Da rara para cima, metade das peças nasce com um espaço vazio para um orbe preencher. Cada tema puxa três vezes mais os status próprios dele.
 
 - **Força (11):** Dano, Dano de fogo, Dano de veneno, Dano de sangue, Dano de skill, Dano na postura, Vida máxima, Escudo máximo (só em peças etéreas), Mana máxima, Fôlego máximo, Menos dano recebido.
 - **Jeito (19):** Chance de crítico, Dano do crítico, Velocidade de ataque, Chance de queimar, Chance de envenenar, Chance de sangrar, Duração dos efeitos, Área das skills, Mana por acerto, Vida por acerto, Vida por inimigo derrotado, Cura recebida, Resistência a fogo, Resistência a sangue, Resistência a veneno, Volta do fôlego, Esquiva mais barata, Velocidade de andar, Sorte.
@@ -291,10 +307,10 @@ Míticas e celestiais trazem também um destes efeitos:
 Volte ao ferreiro depois da primeira espada ou use **Tab, Tab, M** durante o jogo. No controle, use Select, Select e LT. Escolha a peça com ← e → e a ação com ↑ e ↓. Confirme com E ou Enter. Os sete contadores seguem a ordem de cores da tabela.
 
 - **← e →** passam por cada espada e, depois, por armaduras, anéis e amuletos, da melhor à pior. **X** (Y no controle) protege ou libera a peça escolhida.
-- **Reciclar sobras** leva só peças comuns, incomuns e raras. As que estão em uso, as protegidas e a última cópia de cada arma ou tipo de amuleto sempre ficam. Épicas ou melhores, só à mão, na mochila.
-- **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A peça mantém os status e ganha o que faltar: um status novo, o efeito ao virar mítica (só espada, anel e amuleto) e um tier V ao virar celestial.
-- **Criar cópia** custa 5 fragmentos e dá uma comum, com status sorteado, de uma arma já descoberta.
-- **Criar com orbes:** na Forja, escolha **Criar** para alterar os status de qualquer peça usando orbes que caem dos inimigos e baús (ou comprados por fragmentos na própria tela). **Acaso** (10) sorteia todos os status de novo; **Acréscimo** (25) preenche um espaço vazio; **Medida** (30) re-sorteia os valores mantendo status e tier; **Vazio** (40) remove um status ao acaso; **Éter** (50) torna uma armadura etérea ou desfaz; **Têmpera** (60) sobe o tier de um status ao acaso; **Selo de Cera** (80) trava um status escolhido contra o próximo orbe; **Alma** (150) troca o efeito de uma mítica/celestial; **Essências** (60, uma por reino) garantem um status do reino no maior tier do grau; e **Orbe Maldito** (só cai) faz uma última transformação irreversível (pode até levar um status ao tier VI ou somar um segundo efeito). Todo uso de orbe salva na hora.
+- **Reciclar sobras** leva só peças comuns, incomuns e raras. As que estão em uso, as protegidas e a melhor cópia de cada arma ou tipo de amuleto sempre ficam. Épicas ou melhores, só à mão, na mochila.
+- **Melhorar peça** sobe um grau e custa o dobro do valor de reciclagem do próximo. A peça mantém os status e ganha o que faltar: um status novo e o efeito ao virar mítica (só espada, anel e amuleto). Ao virar celestial, garante um status no limite do nível da peça.
+- **Criar cópia** custa 5 fragmentos e dá uma comum, com status sorteado, mantendo o tema e o nível da arma copiada.
+- **Criar com orbes:** na Forja, escolha **Criar** para alterar os status de qualquer peça usando orbes que caem dos inimigos e baús (ou comprados por fragmentos na própria tela). O nível da peça não muda, e os tiers respeitam o limite desse nível e da raridade. **Acaso** (10) sorteia todos os status de novo; **Acréscimo** (25) preenche um espaço vazio; **Medida** (30) re-sorteia os valores mantendo status e tier; **Vazio** (40) remove um status ao acaso; **Éter** (50) torna uma armadura etérea ou desfaz; **Têmpera** (60) sobe o tier de um status ao acaso; **Selo de Cera** (80) trava um status escolhido contra o próximo orbe; **Alma** (150) troca o efeito de uma mítica/celestial; **Essências** (60, uma por tema) garantem um status do tema no maior tier permitido pelo grau e pelo nível; e **Orbe Maldito** (só cai) faz uma última transformação irreversível: pode levar um status um tier além do limite do nível, até VI a partir do nível 26, ou somar um segundo efeito. Todo uso de orbe salva na hora.
 - **Mochila** (Tab): F (X no controle) filtra por armas, armadura, anéis e amuletos ou recicláveis. E em uma peça abre as ações: pôr em uma das mãos ou vestir, marcar para reciclar ou proteger. X recicla as marcadas, depois de confirmar.
 - **Fortuna** dá a cada peça sorteada uma chance de subir um grau. Com 50, 100, 250, 500 e 1.000 pontos, as chances são 5%, 10%, 20%, 30% e 40%. Entre esses valores, a chance aumenta proporcionalmente. O limite é 40%.
 - A primeira vitória sobre cada chefe concede 25 pontos. Cada cinco tipos diferentes de equipamento dão mais 10. A Forja vende aumentos permanentes de 25 pontos por personagem. A Moeda da sorte equipada soma de 50 a 250 conforme o grau, além de aumentar a quantidade de drops.
@@ -384,7 +400,7 @@ Cada peça tem um poder fixo, que cresce com o grau:
 | Bota | Esquiva mais barata | 1% | 2% | 2% | 3% | 4% | 5% | 6% |
 | Anel | Chance de crítico | 1% | 1% | 1% | 2% | 2% | 3% | 3% |
 
-O amuleto tem o poder do seu tipo, na tabela mais abaixo. O número de status, os espaços de Força e Jeito e o tier máximo seguem a seção dos 30 status acima; nas armas, os valores valem o dobro.
+O amuleto tem o poder do seu tipo, na tabela mais abaixo. O número de status e os espaços de Força e Jeito seguem a seção dos 30 status; o tier máximo é o menor entre o limite do nível e o da raridade. Nas armas, os valores valem o dobro.
 
 Somando tudo, o dano recebido cai no máximo 50% (65% com Muralha), e o custo da esquiva, 60%.
 
@@ -402,7 +418,7 @@ Anéis e amuletos míticos e celestiais trazem um efeito:
 
 ### Conjuntos
 
-O capacete, a luva, o cinto, a bota, o anel e o amuleto do mesmo reino formam um conjunto. As peças do Andarilho, que caem na Floresta, não têm conjunto.
+O capacete, a luva, o cinto, a bota, o anel e o amuleto do mesmo tema formam um conjunto. As peças do Andarilho não têm conjunto. Os quatro temas podem cair em qualquer lugar.
 
 | Conjunto | Amuletos | Com 2 peças | Com 4 peças |
 |---|---|---|---|
@@ -412,13 +428,13 @@ O capacete, a luva, o cinto, a bota, o anel e o amuleto do mesmo reino formam um
 
 ### De onde caem
 
-- Inimigos comuns têm de 12% a 18% de chance de deixar uma armadura ou um anel do lugar onde caem. Um em cada cinco é anel.
+- Inimigos comuns têm de 12% a 18% de chance de deixar uma armadura ou um anel; essas peças podem ser de qualquer tema. Um em cada cinco é anel.
 - Guardas de castelo, o Duelista e a Jardineira têm 50%, sempre raro ou melhor, e a peça fica salva no chão.
-- Covis e baús de chefe sempre trazem uma. A Sorte e a Moeda da sorte também aumentam essas chances nos inimigos.
+- Covis e baús de chefe sempre trazem uma peça de qualquer tema, no nível do campeão ou do chefe. A Sorte e a Moeda da sorte também aumentam essas chances nos inimigos.
 
 ## Amuletos
 
-Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto; as gotas vêm sozinhas. Cada inimigo tem o seu preferido:
+Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto; as gotas vêm sozinhas. Metade dos amuletos é do tipo preferido do inimigo; metade pode ser de qualquer tema. Cada inimigo tem o seu preferido:
 
 | Amuleto | O que faz | Comum | Incomum | Raro | Épico | Lendário | Mítico | Celestial | Quem costuma deixar |
 |---|---|---|---|---|---|---|---|---|---|
@@ -432,7 +448,7 @@ Inimigos deixam amuletos e gotas de vida ao cair. Aperte E para pegar um amuleto
 | Lágrima carmesim | Toda cura rende mais | 12% | 17% | 22% | 28% | 35% | 43% | 52% | Sumo Acólito |
 | Escama roxa | Esquiva gasta menos fôlego | 8% | 11% | 14% | 18% | 22% | 26% | 30% | Guardas de Escamas, Víboras e Boticária |
 
-- Metade dos amuletos de um inimigo é do tipo preferido dele. A outra metade é do reino onde ele caiu: cace no reino do conjunto que você quer.
+- Metade dos amuletos de um inimigo é do tipo preferido dele. A outra metade pode ser de qualquer tema.
 - Só um fica em uso. No menu de equipamento, a lista mostra também os que faltam e de onde vêm.
 - Para subir o grau de um amuleto, use **Melhorar peça** na Forja.
 - As gotas curam 10% da vida e somem depois de 25 segundos. Os amuletos esperam no chão até você pegar ou sair do jogo.
@@ -457,11 +473,11 @@ O primeiro abre no trono de Akane. Você luta com a arma exclusiva do chefe na m
 
 São três saves independentes, todos com os mesmos mundos. Em "Saves", na tela inicial, você escolhe, começa ou apaga um deles (X, ou Y no controle). "Continuar" abre o último usado.
 
-O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 8 e abre somente a versão 8. Versões anteriores não abrem; se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
+O jogo salva sozinho ao descansar, atravessar um portal, entrar em um castelo, vencer um guarda, chegar à porta de um chefe, entrar na luta, escolher um bônus, subir de nível, achar uma arma, vencer um chefe e sair. Os arquivos `save.ron`, `save-2.ron` e `save-3.ron` ficam em `~/Library/Application Support/laminas-com-memoria/`. Apagar um save só muda o nome dele para `save.apagado.ron` (ou `save-2.apagado.ron`, `save-3.apagado.ron`); para recuperar, volte o nome antigo. O jogo grava a versão 9 e ainda abre a 8; as anteriores não abrem. Ao abrir uma versão 8, peças da Forja passam ao nível 10, de Sangue ao 20, de Veneno ao 30 e as demais ao 1, preservando a força e os status que já tinham. Se um arquivo for de outra versão ou estragar, o jogo avisa, guarda uma cópia intocada ao lado e deixa começar outro.
 
 ## Mudar o jogo sem programar
 
-- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (a força das armas do viajante em cada reino), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
+- **Números** (vida, dano, tempos): `data/swords.ron`, `classes.ron`, `origins.ron` (força das armas por nível), `enemies.ron`, `boss.ron` (Bragar), `akane.ron`, `murasaki.ron`, `rematches.ron` (vida, dano e experiência dos chefes nas revanches), `loot.ron` (amuletos, armaduras, anéis, chances, os 30 status, orbes e efeitos), `skills.ron` (nomes, textos e força das skills), `tree.ron` (casas e pilares da árvore) e `ascents.ron` (ascendências e notáveis).
 - **Textos:** `data/texts.ron`, com as placas do mapa.
 - **Mapas:** `data/village.txt`, `forest.txt`, `ruins.txt`, `crimson.txt` e `swamp.txt` (os mundos), `forge.txt`, `palace.txt` e `nest.txt` (os castelos), um caractere por bloco, com a legenda no começo do primeiro.
 - **Imagens:** edite qualquer PNG de `assets/sprites/`, mantendo o tamanho e a posição dos quadros. O desenho tem dois pixels para cada pixel do jogo.

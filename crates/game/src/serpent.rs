@@ -270,7 +270,7 @@ pub fn warnings(world: &World, clock: u32) {
         (BossMove::Bite, _) => {
             // Com a mira presa, a faixa fica mais forte.
             let locked = left <= ticks(def.bite_lock_s);
-            let half = world.data.enemy(body.kind).size + 2.0;
+            let half = world.data.foe(body).size + 2.0;
             let long = def.bite_lunge + half;
             let grown = grown(def.bite_windup_s[phase]);
             lane(body.pos, body.dir, (long, half), grown, clock);

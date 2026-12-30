@@ -3,7 +3,7 @@ use common::*;
 use laminas_core::data::{ClassId, EnemyKind, SwordId};
 use laminas_core::gear::{Affix, AffixKind, Family, Gear, GearId, Slot};
 use laminas_core::lands::{Place, Realm};
-use laminas_core::loot::{CharmKind, Prize, Rarity};
+use laminas_core::loot::{CharmKind, Prize, Rarity, Reward, Treasure};
 use laminas_core::save::{SaveError, from_text, to_text};
 use laminas_core::workshop::Item;
 use laminas_core::world::{Event, World};
@@ -233,6 +233,32 @@ fn chest_pieces_are_worn_only_when_it_closes() {
     assert!(w.take_off(Slot::Amulet));
     assert_eq!(w.refuse(&t, &[0, 1, 2, 3, 4]).copies, 0);
     assert!(w.player.worn(Slot::Amulet).is_none());
+}
+
+/// As armas do baú disputam a mão vazia: fica a que bate mais. A força só compara cópias da mesma
+/// arma, então aqui ela apontaria outra.
+#[test]
+fn an_empty_hand_takes_the_strongest_weapon_of_the_chest() {
+    let mut w = game(ClassId::Ronin, 1);
+    let free = w.player.equipped.iter().position(|h| h.is_none()).expect("sem mão livre");
+    let held = w.player.equipped;
+    let mut rewards = Vec::new();
+    for (i, id) in SwordId::ALL.into_iter().filter(|id| !held.contains(&Some(*id))).enumerate() {
+        let g = w.roll_at(Item::Weapon(id), Rarity::Rare, None, [20, 30, 10][i % 3]);
+        rewards.push(Reward { piece: g.id, item: g.item, rarity: g.rarity, lucky: false, first: false });
+        w.collect_gear(g, &mut Vec::new());
+    }
+    // Fora do baú, a primeira delas já teria ido para a mão.
+    w.player.equipped = held;
+    let top = |by: &dyn Fn(&Gear) -> f32| {
+        let pieces = rewards.iter().map(|r| w.player.gear_by(r.piece).unwrap());
+        pieces.max_by(|a, b| by(a).total_cmp(&by(b))).unwrap().sword()
+    };
+    let best = top(&|g| g.pace(&w.data, 0.0));
+    assert_ne!(best, top(&|g| g.strength()));
+    let t = Treasure { boss: EnemyKind::Bragar, rewards, orbs: Vec::new(), fragments: 0 };
+    w.refuse(&t, &[]);
+    assert_eq!(w.player.equipped[free], best);
 }
 
 #[test]

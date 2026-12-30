@@ -697,7 +697,7 @@ fn boss(session: &Session, font: &Font) {
     let Some(body) = enemies.find(|e| e.kind == boss.kind) else {
         return;
     };
-    let def = session.world.data.enemy(body.kind);
+    let def = session.world.data.foe(body);
     let (x, w) = (VIEW_W - 146.0, 140.0);
     shade(x - 1.0, 1.0, w + 2.0, 12.0);
     font.draw(&def.name, x, 1.0, PAPER);

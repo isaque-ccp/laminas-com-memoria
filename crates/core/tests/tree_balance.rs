@@ -126,7 +126,8 @@ fn fighter(class: ClassId, sword: SwordId) -> World {
 }
 
 fn weapon(w: &mut World, slot: usize, sword: SwordId, kind: AffixKind, value: u32) {
-    let mut g = w.roll_gear(Item::Weapon(sword), Rarity::Rare);
+    let mut g = w.roll_at(Item::Weapon(sword), Rarity::Mythic, None, 30);
+    g.effect = None;
     g.affixes = vec![Affix { kind, tier: 5, value }];
     let id = g.id;
     w.collect_gear(g, &mut Vec::new());

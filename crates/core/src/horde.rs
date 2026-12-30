@@ -1,7 +1,7 @@
 //! As hordas: em cada mundo, quatro bandos de inimigos fracos, fora da trilha, que voltam sozinhos.
 
 use crate::data::EnemyKind::{self, *};
-use crate::blades::{pick_blade, rarity_of};
+use crate::blades::{themed_blade, rarity_of};
 use crate::enemy::{EnemyState, LOSES_SIGHT, Member};
 use crate::gear::Family;
 use crate::lands::Place;
@@ -144,28 +144,25 @@ impl World {
         }
     }
 
-    pub(crate) fn leader_prizes(&mut self, at: Vec2, events: &mut Vec<Event>) {
-        let realm = self.place.realm();
+    pub(crate) fn leader_prizes(&mut self, at: Vec2, kind: EnemyKind, level: u32, events: &mut Vec<Event>) {
         let rarity = rarity_of(0.40, 0.05, &mut self.luck).max(Rarity::Rare);
         let rarity = self.lucky_grade(rarity, self.fortune(), events);
         let gear = match self.luck.below(100) {
             0..35 => {
-                let weapons = self.droppable();
-                let id = pick_blade(&self.data, self.player.class, &weapons, &mut self.luck)
-                    .expect("as armas do viajante caem em todo lugar");
-                self.roll_fallen(id, rarity)
+                let (id, origin) = themed_blade(&self.data, &self.player, self.flags.chests, &mut self.luck);
+                self.roll_at(Item::Weapon(id), rarity, origin, level)
             }
             35..80 => {
-                let item = draw_wear(realm, &mut self.luck);
-                self.roll_gear(item, rarity)
+                let item = draw_wear(&mut self.luck);
+                self.roll_at(item, rarity, None, level)
             }
             _ => {
-                let charms: Vec<_> = match realm {
-                    Some(r) => CharmKind::of(r).collect(),
-                    None => CharmKind::ALL.to_vec(),
+                let kind = if self.luck.below(2) == 0 {
+                    self.data.loot.drop(kind).likes
+                } else {
+                    CharmKind::draw(&mut self.luck)
                 };
-                let kind = charms[self.luck.below(charms.len())];
-                self.roll_gear(Item::Amulet(kind), rarity)
+                self.roll_at(Item::Amulet(kind), rarity, None, level)
             }
         };
         self.let_fall(Prize::Gear(gear), at);
@@ -173,7 +170,7 @@ impl World {
         let orb = OrbKind::simple(&mut self.orb_luck);
         self.let_fall(Prize::Craft(orb), at + vec2(-9.0, 0.0));
         if self.orb_luck.below(2) == 0 {
-            let essence = OrbKind::Essence(Family::of(realm));
+            let essence = OrbKind::Essence(Family::draw(&mut self.orb_luck));
             self.let_fall(Prize::Craft(essence), at + vec2(9.0, 6.0));
         }
     }

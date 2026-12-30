@@ -23,9 +23,9 @@ const NEW: [ClassId; 4] = [Assassin, Archer, Mage, Monk];
 const WEAK_REACH: f32 = 8.0;
 
 pub fn piece(w: &mut World, sword: SwordId, origin: Option<Realm>, rarity: Rarity) {
-    let mut gear = w.roll_gear(Item::Weapon(sword), rarity);
+    let level = origin.map_or_else(|| reference_level(sword), Realm::level);
+    let mut gear = w.roll_at(Item::Weapon(sword), rarity, origin, level);
     gear.affixes.clear();
-    gear.origin = origin;
     let id = gear.id;
     w.collect_gear(gear, &mut Vec::new());
     assert!(w.player.equip_gear(0, id));
